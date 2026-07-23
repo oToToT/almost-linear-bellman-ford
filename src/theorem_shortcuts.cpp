@@ -1,5 +1,7 @@
 #include "albf/theorem_shortcuts.hpp"
 
+#include "albf/config.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -339,6 +341,9 @@ private:
 };
 
 [[nodiscard]] bool close_weight(double left, double right) noexcept {
+    if constexpr (runtime_proof_checks_enabled) {
+        return left == right;
+    }
     const double scale =
         std::max({1.0, std::fabs(left), std::fabs(right)});
     return std::fabs(left - right) <= 1e-10 * scale;

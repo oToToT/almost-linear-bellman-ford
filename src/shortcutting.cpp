@@ -405,23 +405,18 @@ void set_final_graph_stats(ShortcuttingStats& stats,
                           expanded_graph);
 }
 
-[[nodiscard]] bool exceeds_budget(const ShortcuttingOptions& options,
-                                  const DirectedGraph& graph) {
-    return options.edge_budget != 0 &&
-           graph.edge_count() > options.edge_budget;
-}
-
 }  // namespace
 
 const char* shortcutting_implementation_note() noexcept {
     return "correctness-first Hair--Li--Li--Zhang shortcutting prototype; "
            "recursive betweenness reduction and MaintainInvariant are "
-           "omitted, so this implementation is not certified m^{1+o(1)}";
+           "omitted and source-reachable negative cycles are rejected, so "
+           "this implementation is not certified m^{1+o(1)}";
 }
 
 ShortcuttingResult shortcutting_sssp(const DirectedGraph& graph,
                                      Vertex source,
-                                     ShortcuttingOptions options) {
+                                     ShortcuttingOptions) {
     if (source >= graph.vertex_count()) {
         throw std::out_of_range("source vertex is outside the graph");
     }
@@ -438,28 +433,14 @@ ShortcuttingResult shortcutting_sssp(const DirectedGraph& graph,
     stats.initial_hop_bound = hop_bound;
     update_peaks(stats, normalized.graph);
 
-    // The hop-reduction statement assumes finite shortest paths.  Detect a
-    // source-reachable negative cycle first using the hybrid solver's exact
-    // k-versus-(k+1) test.  This is still a hybrid negative-hop computation,
-    // not a hidden O(VE) Bellman--Ford preflight.
-    SsspResult cycle_check = hybrid_bellman_ford(normalized.graph, source);
+    // The standalone shortcutting theorem assumes finite shortest paths.
+    // Use the negative-hop primitive only to enforce that precondition; never
+    // return its answer as a substitute for the shortcutting execution.
+    const SsspResult cycle_check =
+        hybrid_bellman_ford(normalized.graph, source);
     if (cycle_check.has_reachable_negative_cycle()) {
-        set_final_graph_stats(stats, normalized.graph, hop_bound);
-        output.sssp = project_result(
-            std::move(cycle_check), graph.vertex_count(),
-            normalized.graph.vertex_count() != graph.vertex_count());
-        return output;
-    }
-
-    if (exceeds_budget(options, normalized.graph)) {
-        stats.budget_fallback = true;
-        stats.fallback_hop_bound = hop_bound;
-        set_final_graph_stats(stats, normalized.graph, hop_bound);
-        output.sssp = hop_result_to_sssp(
-            hop_bounded_shortest_paths(normalized.graph, source, hop_bound),
-            graph.vertex_count(),
-            normalized.graph.vertex_count() != graph.vertex_count());
-        return output;
+        throw std::domain_error(
+            "shortcutting_sssp requires no source-reachable negative cycle");
     }
 
     while (hop_bound > 2) {
@@ -467,30 +448,10 @@ ShortcuttingResult shortcutting_sssp(const DirectedGraph& graph,
 
         ShortcutRound shortcut = add_shortcut_round(normalized);
         update_peaks(stats, shortcut.graph);
-        if (exceeds_budget(options, shortcut.graph)) {
-            stats.budget_fallback = true;
-            stats.fallback_hop_bound = hop_bound;
-            set_final_graph_stats(stats, normalized.graph, hop_bound);
-            output.sssp = hop_result_to_sssp(
-                hop_bounded_shortest_paths(normalized.graph, source,
-                                           hop_bound),
-                graph.vertex_count(), true);
-            return output;
-        }
 
         NegativeEdgeNormalization next_normalized =
             normalize_negative_edges(shortcut.graph);
         update_peaks(stats, next_normalized.graph);
-        if (exceeds_budget(options, next_normalized.graph)) {
-            stats.budget_fallback = true;
-            stats.fallback_hop_bound = hop_bound;
-            set_final_graph_stats(stats, normalized.graph, hop_bound);
-            output.sssp = hop_result_to_sssp(
-                hop_bounded_shortest_paths(normalized.graph, source,
-                                           hop_bound),
-                graph.vertex_count(), true);
-            return output;
-        }
 
         ShortcuttingRoundStats round_stats;
         round_stats.hop_bound_before = hop_bound;

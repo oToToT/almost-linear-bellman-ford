@@ -24,7 +24,10 @@ that the recursive or `MaintainInvariant` components are absent.
 The implementation returns exact shortest-path and reachable-negative-cycle
 results in its finite-`double` arithmetic model, subject to the program's stated
 strict comparisons and feasibility tolerances. It has dedicated unit tests and
-is differentially checked against conventional Bellman--Ford.
+is differentially checked against conventional Bellman--Ford. A separate
+verification build audits finite executions whose weights and path sums lie in
+an exactly representable integral subset; see
+[`RUNTIME_PROOF_CHECKS.md`](RUNTIME_PROOF_CHECKS.md).
 
 It is nevertheless **not a formal `m^{1+o(1)}` certification**. The paper's
 v1 source does not specify its canonical isolation tags, recursive maintenance
@@ -35,8 +38,9 @@ precise variable-width isolation theorem in
 manuscript's displayed conservative `b^3` term, which is already
 subpolynomial.  The C++ code implements the live-closure/ownership discipline,
 but its fixed-width one-seed tags do not instantiate the proof's independent
-arbitrary-`n^-C` randomness, and finite-`double` arithmetic still differs from
-the exact real-RAM model.
+arbitrary-`n^-C` randomness. The verification build adds a finite-run collision
+shadow without changing that entropy claim, and its exact-integral restriction
+still covers less than the paper's exact real-RAM model.
 
 The public entry point is therefore described as a
 **theorem-architecture implementation**, not as a complexity-certified
@@ -83,6 +87,7 @@ graph growth; the shortcut identities themselves establish correctness.
 | Section 4.3 | `theorem_shortcuts` | Threshold-bounded direct searches, prefix-compatible additive label keys, compact path macros, S1--S6 aggregation, clamping, and initial tree specifications |
 | Lemma 4.19 | `MaintainInvariant` | Explicit in/out arborescences, reverse occurrences, signature-aware union-DAG repair, streamed/memoized replacement expansion, level-ordered pruning and propagation |
 | Recursive driver | `almost_linear_bellman_ford` | Sampling, recursive potentials, reweighting, maintenance, shortcut rounds, normalization, `q` reduction, terminal solve, SCC cycle classification |
+| Executable proof audit | `ALBF_ENABLE_RUNTIME_PROOF_CHECKS`, `RuntimeProofCheckStats` | Exact-integral phase checks, fixes-`U`, transfer, all-pairs hop reduction, base/terminal checks, final Bellman--Ford comparison, and observed-work counters |
 | Earlier prototype | `shortcutting_sssp` | Exact-search structural prototype without the recursive theorem machinery |
 
 The `layered`, `theorem_graph`, `theorem_adapter`, `theorem_normalize`,
@@ -90,7 +95,7 @@ The `layered`, `theorem_graph`, `theorem_adapter`, `theorem_normalize`,
 `almost_linear` tests exercise these boundaries separately. The end-to-end
 test additionally checks deterministic seeded recursion, actual shortcut
 insertion, reachable and unreachable negative cycles, predecessor
-certificates, resource/safety fallbacks, and randomized potential-generated
+certificates, proof-only input rejection, and randomized potential-generated
 graphs.
 
 ## End-to-end executable flow
@@ -105,13 +110,13 @@ graphs.
    the resulting negative-hop classification.
 3. If the negative-vertex count is below the configured base threshold, use
    the exact negative-hop hybrid on the current objective view.
-4. Otherwise take a uniform sample without replacement of exactly `ceil(k/b)`
-   real frozen negative tails, materialize the Lemma 4.2 graph, clone the live
+4. Otherwise sample each real frozen negative tail independently with
+   probability `1/b`, materialize the Lemma 4.2 graph, clone the live
    maintenance forest independently in every layer, copy each child vertex's
    counters from its explicit immediate parent mapping, and recursively solve
-   from labels representing the implicit universal zero source. The fixed-size
-   sample has no larger miss probability than the paper's Bernoulli sample and
-   supplies the deterministic child-size bound used by the recurrence.
+   from labels representing the implicit universal zero source. The sample can
+   be empty; this is the Bernoulli distribution stated by Theorem 2.1 and
+   Corollary 2.8.
 5. Project and verify the parent potential, transform the seed labels, retain a
    cumulative potential for final distance recovery, and reweight the graph and
    maintained trees.
@@ -122,11 +127,14 @@ graphs.
 7. Insert the emitted in/out tree specifications, install fresh normalization
    stars for newly negative search edges, retain old logical negative edges as
    stable macros, repair maintained trees, and refreeze hop classes.
-8. Replace `q` by `q - floor(q/3)` and repeat. At the terminal bound, compute
-   two- and three-negative-hop labels. A third-hop improvement is the standard
-   extra-relaxation negative-cycle seed; close all such seeds forward in the
-   real objective in linear time. Otherwise project the two-hop labels and
-   rebuild predecessors in the input graph.
+8. Replace `q` by `q - floor(q/3)` and repeat. In a verification build, a
+   cycle-free round first compares all-pairs `q`-hop distances before the
+   shortcut batch with all-pairs `(q-floor(q/3))`-hop distances after
+   maintenance and refreezing, requiring exact equality on the old vertices.
+   At the terminal bound, compute two- and three-negative-hop labels. A
+   third-hop improvement is the standard extra-relaxation negative-cycle seed;
+   close all such seeds forward in the real objective in linear time. Otherwise
+   project the two-hop labels and rebuild predecessors in the input graph.
 9. If the theorem solver instead reports only that a reachable negative cycle
    exists, decompose the source-reachable input into SCCs. Re-run the theorem
    solver in report-only mode on each SCC that has a negative internal edge,
@@ -139,15 +147,19 @@ graphs.
    instance sum to at most `3n` vertices and `3m` edges.
 
 On a normal successful recursive run, no conventional Bellman--Ford oracle is
-called internally. The exact negative-hop hybrid is intentionally used at the
-theorem base case and by the documented resource/safety exits. A normal
-terminal solve returns the verified two-hop labels directly. A recursive
-Lemma 4.2 negative-cycle report propagates to the SCC classifier above rather
-than forcing an exact-solver safety fallback. The same report-only path is used
-when a Real frozen center's bounded outgoing search reaches its tail with a
-negative all-objective label: the center edge plus that predecessor path is an
-explicit negative closed walk, and the shortcut batch returns before mutating
-the graph.
+called internally. The exact negative-hop hybrid is intentionally used only
+where the theorem calls for its bounded primitive, including the ordinary base
+case. It runs exactly `k` negative-hop layers, where `k` is the number of
+negative tails, plus one extra layer for cycle detection; this is not
+conventional unbounded Bellman--Ford or a resource-driven substitution. A
+verification build separately compares the base labels with an explicit
+`k`-hop call. A normal terminal solve returns the two-hop labels directly;
+verification mode additionally checks the terminal two-hop claim for every
+cycle-free source. A recursive Lemma 4.2 negative-cycle report propagates to
+the SCC classifier above. The same report-only path is used when a Real frozen
+center's bounded outgoing search reaches its tail with a negative all-objective
+label: the center edge plus that predecessor path is an explicit negative
+closed walk, and the shortcut batch returns before mutating the graph.
 
 ## Explicit executable conventions
 
@@ -267,10 +279,13 @@ of an isolation scheme specified by v1. Both isolation lanes (and the encoding
 lanes) derive from the same 64-bit run seed, so the canonical-tag randomness has
 at most 64 bits of entropy; the two displayed lanes do **not** create an
 information-theoretic 128-bit collision event. Reproducible seeded runs are
-fully deterministic, and there is no collision detector/retry protocol. Fixed
-width therefore cannot establish failure probability `n^-C` for arbitrary
-`n` and `C`, and this convention by itself is not a full canonical-path or
-complexity certificate for the paper.
+fully deterministic. Verification builds attach a separately
+domain-separated two-word additive shadow that does not participate in
+ordering: if a normal fixed-width rank ties while the shadow differs, the run
+throws. This detects an encountered collision but is not a retry protocol, is
+still derived from the same run seed, and cannot establish failure probability
+`n^-C` for arbitrary `n` and `C`. The convention is therefore not a full
+canonical-path or complexity certificate for the paper.
 
 Incidence-generated S2/S3/S4/S5 candidates are aggregated by endpoint, role,
 visibility, and sign class, retaining the minimum-weight contributor and its
@@ -335,16 +350,15 @@ The Lemma 4.2 bridge supplies an explicit parent vertex for every child vertex.
 Each child copies the forward/backward counters of that immediate parent once.
 The code deliberately does not chase a transitive canonical-original identity
 or aggregate all copies with the same ultimate ancestor. The implementation
-avoids guessing the hidden fixed exponent `C`: it uses `h*b*log2(n)^L`, where
-`L=max(5,ceil(sqrt(log2 n))+1)`. This eventually dominates every fixed `C+1`,
-while `log(n)^L=n^o(1)`, and all weights are rescaled together only to avoid
-`double` overflow. Positive common rescaling does not change balanced
-scheduling.
+uses the explicit fixed coefficient `h*b*log2(n)^16`. All weights are rescaled
+together only to avoid `double` overflow; positive common rescaling does not
+change balanced scheduling.
 
 The paper does not state `C` or prove this immediate-parent inheritance and
 tree-state convention. Lemmas RT and HC in the proof completion make both
-rules explicit; the growing executable exponent dominates the proof's fixed
-`D+1` asymptotically while remaining `n^o(1)`.
+rules explicit. Exponent `16` matches the paper's requirement that the exponent
+be fixed, but the manuscript does not establish that this particular value is
+sufficient.
 
 ## Paper parameters versus engineering parameters
 
@@ -352,62 +366,92 @@ For an instance with `n` vertices, the no-override profile uses
 
 ```text
 b = ceil(2^sqrt(max(1, log2 n)))
-h = ceil(max(1, log2 n)^10 * max(1, log2(max(1, log2 n) + 1)))
-base_negative_vertices = b.
+h = ceil(max(1, log2 n)^10)
+base_negative_vertices = b
+lambda_log_exponent = 16
 ```
 
-The unbounded log-log factor in `h` eventually dominates the paper's
-unspecified fixed leading constant while remaining polylogarithmic. Base-two
-logarithms are a reproducibility choice. Statistics call this the paper
-parameterization only to distinguish it from caller overrides; the label does
-not certify the bound.
+Base-two logarithms, unit leading constant for `h`, and the fixed exponent `16`
+are reproducibility choices. Statistics call this the paper parameterization
+only to distinguish it from caller overrides; the label does not certify that
+the paper's unspecified sufficiently large constants have been met.
 
-Any explicit `b`, `h`, or base-threshold override is reported as a non-paper
-engineering profile. The default benchmark deliberately uses `b=2`, `h=1`,
-and base threshold `1`, because materializing the literal `Theta(log^10 n)`
-layers is impractical even for modest inputs.
+Any explicit `b`, `h`, base-threshold, or `lambda_log_exponent` override is
+reported as a non-paper engineering profile. An explicit `b` must be at least
+two; accepting `b=1` would make Bernoulli sampling nonshrinking and formerly
+required an alternate exact solve to terminate. The CLI exposes the last
+choice as `--lambda-log-exponent`. The default benchmark deliberately uses
+`b=2`, `h=1`, and base threshold `1`, because materializing the literal
+`Theta(log^10 n)` layers is impractical even for modest inputs.
 
-Materialized vertex and edge limits are optional engineering safeguards. The
-library API and `albf_sssp` both default them to zero (unlimited), so an
-ordinary run does not silently leave the theorem path. The driver estimates
-the next Lemma 4.2 or Lemma 4.8 construction before allocating it. If an
-explicit nonzero limit would be exceeded, or a size estimate overflows, it
-solves the current distance-equivalent objective with the exact hybrid and
-reports `resource_fallback=true`.
-
-The library and CLI recursion guard defaults to zero (unlimited). A nonzero
-`--max-recursion-depth` is an opt-in guard, distinct from the materialization
-limits, and is reported as a safety fallback if reached.
+The library and `albf_sssp` impose no materialized vertex, materialized edge, or
+recursion-depth cap. The layered builders check their construction arithmetic,
+but the driver does not switch algorithms when the construction is large. An
+unrepresentable size throws; a representable construction is attempted and may
+exhaust memory or take impractical time.
+This preserves the theorem execution path for successful runs at the cost of
+having no large-input availability guarantee for the explicit representation.
 
 The library and `albf_sssp` disable full invariant validation by default. The
 CLI's `--validate-invariants` opt-in walks whole historical graph/tree state
 and is a debug consistency check, not an operation charged to the intended
 theorem work profile. It does not compare answers with Bellman--Ford.
+Verification builds force zero-tolerance phase-boundary validation and add
+reference checks independently of this flag.
 
-### Exact safety fallbacks
+### Verification build and finite-run certificates
 
-The executable refuses to infer missing proof state. It invokes the exact
-negative-hop hybrid and reports `safety_fallback=true` in any of these cases:
+`ALBF_ENABLE_RUNTIME_PROOF_CHECKS` is a CMake build option, disabled by default.
+When enabled, the solver accepts only exactly representable integral audited
+weights and potentials, validates structural state with zero tolerance, checks
+the Lemma 4.2 fixes-`U` inequalities, checks independent forest transfer,
+disables strong-layer sign clamping, audits base and terminal hop bounds, and
+compares the final public result with conventional Bellman--Ford.
 
-- the configured recursion-depth guard is reached;
-- a projected potential is feasible within the bridge tolerance but cannot be
-  applied exactly to every maintained nonnegative potential edge;
-- insertion of an emitted shortcut tree rejects the bounded-search structure,
-  or a later maintenance splice/repair rejects its structural, weight, or
-  semantic-signature consistency checks, when the rejected structure does not
-  itself provide a sound Real negative-cycle certificate.
+For G8 in particular, every applicable cycle-free round records all-pairs
+frozen-hop distances before S1--S6 at the current bound `q`, first requires
+that table to equal unrestricted exact distances for every current ordered
+pair, then recomputes it after maintenance, normalization, and refreezing at
+`q-floor(q/3)`. Exact equality for every old ordered vertex pair is required.
+Vertices introduced by one batch are grounded at the start of the next round,
+or by the terminal all-source check. The verifier therefore checks the actual
+semantic premise behind decrementing the counter rather than merely checking
+that the integer was decremented.
+
+`RuntimeProofCheckStats` reports aggregate arithmetic, structural, potential,
+transfer, hop-reduction, bounded-base, and final-result counts. Its per-round
+certificates also record realized weighted search size, the ratio to
+`Lambda*h*b`, queue/edge work, raw candidates, installed records, transfer
+work, maintenance work, and hop-reduction applicability. These values expose
+the finite run underlying G1, but the soft-`O` and high-probability theorems
+have hidden constants and cannot be converted into sound runtime thresholds.
+The complete mode and field reference is in
+[`RUNTIME_PROOF_CHECKS.md`](RUNTIME_PROOF_CHECKS.md).
+
+### Failure semantics and the exact base case
+
+The executable refuses to infer missing proof state or replace the remaining
+recursive work with another solver. A projected potential that cannot be
+applied consistently, rejection of an emitted shortcut tree, and a failed
+maintenance splice, repair, weight, or semantic-signature check all propagate
+an exception. Oversized explicit construction likewise fails through checked
+size arithmetic, allocation failure, operating-system termination, or
+impractical running time rather than an exact-solver substitution. Verification
+obligations raise `RuntimeProofCheckError`.
 
 A recursive child negative-cycle report and the all-objective return-to-tail
-closed walk above are not safety fallbacks. They are cycle-existence
-certificates propagated to the top-level SCC wrapper, which uses report-only
+closed walk above are positive cycle-existence certificates, not unsupported
+states. They propagate to the top-level SCC wrapper, which uses report-only
 theorem calls on disjoint candidate SCCs and forward closure in the
 condensation DAG to construct the public per-vertex classification.
 
-Each fallback solves a distance-equivalent real-objective view, so it preserves
-the finite-`double` result. Resource fallback, safety fallback, and the theorem
-base case all use the same exact primitive, but only the first two are flags.
-Every flagged path has left the intended theorem execution profile and must not
-be counted as an almost-linear run.
+The theorem base case remains different: once the number of negative tails is
+at most the configured base threshold, the paper itself calls for the exact
+negative-hop hybrid. Reaching that base case is a successful completion of the
+intended execution path. Runtime proof status is therefore binary for a given
+build: `not_compiled` in a normal binary and `passed` after a verification run
+returns; any rejected obligation or unsupported state throws instead of
+returning a third, incomplete status.
 
 ## Concrete v1 implementability findings
 
@@ -510,12 +554,11 @@ the recursive `almost-linear-engineering` solver on the same
 potential-generated graphs. Every candidate result is checked against
 Bellman--Ford before its CSV row is emitted. Execution order rotates across
 repeats, and the rows report recursion depth/calls, rounds, peak graph sizes,
-shortcuts, separate resource/safety fallback flags, and non-paper-parameter
-status.
+shortcuts, and non-paper-parameter status.
 
 The recursive benchmark row intentionally uses `b=2`, `h=1`, base threshold
-`1`, a 250,000-vertex limit, and a 1,000,000-edge limit. It measures this
-repository's engineering implementation, not the asymptotic paper profile.
-Any row with either fallback flag set is exact but has explicitly left the
-theorem execution profile. Neither a fast row nor a successful differential
-test resolves the certification gaps above.
+`1`. It measures this repository's engineering parameterization, not the
+asymptotic paper profile. No resource or safety substitution is available: an
+unsupported state or an impractically large explicit graph stops the benchmark
+instead of emitting a flagged result row. Neither a fast row nor a successful
+differential test resolves the certification gaps above.

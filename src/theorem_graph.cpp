@@ -22,10 +22,25 @@ constexpr double default_relative_tolerance = 1e-10;
 }
 
 [[nodiscard]] CanonicalValue canonical_atom(
-    std::uint64_t seed, TheoremEdgeId edge, std::uint64_t lane) noexcept {
+    std::uint64_t seed, TheoremEdgeId edge, std::uint64_t lane,
+    bool enable_runtime_proof_collision_shadow) {
     const std::uint64_t id = static_cast<std::uint64_t>(edge);
-    return CanonicalValue{
+    CanonicalValue result{
         0, splitmix64(seed ^ splitmix64(id + lane))};
+#if ALBF_ENABLE_RUNTIME_PROOF_CHECKS
+    if (enable_runtime_proof_collision_shadow) {
+        result.proof_shadow_active = true;
+        result.proof_shadow_high = splitmix64(
+            seed ^ splitmix64(id + lane) ^
+            UINT64_C(0x3c6ef372fe94f82b));
+        result.proof_shadow_low = splitmix64(
+            seed ^ splitmix64(id + lane) ^
+            UINT64_C(0xa54ff53a5f1d36f1));
+    }
+#else
+    (void)enable_runtime_proof_collision_shadow;
+#endif
+    return result;
 }
 
 [[nodiscard]] CanonicalSignature sum_signatures(
@@ -271,8 +286,13 @@ void validate_all_provenance_weights(
 
 }  // namespace
 
-TheoremGraph::TheoremGraph(std::uint64_t canonical_seed)
-    : canonical_seed_(canonical_seed) {}
+TheoremGraph::TheoremGraph(
+    std::uint64_t canonical_seed,
+    bool enable_runtime_proof_collision_shadow)
+    : canonical_seed_(canonical_seed),
+      runtime_proof_collision_shadow_enabled_(
+          enable_runtime_proof_collision_shadow &&
+          runtime_proof_checks_enabled) {}
 
 void TheoremValidationReport::throw_if_invalid() const {
     if (ok()) {
@@ -289,8 +309,10 @@ void TheoremValidationReport::throw_if_invalid() const {
 }
 
 TheoremGraph TheoremGraph::from_directed_graph(
-    const DirectedGraph& graph, std::uint64_t canonical_seed) {
-    TheoremGraph result(canonical_seed);
+    const DirectedGraph& graph, std::uint64_t canonical_seed,
+    bool enable_runtime_proof_collision_shadow) {
+    TheoremGraph result(
+        canonical_seed, enable_runtime_proof_collision_shadow);
     result.reserve_vertices(graph.vertex_count());
     result.reserve_edges(graph.edge_count());
     for (Vertex vertex = 0; vertex < graph.vertex_count(); ++vertex) {
@@ -364,6 +386,11 @@ CanonicalSignature TheoremGraph::canonical_signature_of_path(
 
 std::uint64_t TheoremGraph::canonical_seed() const noexcept {
     return canonical_seed_;
+}
+
+bool TheoremGraph::runtime_proof_collision_shadow_enabled()
+    const noexcept {
+    return runtime_proof_collision_shadow_enabled_;
 }
 
 std::vector<TheoremVertexId> TheoremGraph::copies_of(
@@ -454,14 +481,18 @@ TheoremEdgeId TheoremGraph::add_edge(TheoremEdgeSpec spec) {
             CanonicalValue{0, spec.role == TheoremEdgeRole::Auxiliary ? 1U
                                                                       : 0U};
         record.canonical_signature.isolation_primary = canonical_atom(
-            canonical_seed_, id, UINT64_C(0x243f6a8885a308d3));
+            canonical_seed_, id, UINT64_C(0x243f6a8885a308d3),
+            false);
         record.canonical_signature.isolation_secondary = canonical_atom(
-            canonical_seed_, id, UINT64_C(0x13198a2e03707344));
+            canonical_seed_, id, UINT64_C(0x13198a2e03707344),
+            runtime_proof_collision_shadow_enabled_);
     }
     record.encoding_primary = canonical_atom(
-        canonical_seed_, id, UINT64_C(0xa4093822299f31d0));
+        canonical_seed_, id, UINT64_C(0xa4093822299f31d0),
+        false);
     record.encoding_secondary = canonical_atom(
-        canonical_seed_, id, UINT64_C(0x082efa98ec4e6c89));
+        canonical_seed_, id, UINT64_C(0x082efa98ec4e6c89),
+        runtime_proof_collision_shadow_enabled_);
 
     if (!record.witness.empty()) {
         throw_for_bad_sequence(

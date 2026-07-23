@@ -1,5 +1,6 @@
 #pragma once
 
+#include "albf/runtime_proof_checks.hpp"
 #include "albf/sssp.hpp"
 #include "albf/theorem_parameters.hpp"
 
@@ -17,22 +18,76 @@ struct AlmostLinearOptions {
     std::uint64_t random_seed = 0;
     TheoremParameterOverrides parameters;
 
-    // Zero means unlimited.  A nonzero engineering limit switches to the
-    // exact hybrid base solver before an explicit layered construction would
-    // exceed the limit.  Such a run remains exact but loses the claimed
-    // almost-linear execution profile.
-    std::size_t materialized_vertex_limit = 0;
-    std::size_t materialized_edge_limit = 0;
-
-    // Optional engineering guard for non-paper parameter overrides.  Zero
-    // disables it, which is the theorem-profile default.
-    std::size_t maximum_recursion_depth = 0;
-
     // Expensive whole-history structural checks after normalization,
     // reweighting, and maintenance.  They do not compare against
     // Bellman--Ford and are disabled by default so debug validation is not
     // charged to the solver's normal work profile.
     bool validate_invariants = false;
+};
+
+enum class RuntimeProofCheckStatus : std::uint8_t {
+    not_compiled,
+    passed,
+};
+
+// Finite-run evidence for the quantities used by Lemmas 4.8, 4.12, and
+// 4.15--4.18.  Big-O-tilde statements contain hidden constants, so the
+// observed ratios are evidence rather than a boolean asymptotic certificate.
+struct RuntimeProofRoundCertificate {
+    std::size_t instance = 0;
+    std::size_t depth = 0;
+    std::size_t round = 0;
+    std::size_t vertices = 0;
+    std::size_t initial_edges = 0;
+    std::size_t stable_edges_before = 0;
+    std::size_t stable_edges_after = 0;
+    std::size_t hop_bound_before = 0;
+    std::size_t hop_bound_after = 0;
+    std::size_t negative_vertices = 0;
+    std::size_t sampled_negative_vertices = 0;
+
+    double lambda_total = 0.0;
+    double lambda_normalization_divisor = 1.0;
+    double weighted_search_total = 0.0;
+    double weighted_search_ratio = 0.0;
+    std::size_t strong_queue_pops = 0;
+    std::size_t strong_edge_scans = 0;
+    std::size_t direct_queue_pops = 0;
+    std::size_t direct_edge_scans = 0;
+    std::size_t raw_shortcut_candidates = 0;
+    std::size_t shortcut_records_added = 0;
+    std::size_t certificate_macro_records = 0;
+
+    std::size_t transferred_live_records = 0;
+    std::size_t transferred_replacement_arcs = 0;
+    std::size_t transferred_tree_edge_visits = 0;
+    std::size_t maintained_replacement_arcs = 0;
+    std::size_t maintained_pruned_nodes = 0;
+
+    bool hop_bound_before_verified = false;
+    bool hop_reduction_applicable = false;
+    bool hop_reduction_verified = false;
+};
+
+struct RuntimeProofCheckStats {
+    bool compiled = runtime_proof_checks_enabled;
+    bool exact_integral_arithmetic_required =
+        runtime_proof_checks_enabled;
+    bool fixed_width_collision_shadow =
+        runtime_proof_checks_enabled;
+    bool promoted_auxiliary_constraint_policy = true;
+    RuntimeProofCheckStatus status =
+        runtime_proof_checks_enabled
+            ? RuntimeProofCheckStatus::passed
+            : RuntimeProofCheckStatus::not_compiled;
+    std::size_t exact_arithmetic_checks = 0;
+    std::size_t structural_checks = 0;
+    std::size_t potential_checks = 0;
+    std::size_t transfer_checks = 0;
+    std::size_t hop_reduction_checks = 0;
+    std::size_t bounded_base_checks = 0;
+    std::size_t final_result_checks = 0;
+    std::vector<RuntimeProofRoundCertificate> rounds;
 };
 
 struct AlmostLinearRecursionStats {
@@ -49,8 +104,6 @@ struct AlmostLinearRecursionStats {
     std::size_t normalization_edges_replaced = 0;
     std::size_t peak_vertices = 0;
     std::size_t peak_edges = 0;
-    bool exact_resource_fallback = false;
-    bool exact_safety_fallback = false;
     TheoremParameters parameters;
 };
 
@@ -77,8 +130,7 @@ struct AlmostLinearStats {
     std::size_t peak_vertices_in_one_instance = 0;
     std::size_t peak_edges_in_one_instance = 0;
     bool used_nonpaper_parameters = false;
-    bool used_exact_resource_fallback = false;
-    bool used_exact_safety_fallback = false;
+    RuntimeProofCheckStats runtime_proof;
     std::vector<AlmostLinearRecursionStats> instances;
 };
 
@@ -90,8 +142,9 @@ struct AlmostLinearResult {
 // Executes the recursive layered-betweenness/strong-search/S1--S6 flow of
 // Hair--Li--Li--Zhang.  Distances are exact in the program's finite-double
 // arithmetic model and no conventional O(nm) Bellman--Ford oracle is used.
-// The theorem base cases and documented safety/resource fallbacks use the
-// exact negative-hop Bellman--Ford/Dijkstra primitive.
+// The theorem base cases use the exact negative-hop
+// Bellman--Ford/Dijkstra primitive.  Engineering guards fail explicitly and
+// never substitute that primitive for the recursive theorem path.
 //
 // arXiv:2607.19346v1 leaves canonical isolation, recursive maintenance
 // transfer, and parts of the global charging proof underspecified.  This
@@ -108,5 +161,8 @@ struct AlmostLinearResult {
     AlmostLinearOptions options = {});
 
 [[nodiscard]] const char* almost_linear_implementation_note() noexcept;
+
+[[nodiscard]] const char* runtime_proof_check_status_name(
+    RuntimeProofCheckStatus status) noexcept;
 
 }  // namespace albf

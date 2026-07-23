@@ -12,30 +12,57 @@ This C++17 project accompanies [*Bellman--Ford in Almost-Linear Time*
 
 > **Claim boundary:** `almost_linear_bellman_ford` is an exact implementation
 > in this program's finite-`double` arithmetic model, and its theorem-level
-> components are executable and tested. It is **not** a formally certified
-> `m^{1+o(1)}` implementation. arXiv v1 omits complexity-critical details and
-> contains several transcription-affecting inconsistencies. The
+> components are executable and tested. An optional verification build audits
+> the finite run under an exact-integral binary64 precondition. Neither build is
+> a formal certification of the paper's `m^{1+o(1)}` or high-probability
+> claims. arXiv v1 omits complexity-critical details and contains several
+> transcription-affecting inconsistencies. The
 > [proof completion](docs/PROOF_COMPLETION.md) supplies a live-closure transfer
 > rule and a conservative global `b^3` charging proof for the documented
 > conventions. The executable still uses fixed-width tags derived from one
 > 64-bit seed, rather than the proof's variable-width independent isolation
-> family, and it uses finite `double` arithmetic. See also the
+> family, and normal execution uses finite `double` arithmetic. See the
+> [runtime proof-check guide](docs/RUNTIME_PROOF_CHECKS.md) and the
 > [paper and implementation audit](docs/PAPER_NOTES.md).
 
 The name `almost-linear` identifies the theorem architecture being exercised;
 it is not a benchmark result or a complexity guarantee. Successful normal runs
-do not use conventional Bellman--Ford as an internal oracle. Resource limits
-and proof-safety guards switch to the exact negative-hop hybrid when the next
-theorem step cannot be executed safely. They preserve results, set a reported
-fallback flag, and leave the claimed theorem execution profile.
+do not use conventional Bellman--Ford as an internal oracle, and the recursive
+path is never replaced by another solver. This code explicitly materializes
+the paper's layered graphs, so paper parameters can demand impractical amounts
+of memory even on modest inputs. Allocation failures, unrepresentable size
+arithmetic, and rejected maintenance/invariant operations fail the call rather
+than returning a result from an alternate algorithm.
 
 ## Build and test
 
+The default, normal build compiles the runtime proof checks out:
+
 ```sh
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DALBF_ENABLE_RUNTIME_PROOF_CHECKS=OFF
 cmake --build build
 ctest --test-dir build --output-on-failure
 ```
+
+The verification build is a separate CMake mode:
+
+```sh
+cmake -S . -B build-proof -G Ninja \
+  -DCMAKE_BUILD_TYPE=Debug \
+  -DALBF_ENABLE_RUNTIME_PROOF_CHECKS=ON
+cmake --build build-proof
+ctest --test-dir build-proof --output-on-failure
+```
+
+Use separate build directories: the option changes public proof-state layout
+and must be consistent for the library and every linked target. It is a
+compile-time mode, not a CLI flag. Verification runs are intentionally
+expensive and accept only integral weights whose audited path sums remain
+exactly representable in binary64. See
+[`docs/RUNTIME_PROOF_CHECKS.md`](docs/RUNTIME_PROOF_CHECKS.md) for the exact
+preconditions, checks, counters, and non-claims.
 
 For AddressSanitizer and UndefinedBehaviorSanitizer:
 
@@ -50,15 +77,15 @@ The build produces:
 
 - `albf_sssp` -- run one solver on a graph from standard input;
 - `albf_benchmark` -- generate controlled graphs and compare three solvers;
-- 12 focused test executables plus CLI-dispatch and benchmark integration
-  tests, all registered with CTest (14 tests total).
+- 13 focused test executables plus CLI-dispatch and benchmark integration
+  tests, all registered with CTest (15 tests total).
 
 The test suite covers the graph/provenance model, versioned normalization,
 both layered constructions, recursive potential projection, S1--S6 witnesses,
 invariant-tree repair and propagation, negative-cycle semantics, deterministic
-seeded recursion, resource and safety fallbacks, and differential comparisons
-with Bellman--Ford. Tests are evidence for this executable interpretation;
-they do not prove its asymptotic bound.
+seeded recursion, explicit recursive-path failure handling, and differential
+comparisons with Bellman--Ford. Tests are evidence for this executable
+interpretation; they do not prove its asymptotic bound.
 
 ## Input and result semantics
 
@@ -88,7 +115,9 @@ explicit tolerance policy for noisy floating-point data; enabling it changes
 which very small negative cycles are treated as zero. Binary floating point is
 not the exact real-RAM arithmetic assumed by the paper. Integral inputs whose
 path sums stay in the exactly representable range are preferable when checking
-the theorem invariants.
+the theorem invariants. The verification build makes this restriction
+mandatory: every audited graph weight and projected potential must be an
+integer in `[-2^52,2^52]`, and its simple-path bound must remain in that range.
 
 ## Command-line solvers
 
@@ -109,12 +138,16 @@ earlier prototype. The almost-linear mode accepts these mode-specific controls:
 --branching-factor B
 --layered-hops H
 --base-negative-vertices K
---materialized-vertex-limit N
---materialized-edge-limit M
---max-recursion-depth D
+--lambda-log-exponent C
 --validate-invariants
 --no-validate-invariants
 ```
+
+The branching-factor override must be at least two. The standalone
+`shortcutting` prototype rejects a source-reachable negative cycle instead of
+returning another solver's classification; use `almost-linear`,
+`hybrid`, or `bellman-ford` when public negative-cycle classification is
+required.
 
 For example, this small engineering profile is useful for inspecting a run:
 
@@ -124,68 +157,103 @@ For example, this small engineering profile is useful for inspecting a run:
   --branching-factor 2 \
   --layered-hops 2 \
   --base-negative-vertices 2 \
-  --materialized-vertex-limit 250000 \
-  --materialized-edge-limit 1000000 \
-  --max-recursion-depth 64 \
   < examples/classic.txt
 ```
 
 Distances stay on standard output. Timing, structural statistics, the selected
-parameters, fallback state, and the implementation disclaimer go to standard
-error. `albf_sssp --help` is the authoritative flag reference.
+parameters, proof-check status, and the implementation disclaimer go to
+standard error. `albf_sssp --help` is the authoritative flag reference.
 
 ## Paper parameters and engineering profiles
 
 With no theorem-parameter overrides, each recursive instance instantiates the
-paper's asymptotic expressions as
+paper's asymptotic expressions with explicit fixed choices:
 
 ```text
-b    = ceil(2^sqrt(max(1, log2 n)))
-h    = ceil(max(1, log2 n)^10 * max(1, log2(max(1, log2 n) + 1)))
-base = b.
+b                   = ceil(2^sqrt(max(1, log2 n)))
+h                   = ceil(max(1, log2 n)^10)
+base                = b
+lambda_log_exponent = 16
 ```
 
 The paper does not fix the logarithm base or the sufficiently large leading
-constant hidden in `Theta(log^10 n)`. Base two is a reproducibility choice. The
-extra unbounded log-log factor eventually dominates every hidden fixed leading
-constant while remaining polylogarithmic, so it does not change the claimed
-`m^(1+o(1))` time. This is still an explicit interpretation rather than a proof
-certificate. The resulting `h` is already impractically large at modest `n`
-because this code materializes the layered graphs.
+constant hidden in `Theta(log^10 n)`, and Subclaim 4.14 only asks for a
+sufficiently large fixed exponent in the historical vertex weight. Base two,
+unit leading constant for `h`, and exponent `16` are reproducible
+instantiations; the manuscript does not establish that these concrete constants
+are sufficient. The resulting `h` is already impractically large at modest
+`n` because this code materializes the layered graphs.
 
-Setting `--branching-factor`, `--layered-hops`, or
-`--base-negative-vertices` selects a non-paper engineering profile and is
-reported as such in the statistics. The benchmark deliberately does this.
+Setting `--branching-factor` (at least two), `--layered-hops`, or
+`--base-negative-vertices`, or `--lambda-log-exponent` selects a non-paper
+engineering profile and is reported as such in the statistics. The benchmark
+deliberately uses parameter overrides.
 
-The library API and CLI default both materialization limits to zero
-(unlimited), so the ordinary entry points do not silently leave the theorem
-path. The explicit layered graph can be enormous; users who prefer a memory
-guard can opt into nonzero limits. If a nonzero limit is exceeded, the current
-distance-equivalent instance is solved by the exact negative-hop hybrid and the
-run reports `resource_fallback=true`.
+The library API and CLI do not impose materialized-vertex, materialized-edge,
+recursion-depth, or work-budget caps. They also do not substitute the exact
+hybrid or any other solver when recursive execution becomes expensive. Because
+the current implementation explicitly constructs each layered graph, theorem
+parameters may allocate enormous intermediate graphs, run for an impractical
+amount of time, throw `std::bad_alloc` or an overflow exception, or be
+terminated by the operating system. Parameter overrides can make experiments
+manageable, but then select the reported non-paper engineering profile.
 
-`--max-recursion-depth` defaults to zero (unlimited). Opting into a nonzero
-guard, or reaching another documented proof-safety boundary, invokes the same
-exact hybrid and reports `safety_fallback=true`. Resource and safety fallbacks
-are correctness paths, but neither follows the theorem execution profile.
 Invariant validation is disabled by default in the library and CLI.
 `--validate-invariants` enables the expensive whole-history
 structure/provenance checks for debugging; it does not compare with
-Bellman--Ford and is not part of the intended work profile.
+Bellman--Ford and is not itself proof mode. A verification build forces these
+phase-boundary checks with zero weight tolerance regardless of the CLI flag.
 
-The current safety boundaries are the opt-in recursion-depth guard, a projected
-potential that cannot be applied exactly to the maintained nonnegative edges,
-and a rejected shortcut-tree insertion or later maintenance splice/repair. A
-Real frozen center whose bounded outgoing search returns to its tail with
-negative all-objective weight is an explicit negative closed-walk certificate;
-it is reported before shortcut mutation rather than treated as a rejected
-tree. Recursive negative-cycle reports likewise propagate without an exact
-fallback. The top level probes mutually disjoint candidate SCCs with the
-theorem solver, closes detected SCCs forward in the condensation DAG, and
-solves the clean remainder. Recursive layered calls clone the complete live
-maintenance forest independently in every `G+` copy. At the terminal certified
-two-hop bound, a third-hop improvement is handled directly as a negative-cycle
-relaxation seed followed by linear forward closure.
+A projected potential that cannot be applied exactly to the maintained
+nonnegative edges, a rejected shortcut-tree insertion, or a later maintenance
+splice/repair is an explicit error. A Real frozen center whose bounded outgoing
+search returns to its tail with negative all-objective weight is instead an
+explicit negative closed-walk certificate; it is reported before shortcut
+mutation rather than treated as a rejected tree. Recursive negative-cycle
+reports propagate directly. The top level probes mutually disjoint candidate
+SCCs with the theorem solver, closes detected SCCs forward in the condensation
+DAG, and solves the clean remainder. Recursive layered calls clone the complete
+live maintenance forest independently in every `G+` copy. At the terminal
+certified two-hop bound, a third-hop improvement is handled directly as a
+negative-cycle relaxation seed followed by linear forward closure.
+
+## Runtime proof-check mode
+
+`ALBF_ENABLE_RUNTIME_PROOF_CHECKS=ON` audits executable proof obligations rather
+than changing the requested answer. Among other checks, it:
+
+- rejects nonintegral or potentially inexact audited distance arithmetic;
+- validates graph, witness/replacement, and maintained-tree structure with zero
+  tolerance at completed phase boundaries;
+- checks the Lemma 4.2 fixes-`U` inequality for every sampled center;
+- checks independent maintenance-forest transfer into every `G+` copy;
+- rejects strong-layer sign errors instead of rounding them to zero;
+- detects an encountered fixed-width canonical-rank collision with a
+  separately domain-separated shadow;
+- verifies the base `k`-hop and terminal two-hop claims against exact hybrid
+  computations;
+- before and after every applicable cycle-free shortcut round, exhaustively
+  first grounds the current `q`-hop table against unrestricted exact
+  distances, then verifies the `q -> q-floor(q/3)` reduction from Claim 4.10
+  and Lemma 4.12; and
+- compares the final public distances and negative-cycle classification with
+  conventional Bellman--Ford, then validates every finite predecessor edge
+  and chain exactly.
+
+Failures throw `RuntimeProofCheckError`; they are not converted into an
+alternate solve. On a successful return, the API status is
+`RuntimeProofCheckStatus::passed` in a verification build and
+`RuntimeProofCheckStatus::not_compiled` in a normal build; `albf_sssp` prints
+these as `passed` and `not-compiled`. There is no successful-but-incomplete
+status. Per-run counters and per-round search, transfer, edge, and hop-reduction
+measurements are available in `AlmostLinearStats::runtime_proof` and are
+printed by `albf_sssp`.
+
+These checks certify only the obligations exercised by that integral finite
+run. The observed weighted-search and edge/work counts cannot certify
+soft-`O` bounds with hidden constants, one Bernoulli outcome cannot certify a
+high-probability theorem, and the collision shadow cannot turn one 64-bit seed
+into the paper's unspecified arbitrary-`n^-C` isolation family.
 
 ## Algorithms in the library
 
@@ -194,7 +262,7 @@ relaxation seed followed by linear forward closure.
 | `bellman_ford` | Independent reference and reachable-negative-cycle classification | Conventional `O(nm)` baseline |
 | `hop_bounded_shortest_paths` | Distances using at most `h` negative hops | `O(h(m+n log n))` primitive |
 | `hybrid_bellman_ford` | Full exact SSSP through the negative-hop primitive | Exact finite-`double` result |
-| `shortcutting_sssp` | Earlier normalization, balanced-search, and S1--S6 prototype | Exact structural prototype; no almost-linear claim |
+| `shortcutting_sssp` | Earlier normalization, balanced-search, and S1--S6 prototype | Exact on its cycle-free precondition; rejects source-reachable negative cycles; no almost-linear claim |
 | `almost_linear_bellman_ford` | Recursive Lemma 4.2 potential, Lemma 4.8 search, S1--S6, and maintained trees | Exact theorem-architecture implementation; no formal `m^{1+o(1)}` certification |
 
 The recursive implementation is split into proof-facing modules:
@@ -218,7 +286,9 @@ The recursive implementation is split into proof-facing modules:
   tree-segment jumps, level-ordered pruning, and propagation.
 - `almost_linear` coordinates sampling, immediate child-to-parent counter
   mapping, recursive calls, reweighting, shortcut rounds, normalization,
-  hop-bound reduction, and the guarded terminal two-hop solve.
+  hop-bound reduction, and the certified terminal two-hop solve. Each negative
+  center is sampled independently with probability `1/b`, including the
+  possibility of an empty sample.
 
 ## Three-way benchmark
 
@@ -243,16 +313,16 @@ Each repeat runs and emits one row for each of:
 Execution order rotates across repeats. Both candidate results are compared
 with Bellman--Ford before rows are accepted; any status, distance, or
 negative-cycle affected-set mismatch fails the benchmark. CSV columns include
-time, rounds, recursion calls/depth, peak graph sizes, shortcut count, separate
-resource/safety fallback flags, and whether non-paper parameters were used.
+time, rounds, recursion calls/depth, peak graph sizes, shortcut count, and
+whether non-paper parameters were used. There are no fallback columns because
+the benchmark does not substitute another solver.
 
 The recursive benchmark defaults to `b=2`, `h=1`, base threshold `1`, invariant
-validation disabled, a 250,000-vertex materialization limit, and a
-1,000,000-edge materialization limit. The corresponding controls are
-`--almost-b`, `--almost-h`, `--almost-base`,
-`--materialized-vertex-limit`, and `--materialized-edge-limit`. Its label and
+validation disabled, and no materialization or recursion cap. The corresponding
+controls are `--almost-b`, `--almost-h`, and `--almost-base`. Its label and
 `nonpaper_parameters` column intentionally identify that engineering profile.
-Use `albf_benchmark --help` for all controls.
+Use `albf_benchmark --help` for all controls. Larger inputs may run indefinitely
+for practical purposes or exhaust memory.
 
 ```sh
 ./build/albf_benchmark --vertices 32 --edges 192 --repeats 3
@@ -272,11 +342,11 @@ figures with Matplotlib in a locked `uv` environment:
 bash bench/run_runtime_study.sh
 ```
 
-The default capture uses
-`n = 8, 16, 32, 48, 64, 96, 128, 256, 512, 1024, 2048`, fixed density
-`m = 6n`, seeds `1, 2`, and three repeats per graph. (The old capture stopped
-at `n = 64`.) Three repeats exercise all three execution-order rotations built
-into the benchmark. Outputs are written to `bench/results/runtime-study/`:
+The default capture deliberately uses only `n = 8, 16, 32`, fixed density
+`m = 6n`, seeds `1, 2`, and three repeats per graph. Explicit materialization
+grows quickly and no alternate solver is substituted; larger ranges are
+opt-in. Three repeats exercise all three execution-order rotations built into
+the benchmark. Outputs are written to `bench/results/runtime-study/`:
 `raw.csv`, `summary.csv`, `summary.md`, `metadata.txt`, and
 `runtime-scaling.{png,svg,html}`. The Python environment is defined by
 `bench/runtime-study/.python-version`, `pyproject.toml`, and `uv.lock`.
@@ -291,20 +361,19 @@ bash bench/run_runtime_study.sh
 ```
 
 Other supported environment controls mirror the benchmark flags:
-`ALBF_RUNTIME_EDGES_PER_VERTEX`, `ALBF_RUNTIME_EDGE_BUDGET`,
-`ALBF_RUNTIME_ALMOST_B`, `ALBF_RUNTIME_ALMOST_H`,
-`ALBF_RUNTIME_ALMOST_BASE`, `ALBF_RUNTIME_VERTEX_LIMIT`, and
-`ALBF_RUNTIME_EDGE_LIMIT`. `ALBF_RUNTIME_BUILD_DIR` and
-`ALBF_RUNTIME_OUTPUT_DIR` override artifact locations.
+`ALBF_RUNTIME_EDGES_PER_VERTEX`, `ALBF_RUNTIME_ALMOST_B`,
+`ALBF_RUNTIME_ALMOST_H`, and `ALBF_RUNTIME_ALMOST_BASE`.
+`ALBF_RUNTIME_BUILD_DIR` and `ALBF_RUNTIME_OUTPUT_DIR` override artifact
+locations.
 
 The plot shows individual runs, median/IQR trends, and peak intermediate edge
 counts. The summary also reports negative-edge density and peak-to-input edge
-expansion. Red crosses identify resource or safety fallbacks; those runs remain
-exact but leave the theorem execution profile. In particular, a larger graph
-can appear faster when it reaches a cap earlier and transfers to the exact
-hybrid base solver. Timings below 100 microseconds are explicitly marked as
-timer/OS-noise dominated. As with the raw benchmark, the figure compares these
-implementations and does not validate the paper's asymptotic theorem.
+expansion. Every completed almost-linear row ran the requested recursive
+implementation; an allocation failure, overflow, or explicit invariant error
+aborts the capture instead of producing a substituted timing row. Timings below
+100 microseconds are explicitly marked as timer/OS-noise dominated. As with the
+raw benchmark, the figure compares these implementations and does not validate
+the paper's asymptotic theorem.
 
 ## Repository layout
 
@@ -315,4 +384,7 @@ apps/sssp.cpp       common command-line driver
 bench/benchmark.cpp reproducible three-way comparison benchmark
 tests/              unit and randomized differential tests
 docs/PAPER_NOTES.md theorem-to-code mapping and implementability audit
+docs/RUNTIME_PROOF_CHECKS.md build modes, executable checks, and counters
+docs/PROOF_COMPLETION.md stated completion for underspecified proof mechanics
+review.md            original audit plus implementation-resolution status
 ```

@@ -220,8 +220,10 @@ ChildConstruction build_child_graph(
             "the materialized Search view changed stable vertex IDs");
     }
 
-    TheoremGraph child(parent.canonical_seed() ^
-                       UINT64_C(0x9e3779b97f4a7c15));
+    TheoremGraph child(
+        parent.canonical_seed() ^
+            UINT64_C(0x9e3779b97f4a7c15),
+        parent.runtime_proof_collision_shadow_enabled());
     child.reserve_vertices(layered.recursive_objective.vertex_count());
     child.reserve_edges(layered.recursive_objective.edge_count());
     child.advance_to_generation(parent.current_generation());

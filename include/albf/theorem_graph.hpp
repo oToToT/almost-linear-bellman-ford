@@ -1,13 +1,17 @@
 #pragma once
 
+#include "albf/config.hpp"
 #include "albf/graph.hpp"
+#include "albf/runtime_proof_checks.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace albf {
@@ -29,23 +33,66 @@ struct CanonicalValue {
     std::uint64_t high = 0;
     std::uint64_t low = 0;
 
-    [[nodiscard]] friend constexpr bool operator==(
+    CanonicalValue() = default;
+    CanonicalValue(std::uint64_t high_word,
+                   std::uint64_t low_word) noexcept
+        : high(high_word), low(low_word) {}
+
+    // Verification builds may attach a separately domain-separated 128-bit
+    // additive shadow.  It does not participate in ordering: disagreement
+    // after the normal fixed-width value ties is reported as an observed
+    // collision.  This keeps the checked execution identical unless the
+    // collision detector fires.  It is finite-run evidence, not a replacement
+    // for the paper's unspecified variable-width independent tag family.
+#if ALBF_ENABLE_RUNTIME_PROOF_CHECKS
+    std::uint64_t proof_shadow_high = 0;
+    std::uint64_t proof_shadow_low = 0;
+    bool proof_shadow_active = false;
+#endif
+
+    [[nodiscard]] friend bool operator==(
         const CanonicalValue& left,
-        const CanonicalValue& right) noexcept {
-        return left.high == right.high && left.low == right.low;
+        const CanonicalValue& right) {
+        if (left.high != right.high || left.low != right.low) {
+            return false;
+        }
+#if ALBF_ENABLE_RUNTIME_PROOF_CHECKS
+        if (left.proof_shadow_active != right.proof_shadow_active ||
+            left.proof_shadow_high != right.proof_shadow_high ||
+            left.proof_shadow_low != right.proof_shadow_low) {
+            throw RuntimeProofCheckError(
+                "runtime proof check detected a fixed-width canonical "
+                "collision");
+        }
+#endif
+        return true;
     }
 
-    [[nodiscard]] friend constexpr bool operator!=(
+    [[nodiscard]] friend bool operator!=(
         const CanonicalValue& left,
-        const CanonicalValue& right) noexcept {
+        const CanonicalValue& right) {
         return !(left == right);
     }
 
-    [[nodiscard]] friend constexpr bool operator<(
+    [[nodiscard]] friend bool operator<(
         const CanonicalValue& left,
-        const CanonicalValue& right) noexcept {
-        return left.high < right.high ||
-               (left.high == right.high && left.low < right.low);
+        const CanonicalValue& right) {
+        if (left.high != right.high) {
+            return left.high < right.high;
+        }
+        if (left.low != right.low) {
+            return left.low < right.low;
+        }
+#if ALBF_ENABLE_RUNTIME_PROOF_CHECKS
+        if (left.proof_shadow_active != right.proof_shadow_active ||
+            left.proof_shadow_high != right.proof_shadow_high ||
+            left.proof_shadow_low != right.proof_shadow_low) {
+            throw RuntimeProofCheckError(
+                "runtime proof check detected a fixed-width canonical "
+                "ordering collision");
+        }
+#endif
+        return false;
     }
 };
 
@@ -61,6 +108,16 @@ struct CanonicalValue {
         throw std::overflow_error("canonical path signature overflowed");
     }
     result.high = high + carry;
+#if ALBF_ENABLE_RUNTIME_PROOF_CHECKS
+    result.proof_shadow_active =
+        left.proof_shadow_active || right.proof_shadow_active;
+    // The shadow is a collision detector, not an ordering coordinate, so
+    // modular addition is intentional.
+    result.proof_shadow_high =
+        left.proof_shadow_high + right.proof_shadow_high;
+    result.proof_shadow_low =
+        left.proof_shadow_low + right.proof_shadow_low;
+#endif
     return result;
 }
 
@@ -76,23 +133,23 @@ struct CanonicalSignature {
     CanonicalValue isolation_primary;
     CanonicalValue isolation_secondary;
 
-    [[nodiscard]] friend constexpr bool operator==(
+    [[nodiscard]] friend bool operator==(
         const CanonicalSignature& left,
-        const CanonicalSignature& right) noexcept {
+        const CanonicalSignature& right) {
         return left.objective_defect == right.objective_defect &&
                left.isolation_primary == right.isolation_primary &&
                left.isolation_secondary == right.isolation_secondary;
     }
 
-    [[nodiscard]] friend constexpr bool operator!=(
+    [[nodiscard]] friend bool operator!=(
         const CanonicalSignature& left,
-        const CanonicalSignature& right) noexcept {
+        const CanonicalSignature& right) {
         return !(left == right);
     }
 
-    [[nodiscard]] friend constexpr bool operator<(
+    [[nodiscard]] friend bool operator<(
         const CanonicalSignature& left,
-        const CanonicalSignature& right) noexcept {
+        const CanonicalSignature& right) {
         if (left.objective_defect != right.objective_defect) {
             return left.objective_defect < right.objective_defect;
         }
@@ -114,12 +171,11 @@ struct CanonicalSignature {
                             right.isolation_secondary)};
 }
 
-[[nodiscard]] constexpr CanonicalSignature canonical_zero_signature()
-    noexcept {
+[[nodiscard]] inline CanonicalSignature canonical_zero_signature() {
     return {};
 }
 
-[[nodiscard]] constexpr CanonicalSignature
+[[nodiscard]] inline CanonicalSignature
 canonical_auxiliary_structural_signature() noexcept {
     return CanonicalSignature{CanonicalValue{0, 1}, {}, {}};
 }
@@ -361,12 +417,14 @@ public:
     // must not be interpreted as independent entropy per lane.
     explicit TheoremGraph(
         std::uint64_t canonical_seed =
-            UINT64_C(0x6a09e667f3bcc909));
+            UINT64_C(0x6a09e667f3bcc909),
+        bool enable_runtime_proof_collision_shadow = false);
 
     [[nodiscard]] static TheoremGraph from_directed_graph(
         const DirectedGraph& graph,
         std::uint64_t canonical_seed =
-            UINT64_C(0x6a09e667f3bcc909));
+            UINT64_C(0x6a09e667f3bcc909),
+        bool enable_runtime_proof_collision_shadow = false);
 
     void reserve_vertices(std::size_t count);
     void reserve_edges(std::size_t count);
@@ -391,6 +449,8 @@ public:
     [[nodiscard]] CanonicalSignature canonical_signature_of_path(
         const std::vector<TheoremEdgeId>& path) const;
     [[nodiscard]] std::uint64_t canonical_seed() const noexcept;
+    [[nodiscard]] bool runtime_proof_collision_shadow_enabled()
+        const noexcept;
 
     [[nodiscard]] std::vector<TheoremVertexId> copies_of(
         TheoremVertexId canonical_vertex) const;
@@ -538,6 +598,7 @@ private:
     std::vector<std::uint8_t> replacement_state_;
     std::uint64_t replacement_scratch_epoch_ = 0;
     std::uint64_t canonical_seed_ = 0;
+    bool runtime_proof_collision_shadow_enabled_ = false;
 };
 
 // A lightweight non-owning filtered view.  All vertices keep their stable IDs;

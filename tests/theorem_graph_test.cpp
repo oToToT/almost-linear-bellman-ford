@@ -52,6 +52,49 @@ albf::TheoremEdgeId add_represented_edge(
     return graph.add_edge(std::move(spec));
 }
 
+void test_canonical_collision_shadow_build_mode() {
+    albf::CanonicalValue left{7, 11};
+    albf::CanonicalValue right{7, 11};
+    const albf::CanonicalValue lower{7, 10};
+    require(left == right && !(left != right) && !(left < right) &&
+                lower < left,
+            "ordinary canonical comparison semantics are incorrect");
+
+#if ALBF_ENABLE_RUNTIME_PROOF_CHECKS
+    left.proof_shadow_active = true;
+    left.proof_shadow_high = 13;
+    left.proof_shadow_low = 17;
+    right.proof_shadow_active = true;
+    right.proof_shadow_high = 13;
+    right.proof_shadow_low = 19;
+
+    require_throws<albf::RuntimeProofCheckError>(
+        [&] { static_cast<void>(left == right); },
+        "equality missed a fixed-width canonical collision");
+    require_throws<albf::RuntimeProofCheckError>(
+        [&] { static_cast<void>(left < right); },
+        "ordering missed a fixed-width canonical collision");
+
+    albf::CanonicalValue first{
+        2, std::numeric_limits<std::uint64_t>::max()};
+    first.proof_shadow_active = true;
+    first.proof_shadow_high = 23;
+    first.proof_shadow_low = 29;
+    albf::CanonicalValue second{3, 1};
+    second.proof_shadow_active = true;
+    second.proof_shadow_high = 31;
+    second.proof_shadow_low = 37;
+    const albf::CanonicalValue sum =
+        albf::canonical_value_add(first, second);
+    require(sum.high == 6 && sum.low == 0 &&
+                sum.proof_shadow_active &&
+                sum.proof_shadow_high == 54 &&
+                sum.proof_shadow_low == 66,
+            "canonical addition did not propagate the proof collision "
+            "shadow");
+#endif
+}
+
 void test_additive_canonical_signatures_and_provenance() {
     albf::TheoremGraph graph(UINT64_C(0x123456789abcdef0));
     const auto a = graph.add_original_vertex();
@@ -779,6 +822,7 @@ void test_live_record_index_tracks_retirement_and_reactivation() {
 
 int main() {
     try {
+        test_canonical_collision_shadow_build_mode();
         test_additive_canonical_signatures_and_provenance();
         test_stable_vertices_copies_and_generations();
         test_filtered_views_roles_and_active_adjacency();

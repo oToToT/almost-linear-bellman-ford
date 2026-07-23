@@ -18,7 +18,6 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
-from matplotlib.lines import Line2D  # noqa: E402
 
 
 TIMER_NOISE_FLOOR_SECONDS = 1e-4
@@ -44,7 +43,6 @@ SERIES_COLORS = {
 }
 TEXT_COLOR = "#4B5563"
 BORDER_COLOR = "#9CA3AF"
-FALLBACK_COLOR = "#B91C1C"
 
 REQUIRED_COLUMNS = {
     "n",
@@ -55,8 +53,6 @@ REQUIRED_COLUMNS = {
     "algorithm",
     "seconds",
     "peak_edges",
-    "resource_fallback",
-    "safety_fallback",
     "nonpaper_parameters",
 }
 
@@ -71,13 +67,7 @@ class Sample:
     algorithm: str
     seconds: float
     peak_edges: int | None
-    resource_fallback: bool
-    safety_fallback: bool
     nonpaper_parameters: bool
-
-    @property
-    def used_fallback(self) -> bool:
-        return self.resource_fallback or self.safety_fallback
 
 
 @dataclass(frozen=True)
@@ -93,13 +83,7 @@ class GroupSummary:
     maximum_seconds: float
     median_negative_edges: float
     median_peak_edges: float | None
-    resource_fallback_runs: int
-    safety_fallback_runs: int
     nonpaper_runs: int
-
-    @property
-    def any_fallback(self) -> bool:
-        return self.resource_fallback_runs > 0 or self.safety_fallback_runs > 0
 
 
 def parse_args(argv: Sequence[str]) -> argparse.Namespace:
@@ -136,10 +120,6 @@ def optional_int(value: str | None) -> int | None:
     return int(value)
 
 
-def boolean_field(value: str | None) -> bool:
-    return value == "1"
-
-
 def load_samples(path: Path) -> list[Sample]:
     with path.open(newline="", encoding="utf-8") as handle:
         reader = csv.DictReader(handle)
@@ -157,9 +137,7 @@ def load_samples(path: Path) -> list[Sample]:
                 algorithm=row["algorithm"],
                 seconds=float(row["seconds"]),
                 peak_edges=optional_int(row["peak_edges"]),
-                resource_fallback=boolean_field(row["resource_fallback"]),
-                safety_fallback=boolean_field(row["safety_fallback"]),
-                nonpaper_parameters=boolean_field(row["nonpaper_parameters"]),
+                nonpaper_parameters=row["nonpaper_parameters"] == "1",
             )
             for row in reader
         ]
@@ -211,8 +189,6 @@ def summarize(samples: Iterable[Sample]) -> list[GroupSummary]:
                     sample.negative_edges for sample in group
                 ),
                 median_peak_edges=(statistics.median(peak_edges) if peak_edges else None),
-                resource_fallback_runs=sum(sample.resource_fallback for sample in group),
-                safety_fallback_runs=sum(sample.safety_fallback for sample in group),
                 nonpaper_runs=sum(sample.nonpaper_parameters for sample in group),
             )
         )
@@ -225,7 +201,7 @@ def descriptive_exponent(rows: Sequence[GroupSummary]) -> float | None:
     eligible = [
         row
         for row in rows
-        if not row.any_fallback and row.median_seconds >= TIMER_NOISE_FLOOR_SECONDS
+        if row.median_seconds >= TIMER_NOISE_FLOOR_SECONDS
     ]
     if len(eligible) < 3:
         return None
@@ -294,13 +270,13 @@ def write_summary_csv(
         "median_negative_edge_fraction",
         "median_peak_edges",
         "median_peak_to_input_edges",
-        "resource_fallback_runs",
-        "safety_fallback_runs",
         "nonpaper_runs",
-        "descriptive_unflagged_exponent",
+        "descriptive_exponent",
     ]
     with path.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=fieldnames)
+        writer = csv.DictWriter(
+            handle, fieldnames=fieldnames, lineterminator="\n"
+        )
         writer.writeheader()
         for row in summaries:
             exponent = exponents[row.algorithm]
@@ -327,10 +303,8 @@ def write_summary_csv(
                         if row.median_peak_edges is None
                         else f"{row.median_peak_edges / row.m:.9g}"
                     ),
-                    "resource_fallback_runs": row.resource_fallback_runs,
-                    "safety_fallback_runs": row.safety_fallback_runs,
                     "nonpaper_runs": row.nonpaper_runs,
-                    "descriptive_unflagged_exponent": (
+                    "descriptive_exponent": (
                         "" if exponent is None else f"{exponent:.6g}"
                     ),
                 }
@@ -365,11 +339,10 @@ def write_markdown(
     lines = [
         "# Runtime study summary",
         "",
-        f"Medians are across {capture_description(samples)} per size. `R` and `S`",
-        "count resource and safety fallback runs.",
+        f"Medians are across {capture_description(samples)} per size.",
         "",
-        "| input edges | Bellman–Ford | Shortcutting | Almost-linear engineering | fallback counts (shortcut / almost) |",
-        "| ---: | ---: | ---: | ---: | ---: |",
+        "| input edges | Bellman–Ford | Shortcutting | Almost-linear engineering |",
+        "| ---: | ---: | ---: | ---: |",
     ]
     for m in edge_counts:
         baseline = by_key[(m, "bellman-ford")]
@@ -379,9 +352,7 @@ def write_markdown(
             "| "
             f"{m} | {human_duration(baseline.median_seconds)} | "
             f"{human_duration(shortcutting.median_seconds)} | "
-            f"{human_duration(almost.median_seconds)} | "
-            f"R{shortcutting.resource_fallback_runs}/S{shortcutting.safety_fallback_runs}; "
-            f"R{almost.resource_fallback_runs}/S{almost.safety_fallback_runs} |"
+            f"{human_duration(almost.median_seconds)} |"
         )
 
     lines.extend(
@@ -408,19 +379,9 @@ def write_markdown(
             f"{expansion_text(almost)} |"
         )
 
-    lines.extend(
-        [
-            "",
-            "A larger input can run faster after a resource fallback: the cap stops an",
-            "expensive layered construction earlier and transfers the instance to the exact",
-            "hybrid base solver. Do not interpret the fallback-marked tail as one smooth",
-            "scaling regime with the unflagged points.",
-        ]
-    )
-
-    lines.extend(["", "Descriptive log–log fits use only size medians whose runs are all"])
+    lines.extend(["", "Descriptive log–log fits use size medians"])
     lines.append(
-        f"unflagged and at least {human_duration(TIMER_NOISE_FLOOR_SECONDS)}. "
+        f"at least {human_duration(TIMER_NOISE_FLOOR_SECONDS)}. "
         "They are diagnostics, not asymptotic estimates."
     )
     lines.append("")
@@ -431,8 +392,8 @@ def write_markdown(
     lines.extend(
         [
             "",
-            "The candidate implementations use non-paper engineering parameters. A marked",
-            "fallback preserves correctness but leaves the theorem execution profile.",
+            "The candidate implementations use non-paper engineering parameters and do not",
+            "substitute another solver when their intermediate graphs grow large.",
             "",
         ]
     )
@@ -479,29 +440,15 @@ def plot_runtime_panel(
         for m in sorted(grouped_samples):
             group = sorted(grouped_samples[m], key=lambda row: (row.seed, row.repeat))
             x_values = jittered_x(group)
-            ordinary = [(x, row) for x, row in zip(x_values, group) if not row.used_fallback]
-            fallback = [(x, row) for x, row in zip(x_values, group) if row.used_fallback]
-            if ordinary:
-                axis.scatter(
-                    [item[0] for item in ordinary],
-                    [item[1].seconds for item in ordinary],
-                    s=18,
-                    color=color,
-                    alpha=0.42,
-                    linewidths=0,
-                    zorder=2,
-                )
-            if fallback:
-                axis.scatter(
-                    [item[0] for item in fallback],
-                    [item[1].seconds for item in fallback],
-                    s=30,
-                    color=FALLBACK_COLOR,
-                    marker="x",
-                    linewidths=1.25,
-                    alpha=0.9,
-                    zorder=4,
-                )
+            axis.scatter(
+                x_values,
+                [row.seconds for row in group],
+                s=18,
+                color=color,
+                alpha=0.42,
+                linewidths=0,
+                zorder=2,
+            )
 
         x_values = [row.m for row in algorithm_rows]
         medians = [row.median_seconds for row in algorithm_rows]
@@ -510,7 +457,7 @@ def plot_runtime_panel(
         exponent = exponents[algorithm]
         label = DISPLAY_NAMES[algorithm]
         if exponent is not None:
-            label += f" (unflagged p≈{exponent:.2f})"
+            label += f" (p≈{exponent:.2f})"
         axis.fill_between(x_values, q1_values, q3_values, color=color, alpha=0.12)
         axis.plot(
             x_values,
@@ -574,29 +521,15 @@ def plot_structure_panel(
         for m in sorted(grouped_samples):
             group = sorted(grouped_samples[m], key=lambda row: (row.seed, row.repeat))
             x_values = jittered_x(group)
-            ordinary = [(x, row) for x, row in zip(x_values, group) if not row.used_fallback]
-            fallback = [(x, row) for x, row in zip(x_values, group) if row.used_fallback]
-            if ordinary:
-                axis.scatter(
-                    [item[0] for item in ordinary],
-                    [item[1].peak_edges for item in ordinary],
-                    s=18,
-                    color=color,
-                    alpha=0.42,
-                    linewidths=0,
-                    zorder=2,
-                )
-            if fallback:
-                axis.scatter(
-                    [item[0] for item in fallback],
-                    [item[1].peak_edges for item in fallback],
-                    s=30,
-                    color=FALLBACK_COLOR,
-                    marker="x",
-                    linewidths=1.25,
-                    alpha=0.9,
-                    zorder=4,
-                )
+            axis.scatter(
+                x_values,
+                [row.peak_edges for row in group],
+                s=18,
+                color=color,
+                alpha=0.42,
+                linewidths=0,
+                zorder=2,
+            )
 
         axis.plot(
             [row.m for row in rows],
@@ -649,22 +582,6 @@ def make_figure(
     plot_runtime_panel(axes[0], samples, summaries, exponents)
     plot_structure_panel(axes[1], samples, summaries)
 
-    fallback_legend = Line2D(
-        [0],
-        [0],
-        color=FALLBACK_COLOR,
-        marker="x",
-        linestyle="None",
-        markersize=6,
-        label="resource or safety fallback",
-    )
-    figure.legend(
-        handles=[fallback_legend],
-        loc="upper right",
-        bbox_to_anchor=(0.975, 0.975),
-        frameon=False,
-        fontsize=8.5,
-    )
     figure.suptitle(
         "Almost-linear Bellman–Ford implementation: observed scaling",
         x=0.06,
@@ -686,8 +603,8 @@ def make_figure(
     figure.text(
         0.06,
         0.02,
-        "Candidates use a non-paper engineering profile. × runs preserve correctness via fallback but leave the "
-        "theorem profile. Timings do not validate an m^(1+o(1)) bound.",
+        "Candidates use a non-paper engineering profile and never substitute another solver. "
+        "Timings do not validate an m^(1+o(1)) bound.",
         ha="left",
         fontsize=8.2,
         color=TEXT_COLOR,
@@ -703,7 +620,6 @@ def theme_svg(svg_text: str) -> str:
         "#3ebcd2": "var(--viz-series-3, #3ebcd2)",
         "#4b5563": "var(--muted-foreground, #4b5563)",
         "#9ca3af": "var(--border, #9ca3af)",
-        "#b91c1c": "var(--destructive, #b91c1c)",
     }
     for literal, themed in replacements.items():
         svg_text = svg_text.replace(literal, themed)
@@ -722,7 +638,7 @@ def theme_svg(svg_text: str) -> str:
     accessible_text = (
         '<title id="albf-runtime-svg-title">Observed runtime and graph-expansion scaling</title>'
         '<desc id="albf-runtime-svg-desc">Two log-scale panels compare solver time and peak '
-        "materialized edges as the input edge count grows. Red x marks identify fallback runs.</desc>"
+        "materialized edges as the input edge count grows.</desc>"
     )
     return svg_text[: close + 1] + accessible_text + svg_text[close + 1 :]
 
@@ -739,7 +655,10 @@ def write_inline_html(path: Path, svg_path: Path) -> None:
         f"  {svg}\n"
         "</section>\n"
     )
-    path.write_text(fragment, encoding="utf-8")
+    path.write_text(
+        "\n".join(line.rstrip() for line in fragment.splitlines()) + "\n",
+        encoding="utf-8",
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -771,6 +690,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         metadata={"Date": None, "Creator": "bench/runtime-study/plot_runtime.py"},
     )
     plt.close(figure)
+    args.svg.write_text(
+        "\n".join(
+            line.rstrip()
+            for line in args.svg.read_text(encoding="utf-8").splitlines()
+        )
+        + "\n",
+        encoding="utf-8",
+    )
 
     if args.html is not None:
         write_inline_html(args.html, args.svg)

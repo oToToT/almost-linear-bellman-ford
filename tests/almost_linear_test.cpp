@@ -114,9 +114,9 @@ albf::DirectedGraph recursive_fixture() {
 void test_recursive_pipeline_and_determinism() {
     const albf::DirectedGraph graph = recursive_fixture();
     const albf::SsspResult expected = albf::bellman_ford(graph, 0);
-    // With exact ceil(k/b) sampling, this fixture reaches recursion depth two
-    // and performs S1--S6 insertion in both parent and child instances.
-    const albf::AlmostLinearOptions options = test_options(UINT64_C(3));
+    // This Bernoulli 1/b sample stream reaches recursion depth two and
+    // performs S1--S6 insertion in both parent and child instances.
+    const albf::AlmostLinearOptions options = test_options(UINT64_C(19));
     const albf::AlmostLinearResult first =
         albf::almost_linear_bellman_ford(graph, 0, options);
     const albf::AlmostLinearResult second =
@@ -142,9 +142,6 @@ void test_recursive_pipeline_and_determinism() {
                 std::to_string(first.stats.total_shortcuts_added));
     require(first.stats.used_nonpaper_parameters,
             "test parameter overrides were reported as paper parameters");
-    require(!first.stats.used_exact_resource_fallback &&
-                !first.stats.used_exact_safety_fallback,
-            "recursive forest handoff fell back to an exact safety solver");
     require(first.stats.recursion_calls == second.stats.recursion_calls &&
                 first.stats.maximum_recursion_depth ==
                     second.stats.maximum_recursion_depth &&
@@ -184,9 +181,6 @@ void test_recursive_auxiliary_constraints_remain_feasible() {
         auxiliary_constraint_regression_fixture();
     const albf::SsspResult expected = albf::bellman_ford(graph, source);
     albf::AlmostLinearOptions options = test_options(UINT64_C(3));
-    options.materialized_vertex_limit = 0;
-    options.materialized_edge_limit = 0;
-    options.maximum_recursion_depth = 0;
 
     const albf::AlmostLinearResult actual =
         albf::almost_linear_bellman_ford(graph, source, options);
@@ -200,9 +194,6 @@ void test_recursive_auxiliary_constraints_remain_feasible() {
                 actual.stats.total_shortcut_rounds > 0,
             "auxiliary-constraint regression did not enter the recursive "
             "shortcut pipeline");
-    require(!actual.stats.used_exact_resource_fallback &&
-                !actual.stats.used_exact_safety_fallback,
-            "auxiliary-constraint regression left the theorem path");
 }
 
 albf::DirectedGraph neutralized_stable_macro_regression_fixture() {
@@ -268,9 +259,6 @@ void test_neutralized_stable_macro_child_import() {
     require(actual.stats.recursion_calls > 1 &&
                 actual.stats.total_shortcut_rounds > 0,
             "neutralized-macro regression did not enter recursion");
-    require(!actual.stats.used_exact_resource_fallback &&
-                !actual.stats.used_exact_safety_fallback,
-            "neutralized stable macro forced an exact fallback");
 }
 
 albf::DirectedGraph random_potential_graph(std::mt19937_64& random,
@@ -307,7 +295,9 @@ albf::DirectedGraph random_potential_graph(std::mt19937_64& random,
 
 void test_random_differential() {
     std::mt19937_64 random(UINT64_C(0xd1b54a32d192ed03));
-    for (std::size_t trial = 0; trial < 24; ++trial) {
+    const std::size_t trial_count =
+        albf::runtime_proof_checks_enabled ? 4 : 24;
+    for (std::size_t trial = 0; trial < trial_count; ++trial) {
         const std::size_t n = 4 + trial % 4;
         const albf::DirectedGraph graph =
             random_potential_graph(random, n);
@@ -328,7 +318,7 @@ void test_random_differential() {
 void test_cycles_and_unreachable_projection() {
     // With exactly two negative tails the driver goes straight to its
     // certified two-hop terminal phase.  The third-hop improvement must be
-    // classified by linear forward closure, not by a k-hop safety fallback.
+    // classified by linear forward closure, without restarting the solve.
     {
         albf::DirectedGraph graph(3);
         graph.add_edge(0, 1, -1.0);
@@ -340,8 +330,6 @@ void test_cycles_and_unreachable_projection() {
                 graph, 0, test_options(UINT64_C(10)));
         require_same_result(actual.sssp, expected,
                             "terminal extra-hop negative cycle");
-        require(!actual.stats.used_exact_safety_fallback,
-                "terminal extra-hop classification used an exact fallback");
     }
     {
         albf::DirectedGraph graph(4);
@@ -433,16 +421,14 @@ void test_cycles_and_unreachable_projection() {
                 test_options(UINT64_C(11400714819323198542)));
         require_same_result(actual.sssp, expected,
                             "shortcut-tree negative-cycle regression");
-        require(!actual.stats.used_exact_safety_fallback,
-                "negative-cycle tree regression used a safety fallback");
         require(actual.stats.negative_cycle_sccs_found != 0,
                 "negative-cycle tree regression bypassed SCC detection");
     }
 
     // Regression for the direct-search return-to-tail certificate.  Before
     // the explicit check, the center edge 4 -> 7 and its all-objective return
-    // path made the generated out-tree cyclic; insertion rejected it and the
-    // driver used an exact safety fallback.  The negative closed walk is now
+    // path made the generated out-tree cyclic; insertion rejected it.  The
+    // negative closed walk is now
     // reported before any shortcut mutation and SCC classification remains
     // responsible for the precise affected set.
     {
@@ -477,14 +463,11 @@ void test_cycles_and_unreachable_projection() {
             albf::almost_linear_bellman_ford(graph, 1, options);
         require_same_result(actual.sssp, expected,
                             "return-to-tail negative-cycle certificate");
-        require(!actual.stats.used_exact_safety_fallback &&
-                    !actual.stats.used_exact_resource_fallback,
-                "return-to-tail certificate left the theorem profile");
         require(actual.stats.negative_cycle_sccs_found != 0,
                 "return-to-tail certificate bypassed SCC detection");
     }
 
-    // The old bridge fallback took Theta(km) on this family: every reachable
+    // The old bridge recomputation took Theta(km) on this family: every reachable
     // singleton SCC has a negative self-loop.  Candidate SCC inputs are now
     // edge-disjoint and each is checked once, followed by one clean solve for
     // the source SCC.
@@ -526,8 +509,6 @@ void test_cycles_and_unreachable_projection() {
                     depth_zero_edges <= 2 * graph.edge_count(),
                 "SCC probes duplicated the full input instead of disjoint "
                 "components");
-        require(!actual.stats.used_exact_safety_fallback,
-                "negative-cycle SCC family used a safety fallback");
     }
 }
 
@@ -535,7 +516,9 @@ void test_random_general_graphs() {
     std::mt19937_64 random(UINT64_C(0xa0761d6478bd642f));
     std::uniform_int_distribution<int> weight(-6, 8);
     std::bernoulli_distribution include(0.30);
-    for (std::size_t trial = 0; trial < 48; ++trial) {
+    const std::size_t trial_count =
+        albf::runtime_proof_checks_enabled ? 4 : 48;
+    for (std::size_t trial = 0; trial < trial_count; ++trial) {
         const std::size_t n = 4 + trial % 5;
         albf::DirectedGraph graph(n);
         // Make every vertex source-reachable while retaining arbitrary
@@ -564,16 +547,9 @@ void test_random_general_graphs() {
     }
 }
 
-void test_resource_fallback_and_source_validation() {
+void test_source_validation() {
     const albf::DirectedGraph graph = recursive_fixture();
     albf::AlmostLinearOptions options = test_options(UINT64_C(42));
-    options.materialized_vertex_limit = 1;
-    const albf::AlmostLinearResult result =
-        albf::almost_linear_bellman_ford(graph, 0, options);
-    require_same_result(result.sssp, albf::bellman_ford(graph, 0),
-                        "resource fallback");
-    require(result.stats.used_exact_resource_fallback,
-            "materialization limit did not report exact fallback");
 
     require_throws<std::out_of_range>(
         [&] {
@@ -594,7 +570,7 @@ int main() {
         test_random_differential();
         test_cycles_and_unreachable_projection();
         test_random_general_graphs();
-        test_resource_fallback_and_source_validation();
+        test_source_validation();
     } catch (const std::exception& error) {
         std::cerr << "almost_linear_test failed: " << error.what() << '\n';
         return 1;

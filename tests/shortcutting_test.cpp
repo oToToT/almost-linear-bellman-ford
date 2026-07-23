@@ -138,8 +138,6 @@ void test_hand_graphs_and_round_recurrence() {
     require(result.stats.peak_vertices >= result.stats.initial_vertices &&
                 result.stats.peak_edges >= result.stats.initial_edges,
             "graph growth statistics are inconsistent");
-    require(!result.stats.budget_fallback,
-            "unlimited edge budget unexpectedly fell back");
     require(std::all_of(result.sssp.predecessor.begin(),
                         result.sssp.predecessor.end(),
                         [](const auto& predecessor) {
@@ -217,7 +215,12 @@ void test_reachable_and_unreachable_negative_cycles() {
     albf::DirectedGraph self_loop(2);
     self_loop.add_edge(0, 0, -1.0);
     self_loop.add_edge(0, 1, 3.0);
-    require_matches_bellman_ford(self_loop, 0);
+    require_throws<std::domain_error>(
+        [&] {
+            static_cast<void>(
+                albf::shortcutting_sssp(self_loop, 0));
+        },
+        "shortcutting accepted a reachable negative self-loop");
 
     albf::DirectedGraph reachable(7);
     reachable.add_edge(0, 1, 2.0);
@@ -227,14 +230,12 @@ void test_reachable_and_unreachable_negative_cycles() {
     reachable.add_edge(3, 4, 2.0);
     reachable.add_edge(4, 5, 1.0);
     reachable.add_edge(0, 6, 9.0);
-    require_matches_bellman_ford(reachable, 0);
-    const albf::ShortcuttingResult cycle =
-        albf::shortcutting_sssp(reachable, 0);
-    require(cycle.sssp.has_reachable_negative_cycle(),
-            "hybrid preflight did not report reachable negative cycle");
-    require(cycle.sssp.distance[0] == 0.0 &&
-                cycle.sssp.distance[6] == 9.0,
-            "cycle reporting damaged bounded distances");
+    require_throws<std::domain_error>(
+        [&] {
+            static_cast<void>(
+                albf::shortcutting_sssp(reachable, 0));
+        },
+        "shortcutting accepted a reachable negative cycle");
 
     albf::DirectedGraph unreachable(6);
     unreachable.add_edge(0, 1, 2.0);
@@ -247,29 +248,6 @@ void test_reachable_and_unreachable_negative_cycles() {
         albf::shortcutting_sssp(unreachable, 0);
     require(!ignored.sssp.has_reachable_negative_cycle(),
             "unreachable negative cycle affected the source query");
-}
-
-void test_edge_budget_falls_back_exactly() {
-    const albf::DirectedGraph graph = make_four_negative_edge_graph();
-    const albf::ShortcuttingResult unlimited =
-        albf::shortcutting_sssp(graph, 0);
-    require(!unlimited.stats.round_history.empty(),
-            "budget test graph did not enter shortcutting");
-
-    // This admits the initial normalized graph but not its first S1--S6
-    // expansion, exercising the mid-round exact-k-hop fallback.
-    albf::ShortcuttingOptions options;
-    options.edge_budget = unlimited.stats.round_history.front().edges_before;
-    const albf::ShortcuttingResult bounded =
-        albf::shortcutting_sssp(graph, 0, options);
-    require(bounded.stats.budget_fallback,
-            "edge budget did not trigger fallback");
-    require(bounded.stats.fallback_hop_bound == 4 &&
-                bounded.stats.final_hop_bound == 4,
-            "fallback did not use the last proven exact hop bound");
-    require(bounded.stats.rounds == 0,
-            "a rejected over-budget round was counted as completed");
-    require_matches_bellman_ford(graph, 0, options);
 }
 
 void test_validation_and_disclaimer() {
@@ -292,7 +270,6 @@ int main() {
         test_nonnegative_and_unreachable_vertices();
         test_random_potential_generated_graphs();
         test_reachable_and_unreachable_negative_cycles();
-        test_edge_budget_falls_back_exactly();
         test_validation_and_disclaimer();
     } catch (const std::exception& error) {
         std::cerr << "shortcutting_test failed: " << error.what() << '\n';

@@ -4,6 +4,10 @@ project(almost_linear_bellman_ford LANGUAGES CXX)
 
 option(ALBF_ENABLE_SANITIZERS "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(ALBF_BUILD_TESTS "Build the test executables" ON)
+option(
+    ALBF_ENABLE_RUNTIME_PROOF_CHECKS
+    "Compile expensive runtime checks for the paper's executable proof obligations"
+    OFF)
 
 add_library(albf
     src/almost_linear.cpp
@@ -21,6 +25,11 @@ add_library(albf
 )
 target_include_directories(albf PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(albf PUBLIC cxx_std_17)
+if(ALBF_ENABLE_RUNTIME_PROOF_CHECKS)
+    target_compile_definitions(albf PUBLIC ALBF_ENABLE_RUNTIME_PROOF_CHECKS=1)
+else()
+    target_compile_definitions(albf PUBLIC ALBF_ENABLE_RUNTIME_PROOF_CHECKS=0)
+endif()
 
 function(albf_enable_warnings target)
     if(MSVC)
@@ -111,6 +120,12 @@ if(ALBF_BUILD_TESTS)
     albf_enable_warnings(almost_linear_test)
     add_test(NAME almost_linear_test COMMAND almost_linear_test)
 
+    add_executable(runtime_proof_checks_test
+                   tests/runtime_proof_checks_test.cpp)
+    target_link_libraries(runtime_proof_checks_test PRIVATE albf)
+    albf_enable_warnings(runtime_proof_checks_test)
+    add_test(NAME runtime_proof_checks_test COMMAND runtime_proof_checks_test)
+
     add_test(
         NAME cli_default_test
         COMMAND ${CMAKE_COMMAND}
@@ -120,6 +135,14 @@ if(ALBF_BUILD_TESTS)
 
     # End-to-end integration guard: the benchmark itself differentially
     # verifies both candidate solvers against conventional Bellman--Ford.
-    add_test(NAME benchmark_smoke COMMAND albf_benchmark
-             --vertices 16 --edges 48 --repeats 1)
+    if(ALBF_ENABLE_RUNTIME_PROOF_CHECKS)
+        # Exhaustive all-pairs hop audits deliberately dominate proof mode;
+        # keep the integration fixture small while still exercising all three
+        # solvers and their differential comparison.
+        add_test(NAME benchmark_smoke COMMAND albf_benchmark
+                 --vertices 8 --edges 16 --repeats 1)
+    else()
+        add_test(NAME benchmark_smoke COMMAND albf_benchmark
+                 --vertices 16 --edges 48 --repeats 1)
+    endif()
 endif()

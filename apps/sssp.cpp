@@ -29,28 +29,15 @@ enum class Algorithm {
 };
 
 struct Configuration {
-    Configuration() {
-        // Match the theorem-profile library defaults.  Resource caps remain
-        // available as explicit engineering options, but enabling one can
-        // leave the claimed almost-linear execution path.
-        almost_linear_options.materialized_vertex_limit = 0;
-        almost_linear_options.materialized_edge_limit = 0;
-        almost_linear_options.validate_invariants = false;
-    }
-
     Algorithm algorithm = Algorithm::almost_linear;
     std::optional<std::size_t> hop_bound;
-    std::size_t edge_budget = 1000000;
     bool algorithm_was_set = false;
-    bool edge_budget_was_set = false;
     albf::AlmostLinearOptions almost_linear_options;
     bool almost_linear_seed_was_set = false;
     bool branching_factor_was_set = false;
     bool layered_hops_was_set = false;
     bool base_negative_vertices_was_set = false;
-    bool materialized_vertex_limit_was_set = false;
-    bool materialized_edge_limit_was_set = false;
-    bool maximum_recursion_depth_was_set = false;
+    bool lambda_log_exponent_was_set = false;
     bool invariant_validation_was_set = false;
 };
 
@@ -85,20 +72,14 @@ void print_usage(std::ostream& output) {
         << "  -a, --algorithm NAME   choose an algorithm\n"
         << "  --hop-bound H          in hybrid mode, compute only H-negative-hop\n"
         << "                         distances (not a full SSSP/cycle check)\n"
-        << "  --edge-budget M        shortcut transformed-edge cap; 0 is unlimited\n"
-        << "                         (default: 1000000)\n"
         << "\n"
         << "Almost-linear options (valid only with almost-linear):\n"
         << "  --seed N                       reproducible random seed; 0 uses entropy\n"
-        << "  --branching-factor B           override theorem parameter b\n"
+        << "  --branching-factor B           override theorem parameter b (B >= 2)\n"
         << "  --layered-hops H               override theorem parameter h\n"
         << "  --base-negative-vertices K     override recursive base threshold\n"
-        << "  --materialized-vertex-limit N  exact-fallback vertex limit; 0 unlimited\n"
-        << "                                  (default: 0)\n"
-        << "  --materialized-edge-limit M    exact-fallback edge limit; 0 unlimited\n"
-        << "                                  (default: 0)\n"
-        << "  --max-recursion-depth D        exact-fallback recursion guard; 0 unlimited\n"
-        << "                                  (default: 0)\n"
+        << "  --lambda-log-exponent C        override fixed lambda log exponent\n"
+        << "                                  (default: 16)\n"
         << "  --[no-]validate-invariants     enable/disable structural checks\n"
         << "                                  (disabled by default)\n"
         << "  -h, --help             show this help\n";
@@ -222,13 +203,6 @@ Configuration parse_arguments(int argc, char** argv) {
             }
             configuration.hop_bound =
                 parse_size_argument(take_value(), option);
-        } else if (option == "--edge-budget") {
-            if (configuration.edge_budget_was_set) {
-                usage_error("--edge-budget was specified more than once");
-            }
-            configuration.edge_budget =
-                parse_size_argument(take_value(), option);
-            configuration.edge_budget_was_set = true;
         } else if (option == "--seed") {
             if (configuration.almost_linear_seed_was_set) {
                 usage_error("--seed was specified more than once");
@@ -240,8 +214,13 @@ Configuration parse_arguments(int argc, char** argv) {
             if (configuration.branching_factor_was_set) {
                 usage_error("--branching-factor was specified more than once");
             }
-            configuration.almost_linear_options.parameters.b =
+            const std::size_t branching_factor =
                 parse_positive_size_argument(take_value(), option);
+            if (branching_factor < 2) {
+                usage_error("--branching-factor must be at least two");
+            }
+            configuration.almost_linear_options.parameters.b =
+                branching_factor;
             configuration.branching_factor_was_set = true;
         } else if (option == "--layered-hops") {
             if (configuration.layered_hops_was_set) {
@@ -259,30 +238,15 @@ Configuration parse_arguments(int argc, char** argv) {
                 .base_negative_vertices =
                 parse_positive_size_argument(take_value(), option);
             configuration.base_negative_vertices_was_set = true;
-        } else if (option == "--materialized-vertex-limit") {
-            if (configuration.materialized_vertex_limit_was_set) {
+        } else if (option == "--lambda-log-exponent") {
+            if (configuration.lambda_log_exponent_was_set) {
                 usage_error(
-                    "--materialized-vertex-limit was specified more than once");
+                    "--lambda-log-exponent was specified more than once");
             }
-            configuration.almost_linear_options.materialized_vertex_limit =
-                parse_size_argument(take_value(), option);
-            configuration.materialized_vertex_limit_was_set = true;
-        } else if (option == "--materialized-edge-limit") {
-            if (configuration.materialized_edge_limit_was_set) {
-                usage_error(
-                    "--materialized-edge-limit was specified more than once");
-            }
-            configuration.almost_linear_options.materialized_edge_limit =
-                parse_size_argument(take_value(), option);
-            configuration.materialized_edge_limit_was_set = true;
-        } else if (option == "--max-recursion-depth") {
-            if (configuration.maximum_recursion_depth_was_set) {
-                usage_error(
-                    "--max-recursion-depth was specified more than once");
-            }
-            configuration.almost_linear_options.maximum_recursion_depth =
-                parse_size_argument(take_value(), option);
-            configuration.maximum_recursion_depth_was_set = true;
+            configuration.almost_linear_options.parameters
+                .lambda_log_exponent =
+                parse_positive_size_argument(take_value(), option);
+            configuration.lambda_log_exponent_was_set = true;
         } else if (option == "--validate-invariants" ||
                    option == "--no-validate-invariants") {
             reject_inline_value();
@@ -302,18 +266,12 @@ Configuration parse_arguments(int argc, char** argv) {
         configuration.algorithm != Algorithm::hybrid) {
         usage_error("--hop-bound is only valid with the hybrid algorithm");
     }
-    if (configuration.edge_budget_was_set &&
-        configuration.algorithm != Algorithm::shortcutting) {
-        usage_error("--edge-budget is only valid with the shortcutting algorithm");
-    }
     const bool has_almost_linear_option =
         configuration.almost_linear_seed_was_set ||
         configuration.branching_factor_was_set ||
         configuration.layered_hops_was_set ||
         configuration.base_negative_vertices_was_set ||
-        configuration.materialized_vertex_limit_was_set ||
-        configuration.materialized_edge_limit_was_set ||
-        configuration.maximum_recursion_depth_was_set ||
+        configuration.lambda_log_exponent_was_set ||
         configuration.invariant_validation_was_set;
     if (has_almost_linear_option &&
         configuration.algorithm != Algorithm::almost_linear) {
@@ -563,43 +521,128 @@ void run(const Configuration& configuration, const GraphInput& input) {
             << " peak_edges=" << result.stats.peak_edges_in_one_instance
             << " nonpaper_parameters="
             << (result.stats.used_nonpaper_parameters ? "true" : "false")
-            << " resource_fallback="
-            << (result.stats.used_exact_resource_fallback ? "true" : "false")
-            << " safety_fallback="
-            << (result.stats.used_exact_safety_fallback ? "true" : "false")
             << " random_seed="
             << result.stats.random_seed
             << " validate_invariants="
-            << (configuration.almost_linear_options.validate_invariants
+            << ((configuration.almost_linear_options.validate_invariants ||
+                 albf::runtime_proof_checks_enabled)
                     ? "true"
-                    : "false")
-            << " materialized_vertex_limit="
-            << configuration.almost_linear_options.materialized_vertex_limit
-            << " materialized_edge_limit="
-            << configuration.almost_linear_options.materialized_edge_limit
-            << " maximum_recursion_depth_limit="
-            << configuration.almost_linear_options.maximum_recursion_depth;
+                    : "false");
         const albf::TheoremParameters& parameters =
             result.stats.top_level_parameters;
         std::cerr << " branching_factor=" << parameters.b
                   << " layered_hops=" << parameters.h
                   << " base_negative_vertices="
                   << parameters.base_negative_vertices
+                  << " lambda_log_exponent="
+                  << parameters.lambda_log_exponent
                   << " negative_cycle_scc_checks="
                   << result.stats.negative_cycle_scc_checks
                   << " negative_cycle_sccs_found="
-                  << result.stats.negative_cycle_sccs_found;
+                  << result.stats.negative_cycle_sccs_found
+                  << " runtime_proof_checks="
+                  << (result.stats.runtime_proof.compiled ? "true" : "false")
+                  << " runtime_proof_status="
+                  << albf::runtime_proof_check_status_name(
+                         result.stats.runtime_proof.status)
+                  << " proof_exact_integral_arithmetic="
+                  << (result.stats.runtime_proof
+                              .exact_integral_arithmetic_required
+                          ? "true"
+                          : "false")
+                  << " proof_fixed_width_collision_shadow="
+                  << (result.stats.runtime_proof
+                              .fixed_width_collision_shadow
+                          ? "true"
+                          : "false")
+                  << " proof_promoted_auxiliary_constraints="
+                  << (result.stats.runtime_proof
+                              .promoted_auxiliary_constraint_policy
+                          ? "true"
+                          : "false")
+                  << " proof_exact_arithmetic_checks="
+                  << result.stats.runtime_proof.exact_arithmetic_checks
+                  << " proof_structural_checks="
+                  << result.stats.runtime_proof.structural_checks
+                  << " proof_potential_checks="
+                  << result.stats.runtime_proof.potential_checks
+                  << " proof_transfer_checks="
+                  << result.stats.runtime_proof.transfer_checks
+                  << " proof_hop_reduction_checks="
+                  << result.stats.runtime_proof.hop_reduction_checks
+                  << " proof_bounded_base_checks="
+                  << result.stats.runtime_proof.bounded_base_checks
+                  << " proof_final_result_checks="
+                  << result.stats.runtime_proof.final_result_checks
+                  << " proof_round_certificates="
+                  << result.stats.runtime_proof.rounds.size();
         std::cerr << '\n'
                   << "implementation_note="
                   << albf::almost_linear_implementation_note() << '\n';
+        for (const albf::RuntimeProofRoundCertificate& certificate :
+             result.stats.runtime_proof.rounds) {
+            std::cerr
+                << "proof_round_instance=" << certificate.instance
+                << " proof_round_depth=" << certificate.depth
+                << " proof_round_index=" << certificate.round
+                << " vertices=" << certificate.vertices
+                << " initial_edges=" << certificate.initial_edges
+                << " stable_edges_before="
+                << certificate.stable_edges_before
+                << " stable_edges_after="
+                << certificate.stable_edges_after
+                << " hop_bound_before="
+                << certificate.hop_bound_before
+                << " hop_bound_after=" << certificate.hop_bound_after
+                << " negative_vertices="
+                << certificate.negative_vertices
+                << " sampled_negative_vertices="
+                << certificate.sampled_negative_vertices
+                << " lambda_total=" << certificate.lambda_total
+                << " lambda_normalization_divisor="
+                << certificate.lambda_normalization_divisor
+                << " weighted_search_total="
+                << certificate.weighted_search_total
+                << " weighted_search_ratio="
+                << certificate.weighted_search_ratio
+                << " strong_queue_pops="
+                << certificate.strong_queue_pops
+                << " strong_edge_scans="
+                << certificate.strong_edge_scans
+                << " direct_queue_pops="
+                << certificate.direct_queue_pops
+                << " direct_edge_scans="
+                << certificate.direct_edge_scans
+                << " raw_shortcut_candidates="
+                << certificate.raw_shortcut_candidates
+                << " shortcut_records_added="
+                << certificate.shortcut_records_added
+                << " certificate_macro_records="
+                << certificate.certificate_macro_records
+                << " transferred_live_records="
+                << certificate.transferred_live_records
+                << " transferred_replacement_arcs="
+                << certificate.transferred_replacement_arcs
+                << " transferred_tree_edge_visits="
+                << certificate.transferred_tree_edge_visits
+                << " maintained_replacement_arcs="
+                << certificate.maintained_replacement_arcs
+                << " maintained_pruned_nodes="
+                << certificate.maintained_pruned_nodes
+                << " hop_bound_before_verified="
+                << (certificate.hop_bound_before_verified ? "true" : "false")
+                << " hop_reduction_applicable="
+                << (certificate.hop_reduction_applicable ? "true" : "false")
+                << " hop_reduction_verified="
+                << (certificate.hop_reduction_verified ? "true" : "false")
+                << '\n';
+        }
         return;
     }
 
-    albf::ShortcuttingOptions options;
-    options.edge_budget = configuration.edge_budget;
     const auto start = std::chrono::steady_clock::now();
     const albf::ShortcuttingResult result =
-        albf::shortcutting_sssp(input.graph, input.source, options);
+        albf::shortcutting_sssp(input.graph, input.source);
     const auto finish = std::chrono::steady_clock::now();
     print_full_result(result.sssp);
     print_common_stats(configuration, input, input_stats,
@@ -609,12 +652,7 @@ void run(const Configuration& configuration, const GraphInput& input) {
               << " final_hop_bound=" << result.stats.final_hop_bound
               << " peak_vertices=" << result.stats.peak_vertices
               << " peak_edges=" << result.stats.peak_edges
-              << " shortcuts_added=" << result.stats.shortcuts_added
-              << " budget_fallback="
-              << (result.stats.budget_fallback ? "true" : "false");
-    if (result.stats.budget_fallback) {
-        std::cerr << " fallback_hop_bound=" << result.stats.fallback_hop_bound;
-    }
+              << " shortcuts_added=" << result.stats.shortcuts_added;
     std::cerr << '\n'
               << "implementation_note="
               << albf::shortcutting_implementation_note() << '\n';

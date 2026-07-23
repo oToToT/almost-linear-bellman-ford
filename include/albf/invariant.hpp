@@ -87,8 +87,8 @@ struct InvariantNodeView {
 
 // reweight_and_maintain() validates all preconditions before changing graph
 // weights.  If the subsequent structural repair fails, this exception tells
-// a caller that the potential was already committed and its source labels
-// must be transformed before switching to an exact fallback.
+// a caller that the potential was already committed.  The theorem driver
+// propagates the failure and does not attempt to continue from that state.
 class InvariantReweightMaintenanceError : public std::logic_error {
 public:
     using std::logic_error::logic_error;

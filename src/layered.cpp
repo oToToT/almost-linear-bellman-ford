@@ -1,5 +1,8 @@
 #include "albf/layered.hpp"
 
+#include "albf/config.hpp"
+#include "albf/runtime_proof_checks.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -245,28 +248,48 @@ double sanitized_reweighted_weight(double weight, double from_potential,
     double result = checked_weight(
         value, "a strong-layer edge weight is outside the finite double range");
 
-    const long double scale =
-        std::max({1.0L, std::abs(static_cast<long double>(weight)),
-                  std::abs(static_cast<long double>(from_potential)),
-                  std::abs(static_cast<long double>(to_potential))});
-    const long double roundoff =
-        128.0L * static_cast<long double>(
-                     std::numeric_limits<double>::epsilon()) *
-        scale;
     if (!may_be_negative && result < 0.0) {
+#if ALBF_ENABLE_RUNTIME_PROOF_CHECKS
+        throw RuntimeProofCheckError(
+            "runtime proof check rejected a negative non-connector strong "
+            "layer edge instead of clamping it");
+#else
+        const long double scale =
+            std::max({1.0L, std::abs(static_cast<long double>(weight)),
+                      std::abs(static_cast<long double>(from_potential)),
+                      std::abs(static_cast<long double>(to_potential))});
+        const long double roundoff =
+            128.0L * static_cast<long double>(
+                         std::numeric_limits<double>::epsilon()) *
+            scale;
         if (value < -roundoff) {
             throw std::logic_error(
                 "the strong layered potential made a non-connector edge "
                 "negative");
         }
         result = 0.0;
+#endif
     }
     if (may_be_negative && result > 0.0) {
+#if ALBF_ENABLE_RUNTIME_PROOF_CHECKS
+        throw RuntimeProofCheckError(
+            "runtime proof check rejected a positive strong connector "
+            "instead of clamping it");
+#else
+        const long double scale =
+            std::max({1.0L, std::abs(static_cast<long double>(weight)),
+                      std::abs(static_cast<long double>(from_potential)),
+                      std::abs(static_cast<long double>(to_potential))});
+        const long double roundoff =
+            128.0L * static_cast<long double>(
+                         std::numeric_limits<double>::epsilon()) *
+            scale;
         if (value > roundoff) {
             throw std::logic_error(
                 "the strong layered connector unexpectedly became positive");
         }
         result = 0.0;
+#endif
     }
     return result;
 }

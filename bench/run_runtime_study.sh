@@ -9,19 +9,16 @@ output_dir="${ALBF_RUNTIME_OUTPUT_DIR:-${repo_root}/bench/results/runtime-study}
 plot_project="${repo_root}/bench/runtime-study"
 plot_script="${plot_project}/plot_runtime.py"
 
-# Keep small instances for the unguarded construction regime, then continue
-# far enough to expose when the engineering resource caps switch the candidates
-# to their exact fallback paths.  The old study stopped at n=64.
-sizes_text="${ALBF_RUNTIME_SIZES:-8 16 32 48 64 96 128 256 512 1024 2048}"
+# Explicit materialization can grow very quickly and no alternate solver is
+# substituted.  Keep the default study deliberately small; larger ranges are
+# opt-in through ALBF_RUNTIME_SIZES.
+sizes_text="${ALBF_RUNTIME_SIZES:-8 16 32}"
 seeds_text="${ALBF_RUNTIME_SEEDS:-1 2}"
 repeats="${ALBF_RUNTIME_REPEATS:-3}"
 edges_per_vertex="${ALBF_RUNTIME_EDGES_PER_VERTEX:-6}"
-edge_budget="${ALBF_RUNTIME_EDGE_BUDGET:-250000}"
 almost_b="${ALBF_RUNTIME_ALMOST_B:-2}"
 almost_h="${ALBF_RUNTIME_ALMOST_H:-1}"
 almost_base="${ALBF_RUNTIME_ALMOST_BASE:-1}"
-vertex_limit="${ALBF_RUNTIME_VERTEX_LIMIT:-250000}"
-edge_limit="${ALBF_RUNTIME_EDGE_LIMIT:-1000000}"
 
 read -r -a sizes <<< "${sizes_text}"
 read -r -a seeds <<< "${seeds_text}"
@@ -56,12 +53,13 @@ for seed in "${seeds[@]}"; do
 done
 require_positive_integer "ALBF_RUNTIME_REPEATS" "${repeats}"
 require_positive_integer "ALBF_RUNTIME_EDGES_PER_VERTEX" "${edges_per_vertex}"
-require_unsigned_integer "ALBF_RUNTIME_EDGE_BUDGET" "${edge_budget}"
 require_positive_integer "ALBF_RUNTIME_ALMOST_B" "${almost_b}"
+if ((almost_b < 2)); then
+    echo "ALBF_RUNTIME_ALMOST_B must be at least two; got '${almost_b}'" >&2
+    exit 2
+fi
 require_positive_integer "ALBF_RUNTIME_ALMOST_H" "${almost_h}"
 require_positive_integer "ALBF_RUNTIME_ALMOST_BASE" "${almost_base}"
-require_unsigned_integer "ALBF_RUNTIME_VERTEX_LIMIT" "${vertex_limit}"
-require_unsigned_integer "ALBF_RUNTIME_EDGE_LIMIT" "${edge_limit}"
 
 export UV_CACHE_DIR="${UV_CACHE_DIR:-${repo_root}/.cache/uv}"
 export UV_PYTHON_INSTALL_DIR="${UV_PYTHON_INSTALL_DIR:-${repo_root}/.cache/uv-python}"
@@ -84,7 +82,8 @@ raw_temporary="${work_dir}/raw.csv"
 
 echo "Configuring Release benchmark in ${build_dir}" >&2
 cmake -S "${repo_root}" -B "${build_dir}" -G Ninja \
-    -DCMAKE_BUILD_TYPE=Release -DALBF_BUILD_TESTS=OFF
+    -DCMAKE_BUILD_TYPE=Release -DALBF_BUILD_TESTS=OFF \
+    -DALBF_ENABLE_RUNTIME_PROOF_CHECKS=OFF
 cmake --build "${build_dir}" --target albf_benchmark --parallel
 
 benchmark="${build_dir}/albf_benchmark"
@@ -99,12 +98,9 @@ for seed in "${seeds[@]}"; do
             --edges "${edge_count}" \
             --repeats "${repeats}" \
             --seed "${seed}" \
-            --edge-budget "${edge_budget}" \
             --almost-b "${almost_b}" \
             --almost-h "${almost_h}" \
             --almost-base "${almost_base}" \
-            --materialized-vertex-limit "${vertex_limit}" \
-            --materialized-edge-limit "${edge_limit}" \
             > "${run_csv}"
         if ((header_written == 0)); then
             cp "${run_csv}" "${raw_temporary}"
@@ -131,16 +127,15 @@ uv run --project "${plot_project}" --locked python "${plot_script}" \
     echo "repository=${repo_root}"
     echo "build_type=Release"
     echo "cmake_generator=Ninja"
+    echo "runtime_proof_checks=OFF"
     echo "sizes=${sizes_text}"
     echo "seeds=${seeds_text}"
     echo "repeats=${repeats}"
     echo "edges_per_vertex=${edges_per_vertex}"
-    echo "edge_budget=${edge_budget}"
     echo "almost_b=${almost_b}"
     echo "almost_h=${almost_h}"
     echo "almost_base=${almost_base}"
-    echo "materialized_vertex_limit=${vertex_limit}"
-    echo "materialized_edge_limit=${edge_limit}"
+    echo "alternate_solver_substitution=none"
     echo "timing_scope=solver_call_only"
     echo "uname=$(uname -a)"
     if command -v sysctl >/dev/null 2>&1; then

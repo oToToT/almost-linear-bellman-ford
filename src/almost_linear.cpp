@@ -3,6 +3,7 @@
 #include "albf/hybrid.hpp"
 #include "albf/invariant.hpp"
 #include "albf/layered.hpp"
+#include "albf/runtime_proof_checks.hpp"
 #include "albf/theorem_adapter.hpp"
 #include "albf/theorem_graph.hpp"
 #include "albf/theorem_normalize.hpp"
@@ -12,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <optional>
 #include <queue>
@@ -52,10 +54,10 @@ struct HistoryCounters {
     std::vector<std::size_t> backward;
 };
 
-struct SizeEstimate {
-    std::size_t vertices = 0;
-    std::size_t edges = 0;
-    bool overflow = false;
+struct ConservativeVertexWeights {
+    std::vector<double> value;
+    double total = 0.0;
+    double normalization_divisor = 1.0;
 };
 
 struct StrongComponents {
@@ -75,9 +77,8 @@ struct StrongComponents {
     return left + right;
 }
 
-[[nodiscard]] std::size_t saturating_multiply(std::size_t left,
-                                              std::size_t right,
-                                              bool& overflow) {
+[[nodiscard, maybe_unused]] std::size_t saturating_multiply(
+    std::size_t left, std::size_t right, bool& overflow) {
     if (left != 0 &&
         right > std::numeric_limits<std::size_t>::max() / left) {
         overflow = true;
@@ -251,151 +252,12 @@ void saturating_increment(std::size_t& value) {
     return result;
 }
 
-[[nodiscard]] SizeEstimate estimate_betweenness(
-    const TheoremGraph& graph, std::size_t hop_bound,
-    std::size_t sample_count, std::size_t inherited_inactive_records) {
-    bool overflow = false;
-    const std::size_t n = graph.vertex_count();
-    std::size_t frozen = 0;
-    std::size_t active = 0;
-    std::size_t original = 0;
-    for (TheoremVertexId vertex = 0; vertex < n; ++vertex) {
-        original += graph.vertex(vertex).steiner_level == 0 ? 1U : 0U;
-    }
-    for (const TheoremEdgeId id :
-         graph.active_edge_ids(TheoremGraphViewKind::Search)) {
-        frozen += graph.edge(id).is_negative_hop() ? 1U : 0U;
-    }
-    for (TheoremEdgeId id = 0; id < graph.edge_count(); ++id) {
-        active += graph.edge(id).active ? 1U : 0U;
-    }
-
-    const std::size_t twice_h = saturating_multiply(2, hop_bound, overflow);
-    const std::size_t copies = saturating_add(twice_h, 1, overflow);
-    SizeEstimate result;
-    result.vertices = saturating_add(
-        saturating_multiply(copies, n, overflow),
-        saturating_multiply(2, sample_count, overflow), overflow);
-    // One within-layer record is retained for every active parent edge.  Real
-    // non-frozen records are already part of the layered objective; auxiliary,
-    // frozen, and Potential-only records are shadow copies used by the cloned
-    // invariant state.
-    const std::size_t copied_records = saturating_add(
-        active, inherited_inactive_records, overflow);
-    result.edges = saturating_multiply(copies, copied_records, overflow);
-    result.edges = saturating_add(
-        result.edges, saturating_multiply(twice_h, frozen, overflow),
-        overflow);
-    result.edges = saturating_add(
-        result.edges, saturating_multiply(twice_h, original, overflow),
-        overflow);
-    result.edges = saturating_add(
-        result.edges, saturating_multiply(3, sample_count, overflow),
-        overflow);
-    result.overflow = overflow;
-    return result;
-}
-
-[[nodiscard]] std::size_t inherited_inactive_record_count(
-    const TheoremGraph& graph,
-    const std::vector<InvariantTreeSpec>& forest) {
-    std::vector<bool> seen(graph.edge_count(), false);
-    std::queue<TheoremEdgeId> pending;
-    const auto include = [&](TheoremEdgeId id) {
-        if (id >= graph.edge_count()) {
-            throw std::logic_error(
-                "a maintained forest references a nonexistent edge");
-        }
-        if (!seen[id]) {
-            seen[id] = true;
-            pending.push(id);
-        }
-    };
-    for (const InvariantTreeSpec& tree : forest) {
-        for (const TheoremEdgeId id : tree.tree_edges) {
-            include(id);
-        }
-        for (const TheoremEdgeId id : tree.stable_negative_macros) {
-            include(id);
-        }
-        for (const InvariantBoundarySpec& boundary :
-             tree.boundary_shortcuts) {
-            include(boundary.shortcut);
-        }
-    }
-
-    std::size_t inactive = 0;
-    while (!pending.empty()) {
-        const TheoremEdgeId id = pending.front();
-        pending.pop();
-        const TheoremEdgeRecord& edge = graph.edge(id);
-        inactive += edge.active ? 0U : 1U;
-        for (const TheoremEdgeId replacement : edge.replacement) {
-            include(replacement);
-        }
-    }
-    return inactive;
-}
-
-[[nodiscard]] SizeEstimate estimate_strong(const TheoremGraph& graph,
-                                           std::size_t hop_bound) {
-    bool overflow = false;
-    const std::size_t n = graph.vertex_count();
-    std::size_t nonfrozen = 0;
-    std::size_t frozen = 0;
-    std::size_t real_frozen = 0;
-    for (const TheoremEdgeId id :
-         graph.active_edge_ids(TheoremGraphViewKind::Search)) {
-        const TheoremEdgeRecord& edge = graph.edge(id);
-        if (edge.is_negative_hop()) {
-            ++frozen;
-            real_frozen += edge.role == TheoremEdgeRole::Real ? 1U : 0U;
-        } else {
-            ++nonfrozen;
-        }
-    }
-
-    const std::size_t twice_h = saturating_multiply(2, hop_bound, overflow);
-    const std::size_t copies = saturating_add(twice_h, 3, overflow);
-    SizeEstimate result;
-    result.vertices = saturating_add(
-        saturating_multiply(copies, n, overflow),
-        saturating_multiply(2, real_frozen, overflow), overflow);
-    result.edges = saturating_multiply(copies, nonfrozen, overflow);
-    const std::size_t transition_layers =
-        saturating_add(twice_h, 1, overflow);
-    result.edges = saturating_add(
-        result.edges,
-        saturating_multiply(transition_layers,
-                            saturating_add(frozen, n, overflow), overflow),
-        overflow);
-    result.edges = saturating_add(
-        result.edges, saturating_multiply(3, real_frozen, overflow),
-        overflow);
-    result.overflow = overflow;
-    return result;
-}
-
-[[nodiscard]] bool exceeds_limits(const SizeEstimate& estimate,
-                                  const AlmostLinearOptions& options) {
-    return estimate.overflow ||
-           (options.materialized_vertex_limit != 0 &&
-            estimate.vertices > options.materialized_vertex_limit) ||
-           (options.materialized_edge_limit != 0 &&
-            estimate.edges > options.materialized_edge_limit);
-}
-
-[[nodiscard]] bool current_graph_exceeds_limits(
-    const TheoremGraph& graph, const AlmostLinearOptions& options) {
-    return (options.materialized_vertex_limit != 0 &&
-            graph.vertex_count() > options.materialized_vertex_limit) ||
-           (options.materialized_edge_limit != 0 &&
-            graph.edge_count() > options.materialized_edge_limit);
-}
-
 [[nodiscard]] bool close_distance(double left, double right) {
     if (left == right) {
         return true;
+    }
+    if constexpr (runtime_proof_checks_enabled) {
+        return false;
     }
     if (!std::isfinite(left) || !std::isfinite(right)) {
         return false;
@@ -415,6 +277,506 @@ void saturating_increment(std::size_t& value) {
         throw std::overflow_error(what);
     }
     return static_cast<double>(value);
+}
+
+[[noreturn]] void proof_failure(const std::string& message) {
+    throw RuntimeProofCheckError("runtime proof check failed: " + message);
+}
+
+void proof_check_exact_value(double value, const char* context) {
+    if constexpr (!runtime_proof_checks_enabled) {
+        (void)value;
+        (void)context;
+        return;
+    }
+    constexpr double exact_integer_limit = 4503599627370496.0;  // 2^52
+    if (!std::isfinite(value) || std::trunc(value) != value ||
+        std::abs(value) > exact_integer_limit) {
+        proof_failure(
+            std::string(context) +
+            " is not an exactly audited integer in [-2^52,2^52]");
+    }
+}
+
+void proof_check_exact_graph(const DirectedGraph& graph,
+                             RuntimeProofCheckStats& stats,
+                             const char* context) {
+    if constexpr (!runtime_proof_checks_enabled) {
+        (void)graph;
+        (void)stats;
+        (void)context;
+        return;
+    }
+    long double maximum = 0.0L;
+    for (const Edge& edge : graph.edges()) {
+        proof_check_exact_value(edge.weight, context);
+        maximum = std::max(
+            maximum, std::abs(static_cast<long double>(edge.weight)));
+    }
+    constexpr long double exact_integer_limit = 4503599627370496.0L;
+    if (maximum *
+            static_cast<long double>(
+                std::max<std::size_t>(graph.vertex_count(), 1)) >
+        exact_integer_limit) {
+        proof_failure(
+            std::string(context) +
+            " can produce a simple-path sum outside the exact binary64 "
+            "integer range");
+    }
+    ++stats.exact_arithmetic_checks;
+}
+
+void proof_check_exact_graph(const TheoremGraph& graph,
+                             RuntimeProofCheckStats& stats,
+                             const char* context) {
+    if constexpr (!runtime_proof_checks_enabled) {
+        (void)graph;
+        (void)stats;
+        (void)context;
+        return;
+    }
+    long double maximum = 0.0L;
+    for (TheoremEdgeId id = 0; id < graph.edge_count(); ++id) {
+        const double weight = graph.edge(id).weight;
+        proof_check_exact_value(weight, context);
+        maximum = std::max(
+            maximum, std::abs(static_cast<long double>(weight)));
+    }
+    constexpr long double exact_integer_limit = 4503599627370496.0L;
+    if (maximum *
+            static_cast<long double>(
+                std::max<std::size_t>(graph.vertex_count(), 1)) >
+        exact_integer_limit) {
+        proof_failure(
+            std::string(context) +
+            " can produce a simple-path sum outside the exact binary64 "
+            "integer range");
+    }
+    ++stats.exact_arithmetic_checks;
+}
+
+void proof_check_exact_potential(const std::vector<double>& potential,
+                                 RuntimeProofCheckStats& stats) {
+    if constexpr (!runtime_proof_checks_enabled) {
+        (void)potential;
+        (void)stats;
+        return;
+    }
+    for (const double value : potential) {
+        proof_check_exact_value(value, "a projected potential label");
+    }
+    ++stats.exact_arithmetic_checks;
+    ++stats.potential_checks;
+}
+
+void proof_check_exact_seeds(
+    const std::vector<DistanceSeed>& seeds,
+    RuntimeProofCheckStats& stats, const char* context) {
+    if constexpr (!runtime_proof_checks_enabled) {
+        (void)seeds;
+        (void)stats;
+        (void)context;
+        return;
+    }
+    for (const DistanceSeed& seed : seeds) {
+        proof_check_exact_value(seed.distance, context);
+    }
+    ++stats.exact_arithmetic_checks;
+}
+
+void proof_check_exact_labels(
+    const std::vector<double>& labels,
+    RuntimeProofCheckStats& stats, const char* context,
+    bool allow_infinite) {
+    if constexpr (!runtime_proof_checks_enabled) {
+        (void)labels;
+        (void)stats;
+        (void)context;
+        (void)allow_infinite;
+        return;
+    }
+    for (const double value : labels) {
+        if (allow_infinite && std::isinf(value)) {
+            continue;
+        }
+        proof_check_exact_value(value, context);
+    }
+    ++stats.exact_arithmetic_checks;
+}
+
+[[maybe_unused]] void proof_validate_state(
+    const TheoremGraph& graph,
+    const MaintainInvariant& invariant,
+    RuntimeProofCheckStats& stats) {
+    if constexpr (!runtime_proof_checks_enabled) {
+        (void)graph;
+        (void)invariant;
+        (void)stats;
+        return;
+    }
+    TheoremValidationOptions options;
+    options.absolute_weight_tolerance = 0.0;
+    options.relative_weight_tolerance = 0.0;
+    try {
+        graph.validate(options).throw_if_invalid();
+        invariant.validate_or_throw();
+    } catch (const RuntimeProofCheckError&) {
+        throw;
+    } catch (const std::exception& error) {
+        proof_failure(error.what());
+    }
+    proof_check_exact_graph(graph, stats, "a theorem graph edge weight");
+    ++stats.structural_checks;
+}
+
+[[maybe_unused]] void proof_require_same_result(
+    const SsspResult& actual,
+    const SsspResult& expected,
+    const char* context) {
+    if constexpr (!runtime_proof_checks_enabled) {
+        (void)actual;
+        (void)expected;
+        (void)context;
+        return;
+    }
+    if (actual.status != expected.status ||
+        actual.distance.size() != expected.distance.size() ||
+        actual.affected_by_negative_cycle !=
+            expected.affected_by_negative_cycle) {
+        proof_failure(std::string(context) +
+                      " disagrees with the exact reference classification");
+    }
+    for (Vertex vertex = 0; vertex < actual.distance.size(); ++vertex) {
+        if (actual.distance[vertex] != expected.distance[vertex]) {
+            proof_failure(
+                std::string(context) +
+                " disagrees with the exact reference distance at vertex " +
+                std::to_string(vertex));
+        }
+    }
+}
+
+[[maybe_unused]] void proof_validate_predecessor_certificate(
+    const DirectedGraph& graph, Vertex source,
+    const SsspResult& result) {
+    if constexpr (!runtime_proof_checks_enabled) {
+        (void)graph;
+        (void)source;
+        (void)result;
+        return;
+    }
+    const std::size_t n = graph.vertex_count();
+    if (source >= n || result.distance.size() != n ||
+        result.predecessor.size() != n ||
+        result.affected_by_negative_cycle.size() != n) {
+        proof_failure(
+            "the final predecessor certificate has inconsistent dimensions");
+    }
+
+    for (Vertex vertex = 0; vertex < n; ++vertex) {
+        const bool affected =
+            result.affected_by_negative_cycle[vertex];
+        const bool reachable = std::isfinite(result.distance[vertex]);
+        if (affected || !reachable || vertex == source) {
+            if (result.predecessor[vertex].has_value()) {
+                proof_failure(
+                    "the final predecessor certificate assigns an invalid "
+                    "predecessor at vertex " +
+                    std::to_string(vertex));
+            }
+            continue;
+        }
+        if (!result.predecessor[vertex].has_value() ||
+            *result.predecessor[vertex] >= n) {
+            proof_failure(
+                "the final predecessor certificate omits reachable vertex " +
+                std::to_string(vertex));
+        }
+        const Vertex predecessor = *result.predecessor[vertex];
+        bool witnessed = false;
+        for (const EdgeId id : graph.outgoing_edges(predecessor)) {
+            const Edge& edge = graph.edge(id);
+            if (edge.to != vertex ||
+                !std::isfinite(result.distance[predecessor])) {
+                continue;
+            }
+            witnessed =
+                witnessed ||
+                checked_distance_add(
+                    result.distance[predecessor], edge.weight,
+                    "a predecessor certificate distance overflowed") ==
+                    result.distance[vertex];
+        }
+        if (!witnessed) {
+            proof_failure(
+                "the final predecessor certificate has a non-tight edge at "
+                "vertex " +
+                std::to_string(vertex));
+        }
+    }
+
+    for (Vertex vertex = 0; vertex < n; ++vertex) {
+        if (!std::isfinite(result.distance[vertex]) ||
+            result.affected_by_negative_cycle[vertex]) {
+            continue;
+        }
+        Vertex current = vertex;
+        std::size_t steps = 0;
+        while (current != source &&
+               result.predecessor[current].has_value() &&
+               steps < n) {
+            current = *result.predecessor[current];
+            ++steps;
+        }
+        if (current != source) {
+            proof_failure(
+                "the final predecessor certificate does not lead to the "
+                "source from vertex " +
+                std::to_string(vertex));
+        }
+    }
+}
+
+using ProofDistanceTable = std::vector<std::vector<double>>;
+
+[[nodiscard]] std::vector<double> proof_frozen_hop_distances(
+    const TheoremGraph& graph, TheoremVertexId source,
+    std::size_t hop_bound,
+    TheoremGraphViewKind view =
+        TheoremGraphViewKind::RealObjective,
+    bool reverse = false) {
+    const std::size_t n = graph.vertex_count();
+    if (source >= n) {
+        proof_failure("an all-pairs hop source is outside the graph");
+    }
+    using Entry = std::pair<double, TheoremVertexId>;
+    std::vector<double> distance(n, infinity);
+    distance[source] = 0.0;
+
+    const auto close_nonnegative = [&](std::vector<double>& labels) {
+        std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>>
+            queue;
+        for (TheoremVertexId vertex = 0; vertex < n; ++vertex) {
+            if (std::isfinite(labels[vertex])) {
+                queue.emplace(labels[vertex], vertex);
+            }
+        }
+        while (!queue.empty()) {
+            const auto [current, vertex] = queue.top();
+            queue.pop();
+            if (current != labels[vertex]) {
+                continue;
+            }
+            const std::vector<TheoremEdgeId> adjacency =
+                reverse ? graph.active_incoming_edges(vertex, view)
+                        : graph.active_outgoing_edges(vertex, view);
+            for (const TheoremEdgeId id : adjacency) {
+                const TheoremEdgeRecord& edge = graph.edge(id);
+                if (edge.is_negative_hop()) {
+                    continue;
+                }
+                if (edge.weight < 0.0) {
+                    proof_failure(
+                        "a non-frozen objective edge is negative during "
+                        "the hop audit");
+                }
+                const double candidate = checked_distance_add(
+                    current, edge.weight,
+                    "a runtime proof hop distance overflowed");
+                const TheoremVertexId next =
+                    reverse ? edge.from : edge.to;
+                if (candidate < labels[next]) {
+                    labels[next] = candidate;
+                    queue.emplace(candidate, next);
+                }
+            }
+        }
+    };
+
+    close_nonnegative(distance);
+    const std::vector<TheoremEdgeId> objective_edges =
+        graph.active_edge_ids(view);
+    for (std::size_t hop = 0; hop < hop_bound; ++hop) {
+        const std::vector<double> previous = distance;
+        for (const TheoremEdgeId id : objective_edges) {
+            const TheoremEdgeRecord& edge = graph.edge(id);
+            const TheoremVertexId from =
+                reverse ? edge.to : edge.from;
+            const TheoremVertexId to =
+                reverse ? edge.from : edge.to;
+            if (!edge.is_negative_hop() ||
+                !std::isfinite(previous[from])) {
+                continue;
+            }
+            const double candidate = checked_distance_add(
+                previous[from], edge.weight,
+                "a runtime proof hop distance overflowed");
+            if (candidate < distance[to]) {
+                distance[to] = candidate;
+            }
+        }
+        close_nonnegative(distance);
+    }
+    return distance;
+}
+
+[[nodiscard]] ProofDistanceTable proof_all_pairs_frozen_hop_distances(
+    const TheoremGraph& graph, std::size_t hop_bound,
+    std::size_t restricted_vertices = 0,
+    TheoremGraphViewKind view =
+        TheoremGraphViewKind::RealObjective) {
+    const std::size_t source_count =
+        restricted_vertices == 0 ? graph.vertex_count()
+                                 : restricted_vertices;
+    ProofDistanceTable result;
+    result.reserve(source_count);
+    for (TheoremVertexId source = 0; source < source_count; ++source) {
+        result.push_back(
+            proof_frozen_hop_distances(
+                graph, source, hop_bound, view));
+    }
+    return result;
+}
+
+[[maybe_unused]] void proof_verify_hop_bound_is_exact(
+    const ProofDistanceTable& bounded,
+    const DirectedGraph& objective) {
+    if constexpr (!runtime_proof_checks_enabled) {
+        (void)bounded;
+        (void)objective;
+        return;
+    }
+    const std::size_t n = objective.vertex_count();
+    if (bounded.size() != n) {
+        proof_failure(
+            "an all-pairs pre-shortcut hop table has the wrong size");
+    }
+    for (Vertex source = 0; source < n; ++source) {
+        const SsspResult exact =
+            hybrid_bellman_ford(objective, source);
+        if (exact.has_reachable_negative_cycle()) {
+            proof_failure(
+                "a cycle-free hop-bound audit encountered a negative cycle");
+        }
+        if (bounded[source].size() != n) {
+            proof_failure(
+                "an all-pairs pre-shortcut hop row has the wrong size");
+        }
+        for (Vertex target = 0; target < n; ++target) {
+            if (bounded[source][target] != exact.distance[target]) {
+                proof_failure(
+                    "the claimed pre-shortcut hop bound is not exact for "
+                    "pair (" +
+                    std::to_string(source) + "," +
+                    std::to_string(target) + ")");
+            }
+        }
+    }
+}
+
+[[maybe_unused]] void proof_verify_hop_reduction(
+    const ProofDistanceTable& before,
+    const TheoremGraph& after,
+    std::size_t hop_bound_after,
+    RuntimeProofCheckStats& stats) {
+    if constexpr (!runtime_proof_checks_enabled) {
+        (void)before;
+        (void)after;
+        (void)hop_bound_after;
+        (void)stats;
+        return;
+    }
+    const std::size_t old_vertices = before.size();
+    const ProofDistanceTable reduced =
+        proof_all_pairs_frozen_hop_distances(
+            after, hop_bound_after, old_vertices);
+    for (TheoremVertexId source = 0; source < old_vertices; ++source) {
+        if (before[source].size() < old_vertices ||
+            reduced[source].size() < old_vertices) {
+            proof_failure("an all-pairs hop table has inconsistent size");
+        }
+        for (TheoremVertexId target = 0; target < old_vertices; ++target) {
+            if (reduced[source][target] !=
+                before[source][target]) {
+                proof_failure(
+                    "Claim 4.10/Lemma 4.12 distance-preserving hop "
+                    "reduction failed for pair (" +
+                    std::to_string(source) + "," +
+                    std::to_string(target) + ")");
+            }
+        }
+    }
+    ++stats.hop_reduction_checks;
+}
+
+void proof_verify_sample_is_fixed(
+    const TheoremGraph& graph,
+    const std::vector<TheoremVertexId>& sampled,
+    std::size_t hop_bound,
+    const std::vector<double>& potential,
+    RuntimeProofCheckStats& stats) {
+    if constexpr (!runtime_proof_checks_enabled) {
+        (void)graph;
+        (void)sampled;
+        (void)hop_bound;
+        (void)potential;
+        (void)stats;
+        return;
+    }
+    if (potential.size() != graph.vertex_count()) {
+        proof_failure("the Lemma 4.2 potential has the wrong dimension");
+    }
+    for (const TheoremVertexId center : sampled) {
+        if (center >= graph.vertex_count()) {
+            proof_failure("the Lemma 4.2 sample contains an invalid center");
+        }
+        const std::vector<double> from_center =
+            proof_frozen_hop_distances(
+                graph, center, hop_bound,
+                TheoremGraphViewKind::Search);
+        const std::vector<double> to_center =
+            proof_frozen_hop_distances(
+                graph, center, hop_bound,
+                TheoremGraphViewKind::Search, true);
+        long double minimum_to = infinity;
+        long double minimum_from = infinity;
+        for (TheoremVertexId vertex = 0;
+             vertex < graph.vertex_count(); ++vertex) {
+            if (std::isfinite(to_center[vertex])) {
+                minimum_to = std::min(
+                    minimum_to,
+                    static_cast<long double>(to_center[vertex]) +
+                        static_cast<long double>(potential[vertex]) -
+                        static_cast<long double>(potential[center]));
+            }
+            if (std::isfinite(from_center[vertex])) {
+                minimum_from = std::min(
+                    minimum_from,
+                    static_cast<long double>(from_center[vertex]) +
+                        static_cast<long double>(potential[center]) -
+                        static_cast<long double>(potential[vertex]));
+            }
+        }
+        if (minimum_to + minimum_from < 0.0L) {
+            proof_failure(
+                "Lemma 4.2 fixes-U inequality failed for sampled "
+                "center " +
+                std::to_string(center));
+        }
+    }
+    ++stats.potential_checks;
+}
+
+void accumulate_maintenance_stats(
+    MaintainInvariantStats& total,
+    const MaintainInvariantStats& increment) {
+    total.repaired_occurrences += increment.repaired_occurrences;
+    total.inserted_tree_nodes += increment.inserted_tree_nodes;
+    total.pruned_tree_nodes += increment.pruned_tree_nodes;
+    total.created_boundary_edges += increment.created_boundary_edges;
+    total.retired_boundary_edges += increment.retired_boundary_edges;
+    total.replacement_dag_arcs_examined +=
+        increment.replacement_dag_arcs_examined;
 }
 
 [[nodiscard]] bool potential_is_exactly_maintainable(
@@ -521,7 +883,7 @@ void rebuild_predecessors(const DirectedGraph& baseline,
     return result;
 }
 
-[[nodiscard]] std::vector<double> conservative_vertex_weights(
+[[nodiscard]] ConservativeVertexWeights conservative_vertex_weights(
     const TheoremGraph& graph, const HistoryCounters& history,
     std::size_t initial_edge_count, const TheoremParameters& parameters) {
     const std::size_t n = graph.vertex_count();
@@ -556,21 +918,17 @@ void rebuild_predecessors(const DirectedGraph& baseline,
         count_n;
 
     // The paper hides a sufficiently large *fixed* exponent C in
-    // h*log^(C+1)(n)*b.  Using a guessed constant cannot instantiate that
-    // requirement.  Let the exponent grow as sqrt(log n) instead: it
-    // eventually dominates every fixed C, while
-    //
-    //   log(n)^sqrt(log n) = n^o(1),
-    //
-    // so it leaves the claimed m^(1+o(1)) recurrence unchanged.  Keep five
-    // as the finite-instance floor used by the earlier implementation.
+    // h*log^(C+1)(n)*b.  The executable uses the explicit fixed choice stored
+    // in TheoremParameters.  This matches the theorem's parameter shape but
+    // cannot certify an omitted manuscript constant.
     const long double logarithm = std::max(
         1.0L,
         std::log2(static_cast<long double>(std::max<std::size_t>(n, 2))));
-    const long double degree_exponent = std::max(
-        5.0L, std::ceil(std::sqrt(logarithm)) + 1.0L);
     const long double degree_coefficient =
-        h * b * std::pow(logarithm, degree_exponent);
+        h * b *
+        std::pow(logarithm,
+                 static_cast<long double>(
+                     parameters.lambda_log_exponent));
     long double maximum = 0.0L;
     for (TheoremVertexId vertex = 0; vertex < n; ++vertex) {
         if (graph.vertex(vertex).steiner_level != 0) {
@@ -589,14 +947,25 @@ void rebuild_predecessors(const DirectedGraph& baseline,
         static_cast<long double>(std::numeric_limits<double>::max()) / 4.0L;
     const long double divisor =
         maximum > double_limit ? maximum / double_limit : 1.0L;
-    std::vector<double> result(n, 0.0);
+    ConservativeVertexWeights result;
+    result.value.resize(n, 0.0);
+    result.normalization_divisor = static_cast<double>(divisor);
+    long double total = 0.0L;
     for (TheoremVertexId vertex = 0; vertex < n; ++vertex) {
         const long double value = raw[vertex] / divisor;
         if (!std::isfinite(value) || value < 0.0L || value > double_limit) {
             throw std::overflow_error("paper vertex weight is not finite");
         }
-        result[vertex] = static_cast<double>(value);
+        result.value[vertex] = static_cast<double>(value);
+        total += value;
     }
+    if (!std::isfinite(total) ||
+        total > static_cast<long double>(
+                    std::numeric_limits<double>::max())) {
+        throw std::overflow_error(
+            "paper total vertex weight is not finite");
+    }
+    result.total = static_cast<double>(total);
     return result;
 }
 
@@ -623,6 +992,8 @@ public:
 
     [[nodiscard]] AlmostLinearResult solve(const DirectedGraph& graph,
                                             Vertex source) {
+        proof_check_exact_graph(
+            graph, stats_.runtime_proof, "an input edge weight");
         const ReachableProjection projection =
             restrict_to_source_reachable(graph, source);
         stats_.top_level_parameters = instantiate_theorem_parameters(
@@ -649,6 +1020,14 @@ public:
             }
         }
         result.predecessor[source].reset();
+        if constexpr (runtime_proof_checks_enabled) {
+            const SsspResult reference = bellman_ford(graph, source);
+            proof_require_same_result(
+                result, reference, "the final almost-linear result");
+            proof_validate_predecessor_certificate(
+                graph, source, result);
+            ++stats_.runtime_proof.final_result_checks;
+        }
         return AlmostLinearResult{std::move(result), std::move(stats_)};
     }
 
@@ -656,7 +1035,8 @@ private:
     [[nodiscard]] SsspResult solve_theorem_instance(
         const DirectedGraph& graph, Vertex source) {
         TheoremGraph theorem = TheoremGraph::from_directed_graph(
-            graph, random_seed_ ^ UINT64_C(0x6a09e667f3bcc909));
+            graph, random_seed_ ^ UINT64_C(0x6a09e667f3bcc909),
+            runtime_proof_checks_enabled);
         HistoryCounters history;
         history.forward.assign(theorem.vertex_count(), 0);
         history.backward.assign(theorem.vertex_count(), 0);
@@ -834,20 +1214,10 @@ private:
             std::max(stats_.peak_edges_in_one_instance, record.peak_edges);
     }
 
-    void mark_resource_fallback(std::size_t instance) {
-        stats_.instances[instance].exact_resource_fallback = true;
-        stats_.used_exact_resource_fallback = true;
-    }
-
-    void mark_safety_fallback(std::size_t instance) {
-        stats_.instances[instance].exact_safety_fallback = true;
-        stats_.used_exact_safety_fallback = true;
-    }
-
     [[nodiscard]] SsspResult project_to_baseline(
         SsspResult current, const DirectedGraph& baseline,
         const std::vector<DistanceSeed>& baseline_seeds,
-        const std::vector<double>& cumulative_potential) const {
+        const std::vector<double>& cumulative_potential) {
         const std::size_t n = baseline.vertex_count();
         if (current.distance.size() < n ||
             current.affected_by_negative_cycle.size() < n ||
@@ -866,15 +1236,18 @@ private:
                     "finite double range");
             }
         }
+        proof_check_exact_labels(
+            current.distance, stats_.runtime_proof,
+            "a recovered recursive shortest-path label", true);
         rebuild_predecessors(baseline, baseline_seeds, current);
         return current;
     }
 
-    [[nodiscard]] SsspResult exact_current(
+    [[nodiscard]] SsspResult solve_theorem_base_case(
         const TheoremGraph& graph, const std::vector<DistanceSeed>& seeds,
         const DirectedGraph& baseline,
         const std::vector<DistanceSeed>& baseline_seeds,
-        const std::vector<double>& cumulative_potential) const {
+        const std::vector<double>& cumulative_potential) {
         SsspResult result = hybrid_bellman_ford(
             graph.real_objective_view().materialize(), seeds);
         return project_to_baseline(std::move(result), baseline,
@@ -888,6 +1261,25 @@ private:
         const std::vector<double>& cumulative_potential) {
         const DirectedGraph objective =
             graph.real_objective_view().materialize();
+        if constexpr (runtime_proof_checks_enabled) {
+            for (Vertex source = 0; source < objective.vertex_count();
+                 ++source) {
+                const SsspResult exact =
+                    hybrid_bellman_ford(objective, source);
+                if (exact.has_reachable_negative_cycle()) {
+                    continue;
+                }
+                const std::vector<double> bounded =
+                    proof_frozen_hop_distances(graph, source, 2);
+                if (bounded != exact.distance) {
+                    proof_failure(
+                        "the terminal two-hop claim disagrees with exact "
+                        "all-pairs distances at source " +
+                        std::to_string(source));
+                }
+            }
+            ++stats_.runtime_proof.hop_reduction_checks;
+        }
         HopBoundedResult two =
             hop_bounded_shortest_paths(objective, seeds, 2);
         const HopBoundedResult three =
@@ -898,7 +1290,7 @@ private:
         // the negative-hop Bellman--Ford primitive.  Seed every improved
         // vertex and close forward in the real objective: this marks exactly
         // the vertices downstream of a source-reachable negative cycle in
-        // O(m+n), without returning to a k-hop exact fallback.
+        // O(m+n), without restarting from an earlier exact computation.
         SsspResult result;
         result.distance = std::move(two.distance);
         result.predecessor = std::move(two.predecessor);
@@ -977,24 +1369,29 @@ private:
             stats_.used_nonpaper_parameters ||
             !parameters.paper_parameterization;
         update_peak(instance, graph);
+        proof_check_exact_graph(
+            graph, stats_.runtime_proof,
+            "a recursive theorem-instance edge weight");
+        proof_check_exact_seeds(
+            seeds, stats_.runtime_proof,
+            "a recursive theorem-instance seed label");
 
-        // Protect the native call stack at the explicit engineering guard.
-        // With the paper parameters, a size_t-addressable instance has far
-        // fewer than 64 recursion levels; zero disables this guard.
-        const bool depth_limited =
-            options_.maximum_recursion_depth != 0 &&
-            depth >= options_.maximum_recursion_depth;
-        if (depth_limited) {
-            mark_safety_fallback(instance);
-            return exact_current(
-                graph, seeds, baseline, baseline_seeds,
-                std::vector<double>(graph.vertex_count(), 0.0));
-        }
-
-        MaintainInvariant invariant(graph, options_.validate_invariants);
+        const bool full_validation =
+            options_.validate_invariants ||
+            runtime_proof_checks_enabled;
+        // Proof builds validate completed phase boundaries explicitly and
+        // report failed obligations with their dedicated exception type.
+        MaintainInvariant invariant(
+            graph, options_.validate_invariants &&
+                       !runtime_proof_checks_enabled);
         VersionedNormalizationResult normalization;
         if (pre_normalized) {
             if (!graph.negative_hops_frozen()) {
+                if constexpr (runtime_proof_checks_enabled) {
+                    proof_failure(
+                        "a recursive layered child lost its frozen hop "
+                        "state");
+                }
                 throw std::logic_error(
                     "a recursive layered child lost its frozen hop state");
             }
@@ -1003,11 +1400,12 @@ private:
                     static_cast<void>(
                         invariant.insert_tree(std::move(spec)));
                 }
-            } catch (const std::logic_error&) {
-                mark_safety_fallback(instance);
-                return exact_current(
-                    graph, seeds, baseline, baseline_seeds,
-                    std::vector<double>(graph.vertex_count(), 0.0));
+            } catch (const std::logic_error& error) {
+                if constexpr (runtime_proof_checks_enabled) {
+                    proof_failure(error.what());
+                } else {
+                    throw;
+                }
             }
         } else {
             normalization = normalize_current_negative_search_edges(graph);
@@ -1017,17 +1415,23 @@ private:
                 invariant.register_stable_negative_macros(
                     replaced_negative_macros(normalization));
                 static_cast<void>(invariant.maintain());
-            } catch (const std::logic_error&) {
-                mark_safety_fallback(instance);
-                return exact_current(
-                    graph, seeds, baseline, baseline_seeds,
-                    std::vector<double>(graph.vertex_count(), 0.0));
+            } catch (const std::logic_error& error) {
+                if constexpr (runtime_proof_checks_enabled) {
+                    proof_failure(error.what());
+                } else {
+                    throw;
+                }
             }
             graph.freeze_negative_hops();
         }
-        if (options_.validate_invariants) {
-            graph.validate().throw_if_invalid();
-            invariant.validate_or_throw();
+        if (full_validation) {
+            if constexpr (runtime_proof_checks_enabled) {
+                proof_validate_state(
+                    graph, invariant, stats_.runtime_proof);
+            } else {
+                graph.validate().throw_if_invalid();
+                invariant.validate_or_throw();
+            }
         }
         update_peak(instance, graph);
 
@@ -1039,10 +1443,27 @@ private:
         stats_.instances[instance].initial_negative_vertices =
             negative.size();
 
-        if (negative.size() <= parameters.base_negative_vertices ||
-            parameters.b == 1) {
-            return exact_current(graph, seeds, baseline, baseline_seeds,
-                                 cumulative_potential);
+        if (negative.size() <= parameters.base_negative_vertices) {
+            if constexpr (runtime_proof_checks_enabled) {
+                const DirectedGraph objective =
+                    graph.real_objective_view().materialize();
+                const SsspResult exact =
+                    hybrid_bellman_ford(objective, seeds);
+                if (!exact.has_reachable_negative_cycle()) {
+                    const HopBoundedResult bounded =
+                        hop_bounded_shortest_paths(
+                            objective, seeds, negative.size());
+                    if (bounded.distance != exact.distance) {
+                        proof_failure(
+                            "the theorem base-case k-hop primitive did not "
+                            "reach the exact labels");
+                    }
+                    ++stats_.runtime_proof.bounded_base_checks;
+                }
+            }
+            return solve_theorem_base_case(
+                graph, seeds, baseline, baseline_seeds,
+                cumulative_potential);
         }
 
         std::size_t hop_bound = negative.size();
@@ -1050,68 +1471,56 @@ private:
         std::size_t next_steiner_level = saturating_add(
             maximum_steiner_level(graph), 1, index_overflow);
         if (index_overflow) {
-            mark_resource_fallback(instance);
-            return exact_current(graph, seeds, baseline, baseline_seeds,
-                                 cumulative_potential);
+            throw std::overflow_error(
+                "the next Steiner level is not representable");
         }
         while (hop_bound > 2) {
-            if (current_graph_exceeds_limits(graph, options_)) {
-                mark_resource_fallback(instance);
-                return exact_current(graph, seeds, baseline, baseline_seeds,
-                                     cumulative_potential);
-            }
-
             negative = current_real_negative_edges(graph);
             if (negative.size() <= 2) {
                 return final_two_hop(graph, seeds, baseline,
                                      baseline_seeds,
                                      cumulative_potential);
             }
+            RuntimeProofRoundCertificate proof_round;
+            if constexpr (runtime_proof_checks_enabled) {
+                proof_round.instance = instance;
+                proof_round.depth = depth;
+                proof_round.round =
+                    stats_.instances[instance].shortcut_rounds;
+                proof_round.vertices = graph.vertex_count();
+                proof_round.initial_edges = initial_edge_count;
+                proof_round.stable_edges_before = graph.edge_count();
+                proof_round.hop_bound_before = hop_bound;
+                proof_round.negative_vertices = negative.size();
+            }
             std::vector<TheoremVertexId> sampled;
             sampled.reserve(negative.size());
+            // Theorem 2.1 samples every negative vertex independently with
+            // probability 1/b.  In particular, an empty sample is a valid
+            // outcome; the recursive instance then has no sampled negative
+            // connector.
+            std::bernoulli_distribution select(
+                1.0 / static_cast<double>(parameters.b));
             for (const TheoremEdgeId id : negative) {
-                sampled.push_back(graph.edge(id).from);
+                if (select(rng_)) {
+                    sampled.push_back(graph.edge(id).from);
+                }
             }
-
-            // Use a uniform sample without replacement of size ceil(k/b).
-            // Every center is selected with probability at least 1/b, and
-            // the probability of missing any fixed witness set is no larger
-            // than under the paper's independent 1/b sampling.  Unlike an
-            // uncapped Bernoulli sample, this also gives the deterministic
-            // child-size bound required by the recurrence when k/b is small.
-            const std::size_t sample_count =
-                negative.size() / parameters.b +
-                (negative.size() % parameters.b == 0 ? 0U : 1U);
-            for (std::size_t index = 0; index < sample_count; ++index) {
-                std::uniform_int_distribution<std::size_t> choose(
-                    index, sampled.size() - 1);
-                const std::size_t selected = choose(rng_);
-                std::swap(sampled[index], sampled[selected]);
-            }
-            sampled.resize(sample_count);
             stats_.instances[instance].sampled_negative_vertices +=
                 sampled.size();
+            if constexpr (runtime_proof_checks_enabled) {
+                proof_round.sampled_negative_vertices = sampled.size();
+            }
 
             index_overflow = false;
             const std::size_t potential_hop_bound =
                 saturating_add(parameters.h, 1, index_overflow);
             if (index_overflow) {
-                mark_resource_fallback(instance);
-                return exact_current(graph, seeds, baseline, baseline_seeds,
-                                     cumulative_potential);
+                throw std::overflow_error(
+                    "the recursive potential hop bound is not representable");
             }
             const std::vector<InvariantTreeSpec> forest_snapshot =
                 invariant.snapshot_tree_specs();
-            const std::size_t inherited_inactive_records =
-                inherited_inactive_record_count(graph, forest_snapshot);
-            const SizeEstimate potential_estimate = estimate_betweenness(
-                graph, potential_hop_bound, sampled.size(),
-                inherited_inactive_records);
-            if (exceeds_limits(potential_estimate, options_)) {
-                mark_resource_fallback(instance);
-                return exact_current(graph, seeds, baseline, baseline_seeds,
-                                     cumulative_potential);
-            }
 
             ++stats_.instances[instance].recursive_potential_calls;
             ++stats_.total_recursive_potential_calls;
@@ -1131,11 +1540,15 @@ private:
                 };
 
             std::vector<double> potential;
+            TheoremForestSignatureStats transfer_stats;
             {
                 TheoremPotentialOptions potential_options;
                 potential_options.apply_to_parent = false;
                 potential_options.validate_structures =
-                    options_.validate_invariants;
+                    full_validation;
+                if constexpr (runtime_proof_checks_enabled) {
+                    potential_options.tolerance = {0.0, 0.0};
+                }
                 potential_options.parent_invariant_forest =
                     &forest_snapshot;
                 TheoremPotentialBridgeResult bridge =
@@ -1146,20 +1559,57 @@ private:
                     // Lemma 4.2 maps every child negative cycle to a parent
                     // closed walk.  Only existence is needed by the recursive
                     // call.  Exact downstream classification is performed by
-                    // the top-level SCC wrapper without a k-hop fallback.
+                    // the top-level SCC wrapper without restarting the solve.
                     return negative_cycle_report(baseline_n);
+                }
+                if constexpr (runtime_proof_checks_enabled) {
+                    bool transfer_overflow = false;
+                    const std::size_t copy_count = saturating_add(
+                        saturating_multiply(
+                            2, potential_hop_bound,
+                            transfer_overflow),
+                        1, transfer_overflow);
+                    const std::size_t expected_trees =
+                        saturating_multiply(
+                            forest_snapshot.size(), copy_count,
+                            transfer_overflow);
+                    if (transfer_overflow ||
+                        bridge.child_initial_forest.size() !=
+                            expected_trees) {
+                        proof_failure(
+                            "the recursive MaintainInvariant forest was not "
+                            "copied independently into every G+ layer");
+                    }
+                    transfer_stats = bridge.forest_signature_stats;
+                    ++stats_.runtime_proof.transfer_checks;
                 }
                 potential = std::move(bridge.parent_potential);
             }
             if (potential.size() != graph.vertex_count()) {
+                if constexpr (runtime_proof_checks_enabled) {
+                    proof_failure(
+                        "the recursive potential has the wrong parent "
+                        "dimension");
+                }
                 throw std::logic_error(
                     "recursive potential has the wrong parent dimension");
             }
             if (!potential_is_exactly_maintainable(graph, potential)) {
-                mark_safety_fallback(instance);
-                return exact_current(graph, seeds, baseline, baseline_seeds,
-                                     cumulative_potential);
+                if constexpr (runtime_proof_checks_enabled) {
+                    proof_failure(
+                        "the recursive potential is not exactly "
+                        "maintainable");
+                } else {
+                    throw std::logic_error(
+                        "the recursive potential is not exactly "
+                        "maintainable");
+                }
             }
+            proof_check_exact_potential(
+                potential, stats_.runtime_proof);
+            proof_verify_sample_is_fixed(
+                graph, sampled, potential_hop_bound, potential,
+                stats_.runtime_proof);
 
             std::vector<DistanceSeed> transformed_seeds = seeds;
             std::vector<double> transformed_cumulative =
@@ -1178,47 +1628,49 @@ private:
                     "the accumulated theorem potential is outside the "
                     "finite double range");
             }
+            proof_check_exact_seeds(
+                transformed_seeds, stats_.runtime_proof,
+                "a transformed recursive seed label");
+            proof_check_exact_labels(
+                transformed_cumulative, stats_.runtime_proof,
+                "an accumulated theorem potential", false);
+            MaintainInvariantStats round_maintenance;
             try {
-                static_cast<void>(
-                    invariant.reweight_and_maintain(potential));
-            } catch (const InvariantReweightMaintenanceError&) {
-                // The graph and tree Deltas already carry this potential.
-                // Commit the matching label transforms before solving the
-                // distance-equivalent objective exactly.
-                seeds = std::move(transformed_seeds);
-                cumulative_potential =
-                    std::move(transformed_cumulative);
-                mark_safety_fallback(instance);
-                return exact_current(graph, seeds, baseline,
-                                     baseline_seeds,
-                                     cumulative_potential);
+                round_maintenance =
+                    invariant.reweight_and_maintain(potential);
+            } catch (const InvariantReweightMaintenanceError& error) {
+                if constexpr (runtime_proof_checks_enabled) {
+                    proof_failure(error.what());
+                } else {
+                    throw;
+                }
             }
             seeds = std::move(transformed_seeds);
             cumulative_potential = std::move(transformed_cumulative);
             history.forward.resize(graph.vertex_count(), 0);
             history.backward.resize(graph.vertex_count(), 0);
-            if (options_.validate_invariants) {
-                graph.validate().throw_if_invalid();
-                invariant.validate_or_throw();
+            if (full_validation) {
+                if constexpr (runtime_proof_checks_enabled) {
+                    proof_validate_state(
+                        graph, invariant, stats_.runtime_proof);
+                } else {
+                    graph.validate().throw_if_invalid();
+                    invariant.validate_or_throw();
+                }
             }
 
-            const SizeEstimate strong_estimate =
-                estimate_strong(graph, parameters.h);
-            if (exceeds_limits(strong_estimate, options_)) {
-                mark_resource_fallback(instance);
-                return exact_current(graph, seeds, baseline, baseline_seeds,
-                                     cumulative_potential);
-            }
             const MaterializedTheoremView materialized =
                 materialize_theorem_search_graph(graph);
             const StrongMultiHopLayeredGraph strong =
                 build_strong_multi_hop_layered_graph(
                     materialized.graph, materialized.layered_metadata,
                     parameters.h);
-            const std::vector<double> lambda = conservative_vertex_weights(
-                graph, history, initial_edge_count, parameters);
+            const ConservativeVertexWeights lambda =
+                conservative_vertex_weights(
+                    graph, history, initial_edge_count, parameters);
             const std::vector<StrongMultiHopSearchResult> searches =
-                balanced_strong_multi_hop_searches(strong, lambda);
+                balanced_strong_multi_hop_searches(
+                    strong, lambda.value);
             const std::vector<TheoremShortcutRequest> requests =
                 project_theorem_shortcut_requests(materialized, searches);
 
@@ -1229,6 +1681,50 @@ private:
                 for (const Vertex vertex : search.in) {
                     saturating_increment(history.backward[vertex]);
                 }
+                if constexpr (runtime_proof_checks_enabled) {
+                    proof_round.strong_queue_pops += search.queue_pops;
+                    proof_round.strong_edge_scans += search.edge_scans;
+                    for (const Vertex vertex : search.out) {
+                        proof_round.weighted_search_total +=
+                            lambda.value.at(vertex);
+                    }
+                    for (const Vertex vertex : search.in) {
+                        proof_round.weighted_search_total +=
+                            lambda.value.at(vertex);
+                    }
+                }
+            }
+
+            std::optional<ProofDistanceTable> before_shortcut_distances;
+            if constexpr (runtime_proof_checks_enabled) {
+                proof_round.lambda_total = lambda.total;
+                proof_round.lambda_normalization_divisor =
+                    lambda.normalization_divisor;
+                const long double denominator =
+                    static_cast<long double>(lambda.total) *
+                    static_cast<long double>(parameters.h) *
+                    static_cast<long double>(parameters.b);
+                proof_round.weighted_search_ratio =
+                    denominator == 0.0L
+                        ? 0.0
+                        : static_cast<double>(
+                              static_cast<long double>(
+                                  proof_round.weighted_search_total) /
+                              denominator);
+                const DirectedGraph objective_before =
+                    graph.real_objective_view().materialize();
+                if (!hybrid_bellman_ford_all_vertices(
+                         objective_before)
+                         .has_reachable_negative_cycle()) {
+                    before_shortcut_distances =
+                        proof_all_pairs_frozen_hop_distances(
+                            graph, hop_bound);
+                    proof_verify_hop_bound_is_exact(
+                        *before_shortcut_distances,
+                        objective_before);
+                    proof_round.hop_bound_before_verified = true;
+                    proof_round.hop_reduction_applicable = true;
+                }
             }
 
             const TheoremShortcutResult shortcut = add_theorem_shortcuts(
@@ -1238,7 +1734,7 @@ private:
                 // nonnegative return path is an explicit parent negative
                 // closed walk.  Recursive calls only report existence; the
                 // top-level SCC wrapper performs exact affected-set
-                // classification without a k-hop fallback.
+                // classification without restarting from an earlier bound.
                 return negative_cycle_report(baseline_n);
             }
             if (!shortcut.generation.has_value()) {
@@ -1256,17 +1752,12 @@ private:
                             invariant.insert_tree(*center.in_tree_spec));
                     }
                 }
-            } catch (const std::logic_error&) {
-                // An all-objective negative return to a center tail was
-                // already reported above from its explicit closed-walk
-                // certificate.  A remaining rejection can involve auxiliary
-                // Search structure or another malformed-tree condition and
-                // is not by itself a sound Real-cycle certificate.  The
-                // S1--S6 batch consists only of exact represented paths, so
-                // its objective remains safe for the exact classifier.
-                mark_safety_fallback(instance);
-                return exact_current(graph, seeds, baseline, baseline_seeds,
-                                     cumulative_potential);
+            } catch (const std::logic_error& error) {
+                if constexpr (runtime_proof_checks_enabled) {
+                    proof_failure(error.what());
+                } else {
+                    throw;
+                }
             }
             stats_.instances[instance].neutralized_frozen_vertices_skipped +=
                 shortcut.stats.skipped_neutralized;
@@ -1281,6 +1772,18 @@ private:
             stats_.instances[instance].shortcuts_added +=
                 shortcut_edges_added;
             stats_.total_shortcuts_added += shortcut_edges_added;
+            if constexpr (runtime_proof_checks_enabled) {
+                proof_round.direct_queue_pops =
+                    shortcut.stats.bounded_search_queue_pops;
+                proof_round.direct_edge_scans =
+                    shortcut.stats.bounded_search_edge_scans;
+                proof_round.raw_shortcut_candidates =
+                    shortcut.stats.raw_edge_candidates;
+                proof_round.shortcut_records_added =
+                    shortcut_edges_added;
+                proof_round.certificate_macro_records =
+                    shortcut.stats.certificate_macro_edges_added;
+            }
             history.forward.resize(graph.vertex_count(), 0);
             history.backward.resize(graph.vertex_count(), 0);
             cumulative_potential.resize(graph.vertex_count(), 0.0);
@@ -1292,17 +1795,24 @@ private:
             try {
                 invariant.register_stable_negative_macros(
                     replaced_negative_macros(normalization));
-                static_cast<void>(invariant.maintain());
-            } catch (const std::logic_error&) {
-                mark_safety_fallback(instance);
-                return exact_current(graph, seeds, baseline,
-                                     baseline_seeds,
-                                     cumulative_potential);
+                accumulate_maintenance_stats(
+                    round_maintenance, invariant.maintain());
+            } catch (const std::logic_error& error) {
+                if constexpr (runtime_proof_checks_enabled) {
+                    proof_failure(error.what());
+                } else {
+                    throw;
+                }
             }
             graph.freeze_negative_hops();
-            if (options_.validate_invariants) {
-                graph.validate().throw_if_invalid();
-                invariant.validate_or_throw();
+            if (full_validation) {
+                if constexpr (runtime_proof_checks_enabled) {
+                    proof_validate_state(
+                        graph, invariant, stats_.runtime_proof);
+                } else {
+                    graph.validate().throw_if_invalid();
+                    invariant.validate_or_throw();
+                }
             }
             history.forward.resize(graph.vertex_count(), 0);
             history.backward.resize(graph.vertex_count(), 0);
@@ -1315,14 +1825,37 @@ private:
             if (reduction == 0) {
                 break;
             }
-            hop_bound -= reduction;
+            const std::size_t next_hop_bound =
+                hop_bound - reduction;
+            if constexpr (runtime_proof_checks_enabled) {
+                proof_round.hop_bound_after = next_hop_bound;
+                proof_round.stable_edges_after = graph.edge_count();
+                proof_round.transferred_live_records =
+                    transfer_stats.live_closure_records;
+                proof_round.transferred_replacement_arcs =
+                    transfer_stats.replacement_closure_arcs;
+                proof_round.transferred_tree_edge_visits =
+                    transfer_stats.edge_occurrences_examined;
+                proof_round.maintained_replacement_arcs =
+                    round_maintenance.replacement_dag_arcs_examined;
+                proof_round.maintained_pruned_nodes =
+                    round_maintenance.pruned_tree_nodes;
+                if (before_shortcut_distances.has_value()) {
+                    proof_verify_hop_reduction(
+                        *before_shortcut_distances, graph,
+                        next_hop_bound, stats_.runtime_proof);
+                    proof_round.hop_reduction_verified = true;
+                }
+                stats_.runtime_proof.rounds.push_back(
+                    std::move(proof_round));
+            }
+            hop_bound = next_hop_bound;
             index_overflow = false;
             next_steiner_level =
                 saturating_add(next_steiner_level, 1, index_overflow);
             if (index_overflow) {
-                mark_resource_fallback(instance);
-                return exact_current(graph, seeds, baseline, baseline_seeds,
-                                     cumulative_potential);
+                throw std::overflow_error(
+                    "the next Steiner level is not representable");
             }
         }
 
@@ -1348,9 +1881,21 @@ const char* almost_linear_implementation_note() noexcept {
            "recursive layered potentials, strong searches, versioned "
            "normalization, and explicit invariant maintenance; the "
            "live-closure transfer and conservative b^3 charge are documented "
-           "in PROOF_COMPLETION.md, but fixed-width one-seed isolation tags, "
-           "finite-double arithmetic, and exact safety fallbacks mean this is "
-           "not a complexity-certified m^(1+o(1)) transcription";
+           "in PROOF_COMPLETION.md; runtime-proof builds audit executable "
+           "obligations but hidden asymptotic constants, finite-run "
+           "probability, promoted auxiliary constraints, and finite-double "
+           "normal builds mean this is not a formal complexity certificate";
+}
+
+const char* runtime_proof_check_status_name(
+    RuntimeProofCheckStatus status) noexcept {
+    switch (status) {
+        case RuntimeProofCheckStatus::not_compiled:
+            return "not-compiled";
+        case RuntimeProofCheckStatus::passed:
+            return "passed";
+    }
+    return "unknown";
 }
 
 }  // namespace albf

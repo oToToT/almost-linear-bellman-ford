@@ -23,18 +23,15 @@
 namespace {
 
 struct Configuration {
-    std::size_t minimum_vertices = 16;
-    std::size_t maximum_vertices = 2048;
+    std::size_t minimum_vertices = 8;
+    std::size_t maximum_vertices = 32;
     std::size_t growth_factor = 2;
     std::size_t edges_per_vertex = 6;
     std::size_t repeats = 1;
     std::uint64_t seed = 1;
-    std::size_t edge_budget = 250000;
     std::size_t almost_linear_b = 2;
     std::size_t almost_linear_h = 1;
     std::size_t almost_linear_base = 1;
-    std::size_t materialized_vertex_limit = 250000;
-    std::size_t materialized_edge_limit = 1000000;
     std::optional<std::size_t> single_vertex_count;
     std::optional<std::size_t> single_edge_count;
     bool range_was_set = false;
@@ -79,28 +76,20 @@ void print_usage(std::ostream& output) {
         << "theorem-architecture solver; verify all results and emit CSV.\n"
         << "\n"
         << "Options:\n"
-        << "  --min-n N              first vertex count (default: 16)\n"
-        << "  --max-n N              last vertex count (default: 2048)\n"
+        << "  --min-n N              first vertex count (default: 8)\n"
+        << "  --max-n N              last vertex count (default: 32)\n"
         << "  --growth N             integer size multiplier (default: 2)\n"
         << "  --vertices N           benchmark one vertex count\n"
         << "  --edges-per-vertex N   density when using a size range (default: 6)\n"
         << "  --edges M              exact edge count; requires --vertices\n"
         << "  --repeats N            timed pairs per graph (default: 1)\n"
         << "  --seed N               64-bit generator seed (default: 1)\n"
-        << "  --edge-budget N        shortcut edge budget; 0 means unlimited\n"
-        << "                         (default: 250000)\n"
-        << "  --almost-b N           recursive benchmark branching factor\n"
+        << "  --almost-b N           recursive branching factor (at least 2)\n"
         << "                         (default: 2; engineering profile)\n"
         << "  --almost-h N           recursive benchmark layered hop bound\n"
         << "                         (default: 1; engineering profile)\n"
         << "  --almost-base N        exact-base negative-vertex threshold\n"
         << "                         (default: 1; engineering profile)\n"
-        << "  --materialized-vertex-limit N\n"
-        << "                         recursive construction cap; 0 is unlimited\n"
-        << "                         (default: 250000)\n"
-        << "  --materialized-edge-limit N\n"
-        << "                         recursive construction cap; 0 is unlimited\n"
-        << "                         (default: 1000000)\n"
         << "  -h, --help              show this help\n";
 }
 
@@ -175,20 +164,12 @@ Configuration parse_arguments(int argc, char** argv) {
             configuration.repeats = parse_size(take_value(), option);
         } else if (option == "--seed") {
             configuration.seed = parse_uint64(take_value(), option);
-        } else if (option == "--edge-budget") {
-            configuration.edge_budget = parse_size(take_value(), option);
         } else if (option == "--almost-b") {
             configuration.almost_linear_b = parse_size(take_value(), option);
         } else if (option == "--almost-h") {
             configuration.almost_linear_h = parse_size(take_value(), option);
         } else if (option == "--almost-base") {
             configuration.almost_linear_base = parse_size(take_value(), option);
-        } else if (option == "--materialized-vertex-limit") {
-            configuration.materialized_vertex_limit =
-                parse_size(take_value(), option);
-        } else if (option == "--materialized-edge-limit") {
-            configuration.materialized_edge_limit =
-                parse_size(take_value(), option);
         } else {
             usage_error("unknown option: " + std::string(option));
         }
@@ -211,10 +192,12 @@ Configuration parse_arguments(int argc, char** argv) {
     if (configuration.edges_per_vertex == 0) {
         usage_error("--edges-per-vertex must be positive");
     }
-    if (configuration.almost_linear_b == 0 ||
+    if (configuration.almost_linear_b < 2 ||
         configuration.almost_linear_h == 0 ||
         configuration.almost_linear_base == 0) {
-        usage_error("--almost-b, --almost-h, and --almost-base must be positive");
+        usage_error(
+            "--almost-b must be at least two; --almost-h and --almost-base "
+            "must be positive");
     }
 
     if (configuration.single_vertex_count.has_value()) {
@@ -347,12 +330,9 @@ TimedBellmanFord time_bellman_ford(const albf::DirectedGraph& graph) {
         std::move(result), std::chrono::duration<double>(finish - start).count()};
 }
 
-TimedShortcutting time_shortcutting(const albf::DirectedGraph& graph,
-                                    std::size_t edge_budget) {
-    albf::ShortcuttingOptions options;
-    options.edge_budget = edge_budget;
+TimedShortcutting time_shortcutting(const albf::DirectedGraph& graph) {
     const auto start = std::chrono::steady_clock::now();
-    albf::ShortcuttingResult result = albf::shortcutting_sssp(graph, 0, options);
+    albf::ShortcuttingResult result = albf::shortcutting_sssp(graph, 0);
     const auto finish = std::chrono::steady_clock::now();
     return TimedShortcutting{
         std::move(result), std::chrono::duration<double>(finish - start).count()};
@@ -367,9 +347,6 @@ TimedAlmostLinear time_almost_linear(
     options.parameters.h = configuration.almost_linear_h;
     options.parameters.base_negative_vertices =
         configuration.almost_linear_base;
-    options.materialized_vertex_limit =
-        configuration.materialized_vertex_limit;
-    options.materialized_edge_limit = configuration.materialized_edge_limit;
     options.validate_invariants = false;
 
     const auto start = std::chrono::steady_clock::now();
@@ -431,16 +408,14 @@ void emit_rows(std::size_t vertex_count, std::size_t edge_count,
     std::cout << vertex_count << ',' << edge_count << ',' << negative_edge_count
               << ',' << seed << ',' << repeat << ",bellman-ford,"
               << std::setprecision(9) << baseline.seconds
-              << ",,,,,,,,,\n";
+              << ",,,,,,,\n";
     std::cout << vertex_count << ',' << edge_count << ',' << negative_edge_count
               << ',' << seed << ',' << repeat << ",shortcutting,"
               << std::setprecision(9) << shortcutting.seconds << ','
               << shortcutting.result.stats.rounds << ",,,"
               << shortcutting.result.stats.peak_vertices << ','
               << shortcutting.result.stats.peak_edges << ','
-              << shortcutting.result.stats.shortcuts_added << ','
-              << (shortcutting.result.stats.budget_fallback ? 1 : 0)
-              << ",,1\n";
+              << shortcutting.result.stats.shortcuts_added << ",1\n";
     std::cout << vertex_count << ',' << edge_count << ',' << negative_edge_count
               << ',' << seed << ',' << repeat
               << ",almost-linear-engineering," << std::setprecision(9)
@@ -451,12 +426,6 @@ void emit_rows(std::size_t vertex_count, std::size_t edge_count,
               << almost_linear.result.stats.peak_vertices_in_one_instance << ','
               << almost_linear.result.stats.peak_edges_in_one_instance << ','
               << almost_linear.result.stats.total_shortcuts_added << ','
-              << (almost_linear.result.stats.used_exact_resource_fallback ? 1
-                                                                           : 0)
-              << ','
-              << (almost_linear.result.stats.used_exact_safety_fallback ? 1
-                                                                         : 0)
-              << ','
               << (almost_linear.result.stats.used_nonpaper_parameters ? 1 : 0)
               << '\n';
 }
@@ -479,13 +448,11 @@ void benchmark_size(const Configuration& configuration,
             splitmix64(graph_seed ^ static_cast<std::uint64_t>(repeat));
         if (repeat % 3U == 0U) {
             baseline = time_bellman_ford(generated.graph);
-            shortcutting =
-                time_shortcutting(generated.graph, configuration.edge_budget);
+            shortcutting = time_shortcutting(generated.graph);
             almost_linear = time_almost_linear(
                 generated.graph, configuration, algorithm_seed);
         } else if (repeat % 3U == 1U) {
-            shortcutting =
-                time_shortcutting(generated.graph, configuration.edge_budget);
+            shortcutting = time_shortcutting(generated.graph);
             almost_linear = time_almost_linear(
                 generated.graph, configuration, algorithm_seed);
             baseline = time_bellman_ford(generated.graph);
@@ -493,8 +460,7 @@ void benchmark_size(const Configuration& configuration,
             almost_linear = time_almost_linear(
                 generated.graph, configuration, algorithm_seed);
             baseline = time_bellman_ford(generated.graph);
-            shortcutting =
-                time_shortcutting(generated.graph, configuration.edge_budget);
+            shortcutting = time_shortcutting(generated.graph);
         }
 
         verify_equal(baseline->result, shortcutting->result.sssp,
@@ -514,8 +480,7 @@ int main(int argc, char** argv) {
         const Configuration configuration = parse_arguments(argc, argv);
         std::cout << "n,m,negative_edges,seed,repeat,algorithm,seconds,rounds,"
                      "recursion_calls,max_depth,peak_vertices,peak_edges,"
-                     "shortcuts_added,resource_fallback,safety_fallback,"
-                     "nonpaper_parameters\n";
+                     "shortcuts_added,nonpaper_parameters\n";
 
         std::size_t vertex_count = configuration.minimum_vertices;
         while (true) {
