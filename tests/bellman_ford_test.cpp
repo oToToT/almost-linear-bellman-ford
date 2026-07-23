@@ -1,6 +1,5 @@
 #include "albf/sssp.hpp"
 
-#include <cmath>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -21,169 +20,223 @@ void require_throws(Function&& function, const std::string& message) {
     } catch (const Exception&) {
         return;
     } catch (...) {
-        throw std::runtime_error(message + " (wrong exception type)");
+        throw std::runtime_error(message + " (wrong exception)");
     }
     throw std::runtime_error(message + " (no exception)");
 }
 
-void test_shortest_paths_and_adjacency() {
-    albf::DirectedGraph graph(6);
-    const albf::EdgeId first = graph.add_edge(0, 1, 6.0);
-    graph.add_edge(0, 2, 7.0);
-    graph.add_edge(1, 2, 8.0);
-    graph.add_edge(1, 3, 5.0);
-    graph.add_edge(1, 4, -4.0);
-    graph.add_edge(2, 3, -3.0);
-    graph.add_edge(2, 4, 9.0);
-    graph.add_edge(3, 1, -2.0);
-    graph.add_edge(4, 0, 2.0);
-    graph.add_edge(4, 3, 7.0);
-
-    require(first == 0, "edge IDs start at zero");
-    require(graph.edge(first).from == 0 && graph.edge(first).to == 1,
-            "edge lookup preserves endpoints");
-    require(graph.outgoing_edges(0).size() == 2,
-            "outgoing adjacency contains both edges");
-    require(graph.incoming_edges(3).size() == 3,
-            "incoming adjacency contains all edges");
-
-    const albf::SsspResult result = albf::bellman_ford(graph, 0);
-    require(!result.has_reachable_negative_cycle(),
-            "negative edges alone do not imply a negative cycle");
-
-    const double expected[] = {0.0, 2.0, 7.0, 4.0, -2.0};
-    for (albf::Vertex vertex = 0; vertex < 5; ++vertex) {
-        require(result.distance[vertex] == expected[vertex],
-                "classic Bellman-Ford distance mismatch");
-        require(!result.affected_by_negative_cycle[vertex],
-                "bounded vertex marked cycle-affected");
+void require_label(
+    const albf::SsspResult& result,
+    albf::Vertex vertex,
+    albf::DistanceKind kind,
+    albf::Weight value,
+    const std::string& message) {
+    const albf::DistanceLabel& actual = result.distance[vertex];
+    require(actual.kind == kind, message + " (kind)");
+    if (kind == albf::DistanceKind::finite) {
+        require(actual.value == value, message + " (value)");
     }
-    require(std::isinf(result.distance[5]) && result.distance[5] > 0.0,
-            "unreachable vertex must have +infinity distance");
-    require(!result.predecessor[0].has_value(),
-            "source predecessor must be empty");
-    require(result.predecessor[1] == 3 && result.predecessor[2] == 0 &&
-                result.predecessor[3] == 2 && result.predecessor[4] == 1,
-            "predecessors must describe the shortest-path tree");
-    require(!result.predecessor[5].has_value(),
-            "unreachable predecessor must be empty");
 }
 
-void test_reachable_negative_cycle_marks_exact_downstream_set() {
+void test_graph_and_shortest_paths() {
     albf::DirectedGraph graph(6);
-    graph.add_edge(0, 1, 1.0);
-    graph.add_edge(1, 2, 1.0);
-    graph.add_edge(2, 1, -3.0);
-    graph.add_edge(2, 3, 5.0);
-    graph.add_edge(3, 4, 2.0);
-    graph.add_edge(0, 5, 9.0);
+    const albf::EdgeId first = graph.add_edge(0, 1, 6);
+    graph.add_edge(0, 2, 7);
+    graph.add_edge(1, 2, 8);
+    graph.add_edge(1, 3, 5);
+    graph.add_edge(1, 4, -4);
+    graph.add_edge(2, 3, -3);
+    graph.add_edge(2, 4, 9);
+    graph.add_edge(3, 1, -2);
+    graph.add_edge(4, 0, 2);
+    graph.add_edge(4, 3, 7);
+    const albf::EdgeId parallel = graph.add_edge(0, 1, 20);
 
-    const albf::SsspResult result = albf::bellman_ford(graph, 0);
-    require(result.status == albf::SsspStatus::reachable_negative_cycle,
-            "reachable negative cycle must set status");
-
-    for (const albf::Vertex vertex : {1U, 2U, 3U, 4U}) {
-        require(result.affected_by_negative_cycle[vertex],
-                "cycle or downstream vertex was not marked");
-        require(std::isinf(result.distance[vertex]) &&
-                    result.distance[vertex] < 0.0,
-                "cycle-affected distance must be -infinity");
-        require(!result.predecessor[vertex].has_value(),
-                "cycle-affected predecessor must be undefined");
-    }
-    require(!result.affected_by_negative_cycle[0] &&
-                !result.affected_by_negative_cycle[5],
-            "vertices outside the cycle's downstream closure were marked");
-    require(result.distance[0] == 0.0 && result.distance[5] == 9.0,
-            "bounded distances must survive cycle reporting");
-}
-
-void test_unreachable_negative_cycle_is_ignored() {
-    albf::DirectedGraph graph(5);
-    graph.add_edge(0, 1, 2.0);
-    graph.add_edge(2, 3, -1.0);
-    graph.add_edge(3, 2, -1.0);
-    graph.add_edge(3, 4, 1.0);
+    require(graph.vertex_count() == 6 && graph.edge_count() == 11,
+            "graph sizes");
+    require(first == 0 && parallel == 10, "stable edge IDs");
+    require(graph.edge(first).from == 0 &&
+                graph.edge(first).to == 1 &&
+                graph.edge(first).weight == 6,
+            "edge lookup");
+    require(graph.edges()[parallel].weight == 20, "parallel edge");
+    require(graph.outgoing_edges(0).size() == 3, "outgoing adjacency");
 
     const albf::SsspResult result = albf::bellman_ford(graph, 0);
     require(result.status == albf::SsspStatus::success,
-            "unreachable negative cycle must not affect source query");
-    for (const albf::Vertex vertex : {2U, 3U, 4U}) {
-        require(std::isinf(result.distance[vertex]) &&
-                    result.distance[vertex] > 0.0,
-                "unreachable cycle component must stay unreachable");
-        require(!result.affected_by_negative_cycle[vertex],
-                "unreachable cycle component must not be marked");
+            "ordinary graph status");
+    const albf::Weight expected[] = {0, 2, 7, 4, -2};
+    for (albf::Vertex vertex = 0; vertex < 5; ++vertex) {
+        require_label(result, vertex, albf::DistanceKind::finite,
+                      expected[vertex], "shortest path");
+    }
+    require_label(result, 5, albf::DistanceKind::unreachable, 0,
+                  "unreachable vertex");
+}
+
+void test_negative_cycle_downstream_closure() {
+    albf::DirectedGraph graph(8);
+    graph.add_edge(0, 1, 1);
+    graph.add_edge(1, 2, 1);
+    graph.add_edge(2, 1, -3);
+    graph.add_edge(2, 3, 5);
+    graph.add_edge(3, 4, 2);
+    graph.add_edge(2, 5, 1);
+    graph.add_edge(0, 6, 9);
+
+    const albf::SsspResult result = albf::bellman_ford(graph, 0);
+    require(result.status == albf::SsspStatus::reachable_negative_cycle,
+            "reachable negative cycle status");
+    for (const albf::Vertex vertex : {1U, 2U, 3U, 4U, 5U}) {
+        require_label(result, vertex,
+                      albf::DistanceKind::negative_infinity, 0,
+                      "cycle/downstream classification");
+    }
+    require_label(result, 0, albf::DistanceKind::finite, 0,
+                  "source outside downstream closure");
+    require_label(result, 6, albf::DistanceKind::finite, 9,
+                  "finite branch outside closure");
+    require_label(result, 7, albf::DistanceKind::unreachable, 0,
+                  "unreachable vertex outside closure");
+}
+
+void test_unreachable_cycle_and_zero_cycles() {
+    albf::DirectedGraph unreachable(5);
+    unreachable.add_edge(0, 1, 2);
+    unreachable.add_edge(2, 3, -1);
+    unreachable.add_edge(3, 2, -1);
+    unreachable.add_edge(3, 4, 1);
+
+    const albf::SsspResult first = albf::bellman_ford(unreachable, 0);
+    require(first.status == albf::SsspStatus::success,
+            "unreachable negative cycle ignored");
+    for (albf::Vertex vertex = 2; vertex < 5; ++vertex) {
+        require_label(first, vertex, albf::DistanceKind::unreachable, 0,
+                      "unreachable cycle component");
+    }
+
+    albf::DirectedGraph zero(4);
+    zero.add_edge(0, 1, 5);
+    zero.add_edge(0, 1, 3);
+    zero.add_edge(1, 2, -2);
+    zero.add_edge(2, 1, 2);
+    zero.add_edge(2, 2, 0);
+    zero.add_edge(2, 3, 4);
+
+    const albf::SsspResult second = albf::bellman_ford(zero, 0);
+    require(second.status == albf::SsspStatus::success,
+            "zero-weight cycles are bounded");
+    const albf::Weight expected[] = {0, 3, 1, 5};
+    for (albf::Vertex vertex = 0; vertex < 4; ++vertex) {
+        require_label(second, vertex, albf::DistanceKind::finite,
+                      expected[vertex], "zero-cycle distance");
     }
 }
 
-void test_negative_self_loop_can_affect_source() {
-    albf::DirectedGraph graph(2);
-    graph.add_edge(0, 0, -1.0);
-    graph.add_edge(0, 1, 4.0);
+void test_self_loop_and_large_fanout() {
+    constexpr std::size_t fanout = 128;
+    albf::DirectedGraph graph(fanout + 3);
+    graph.add_edge(0, 1, 0);
+    graph.add_edge(1, 1, -1);
+    for (albf::Vertex vertex = 2; vertex < fanout + 2; ++vertex) {
+        graph.add_edge(1, vertex, static_cast<albf::Weight>(vertex));
+        graph.add_edge(vertex, fanout + 2, 0);
+    }
 
     const albf::SsspResult result = albf::bellman_ford(graph, 0);
-    require(result.affected_by_negative_cycle[0] &&
-                result.affected_by_negative_cycle[1],
-            "source self-loop must affect source and downstream vertices");
+    require_label(result, 0, albf::DistanceKind::finite, 0,
+                  "fanout source");
+    for (albf::Vertex vertex = 1; vertex < graph.vertex_count(); ++vertex) {
+        require_label(result, vertex,
+                      albf::DistanceKind::negative_infinity, 0,
+                      "negative self-loop fanout");
+    }
 }
 
-void test_validation_and_tolerance_policy() {
+void test_checked_arithmetic_and_algorithm_overflow() {
+    constexpr albf::Weight minimum =
+        std::numeric_limits<albf::Weight>::min();
+    constexpr albf::Weight maximum =
+        std::numeric_limits<albf::Weight>::max();
+
+    require(albf::checked_weight_add(maximum, -1) == maximum - 1,
+            "checked addition");
+    require(albf::checked_weight_add(minimum, 1) == minimum + 1,
+            "checked negative addition");
+    require(albf::checked_weight_sub(minimum, minimum) == 0,
+            "checked subtraction");
+    require(albf::checked_weight_mul(minimum / 2, 2) == minimum,
+            "checked multiplication");
+    require(albf::checked_weight_mul(maximum, 0) == 0,
+            "multiplication by zero");
+
+    require_throws<std::overflow_error>(
+        [&] { static_cast<void>(albf::checked_weight_add(maximum, 1)); },
+        "addition positive overflow");
+    require_throws<std::overflow_error>(
+        [&] { static_cast<void>(albf::checked_weight_add(minimum, -1)); },
+        "addition negative overflow");
+    require_throws<std::overflow_error>(
+        [&] { static_cast<void>(albf::checked_weight_sub(minimum, 1)); },
+        "subtraction negative overflow");
+    require_throws<std::overflow_error>(
+        [&] { static_cast<void>(albf::checked_weight_sub(maximum, -1)); },
+        "subtraction positive overflow");
+    require_throws<std::overflow_error>(
+        [&] { static_cast<void>(albf::checked_weight_mul(maximum, 2)); },
+        "multiplication positive overflow");
+    require_throws<std::overflow_error>(
+        [&] { static_cast<void>(albf::checked_weight_mul(minimum, -1)); },
+        "multiplication negative overflow");
+
+    albf::DirectedGraph positive(3);
+    positive.add_edge(0, 1, maximum);
+    positive.add_edge(1, 2, 1);
+    require_throws<std::overflow_error>(
+        [&] { static_cast<void>(albf::bellman_ford(positive, 0)); },
+        "path addition positive overflow");
+
+    albf::DirectedGraph negative(3);
+    negative.add_edge(0, 1, minimum);
+    negative.add_edge(1, 2, -1);
+    require_throws<std::overflow_error>(
+        [&] { static_cast<void>(albf::bellman_ford(negative, 0)); },
+        "path addition negative overflow");
+
+}
+
+void test_validation() {
     albf::DirectedGraph graph(2);
-    graph.add_edge(0, 1, 0.0);
-    graph.add_edge(1, 1, -0.5);
-
-    require(albf::bellman_ford(graph, 0).has_reachable_negative_cycle(),
-            "exact default policy must detect a representable negative cycle");
-    const albf::SsspResult tolerant =
-        albf::bellman_ford(graph, 0, albf::RelaxationTolerance{0.6, 0.0});
-    require(!tolerant.has_reachable_negative_cycle(),
-            "opt-in absolute tolerance must suppress sub-tolerance changes");
-
+    graph.add_edge(0, 1, 0);
+    require_throws<std::out_of_range>(
+        [&] { graph.add_edge(2, 0, 1); }, "invalid from vertex");
+    require_throws<std::out_of_range>(
+        [&] { graph.add_edge(0, 2, 1); }, "invalid to vertex");
+    require_throws<std::out_of_range>(
+        [&] { static_cast<void>(graph.edge(1)); }, "invalid edge ID");
+    require_throws<std::out_of_range>(
+        [&] { static_cast<void>(graph.outgoing_edges(2)); },
+        "invalid outgoing vertex");
     require_throws<std::out_of_range>(
         [&] { static_cast<void>(albf::bellman_ford(graph, 2)); },
-        "invalid source must be rejected");
-    require_throws<std::invalid_argument>(
-        [&] {
-            static_cast<void>(albf::bellman_ford(
-                graph, 0, albf::RelaxationTolerance{-1.0, 0.0}));
-        },
-        "negative tolerance must be rejected");
-    require_throws<std::invalid_argument>(
-        [&] {
-            graph.add_edge(0, 1, std::numeric_limits<double>::infinity());
-        },
-        "infinite edge weight must be rejected");
-    require_throws<std::invalid_argument>(
-        [&] {
-            graph.add_edge(0, 1, std::numeric_limits<double>::quiet_NaN());
-        },
-        "NaN edge weight must be rejected");
-    require_throws<std::out_of_range>(
-        [&] { graph.add_edge(0, 2, 1.0); },
-        "invalid edge endpoint must be rejected");
-    require_throws<std::out_of_range>(
-        [&] { static_cast<void>(graph.incoming_edges(2)); },
-        "invalid adjacency vertex must be rejected");
-    require_throws<std::out_of_range>(
-        [&] { static_cast<void>(graph.edge(graph.edge_count())); },
-        "invalid edge ID must be rejected");
+        "invalid source");
 
     albf::DirectedGraph empty(0);
     require_throws<std::out_of_range>(
         [&] { static_cast<void>(albf::bellman_ford(empty, 0)); },
-        "an empty graph has no valid source");
+        "empty graph source");
 }
 
 }  // namespace
 
 int main() {
     try {
-        test_shortest_paths_and_adjacency();
-        test_reachable_negative_cycle_marks_exact_downstream_set();
-        test_unreachable_negative_cycle_is_ignored();
-        test_negative_self_loop_can_affect_source();
-        test_validation_and_tolerance_policy();
+        test_graph_and_shortest_paths();
+        test_negative_cycle_downstream_closure();
+        test_unreachable_cycle_and_zero_cycles();
+        test_self_loop_and_large_fanout();
+        test_checked_arithmetic_and_algorithm_overflow();
+        test_validation();
     } catch (const std::exception& error) {
         std::cerr << "bellman_ford_test failed: " << error.what() << '\n';
         return 1;

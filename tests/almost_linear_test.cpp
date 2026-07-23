@@ -1,7 +1,5 @@
 #include "albf/almost_linear.hpp"
-#include "albf/sssp.hpp"
 
-#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <iostream>
@@ -13,568 +11,638 @@
 
 namespace {
 
-void require(bool condition, const std::string& message) {
-    if (!condition) {
-        throw std::runtime_error(message);
-    }
+void require(bool condition, const std::string &message) {
+  if (!condition) {
+    throw std::runtime_error(message);
+  }
 }
 
-template <typename Exception, typename Function>
-void require_throws(Function&& function, const std::string& message) {
-    try {
-        function();
-    } catch (const Exception&) {
-        return;
-    } catch (...) {
-        throw std::runtime_error(message + " (wrong exception type)");
+void require_same_result(const albf::SsspResult &actual,
+                         const albf::SsspResult &expected,
+                         const std::string &context) {
+  require(actual.status == expected.status, context + ": status");
+  if (expected.status == albf::SsspStatus::reachable_negative_cycle) {
+    require(actual.distance.empty(),
+            context + ": theorem solver should report existence only");
+    return;
+  }
+  require(actual.distance.size() == expected.distance.size(),
+          context + ": result size");
+  for (albf::Vertex vertex = 0; vertex < expected.distance.size(); ++vertex) {
+    const albf::DistanceLabel &left = actual.distance[vertex];
+    const albf::DistanceLabel &right = expected.distance[vertex];
+    require(left.kind == right.kind,
+            context + ": distance kind at vertex " + std::to_string(vertex));
+    if (right.kind == albf::DistanceKind::finite) {
+      require(left.value == right.value,
+              context + ": distance value at vertex " + std::to_string(vertex));
     }
-    throw std::runtime_error(message + " (no exception)");
+  }
 }
 
-void require_same_result(const albf::SsspResult& actual,
-                         const albf::SsspResult& expected,
-                         const std::string& context) {
-    require(actual.status == expected.status,
-            context + ": status differs from Bellman--Ford");
-    require(actual.distance.size() == expected.distance.size(),
-            context + ": distance dimension differs");
-    require(actual.affected_by_negative_cycle ==
-                expected.affected_by_negative_cycle,
-            context + ": negative-cycle affected set differs");
-    for (albf::Vertex vertex = 0; vertex < actual.distance.size(); ++vertex) {
-        const double left = actual.distance[vertex];
-        const double right = expected.distance[vertex];
-        if (left == right) {
-            continue;
-        }
-        require(std::isfinite(left) && std::isfinite(right),
-                context + ": infinity classification differs at vertex " +
-                    std::to_string(vertex));
-        const double scale =
-            std::max({1.0, std::abs(left), std::abs(right)});
-        require(std::abs(left - right) <= 1e-9 * scale,
-                context + ": distance differs at vertex " +
-                    std::to_string(vertex));
-    }
+albf::AlmostLinearOptions practical_options(std::uint64_t seed,
+                                            std::size_t hop_bound) {
+  albf::AlmostLinearOptions options;
+  options.random_seed = seed;
+  options.branching_factor = 2;
+  options.hop_bound = hop_bound;
+  options.base_negative_vertices = 1;
+  return options;
 }
 
-void require_predecessor_certificate(const albf::DirectedGraph& graph,
-                                     albf::Vertex source,
-                                     const albf::SsspResult& result,
-                                     const std::string& context) {
-    for (albf::Vertex vertex = 0; vertex < graph.vertex_count(); ++vertex) {
-        if (vertex == source || !std::isfinite(result.distance[vertex]) ||
-            result.affected_by_negative_cycle[vertex]) {
-            require(!result.predecessor[vertex].has_value(),
-                    context + ": root/unbounded vertex has predecessor");
-            continue;
-        }
-        require(result.predecessor[vertex].has_value(),
-                context + ": finite non-source vertex lacks predecessor");
-        const albf::Vertex predecessor = *result.predecessor[vertex];
-        bool witnessed = false;
-        for (const albf::EdgeId id : graph.outgoing_edges(predecessor)) {
-            const albf::Edge& edge = graph.edge(id);
-            if (edge.to != vertex) {
-                continue;
-            }
-            const double candidate = result.distance[predecessor] + edge.weight;
-            const double scale = std::max(
-                {1.0, std::abs(candidate), std::abs(result.distance[vertex])});
-            witnessed = witnessed ||
-                        std::abs(candidate - result.distance[vertex]) <=
-                            1e-9 * scale;
-        }
-        require(witnessed,
-                context + ": predecessor is not a tight input edge");
-    }
+albf::AlmostLinearResult require_matches_bellman_ford(
+    const albf::DirectedGraph &graph, albf::Vertex source,
+    const albf::AlmostLinearOptions &options, const std::string &context) {
+  const albf::SsspResult expected = albf::bellman_ford(graph, source);
+  albf::AlmostLinearResult actual;
+  try {
+    actual = albf::almost_linear_bellman_ford(graph, source, options);
+  } catch (const std::exception &error) {
+    throw std::runtime_error(
+        context + " (reference status " +
+        (expected.status == albf::SsspStatus::success ? "success" :
+                                                            "negative-cycle") +
+        "): " + error.what());
+  }
+  require_same_result(actual.sssp, expected, context);
+  require(actual.stats.recursion_calls >= 1,
+          context + ": missing root call statistic");
+  require(actual.stats.peak_vertices >= graph.vertex_count(),
+          context + ": peak vertex statistic");
+  require(actual.stats.peak_edges >= graph.edge_count(),
+          context + ": peak edge statistic");
+  require(!actual.stats.asymptotic_parameters,
+          context + ": explicit parameters reported as asymptotic schedule");
+  return actual;
 }
 
-albf::AlmostLinearOptions test_options(std::uint64_t seed) {
+void add_feasible_edge(albf::DirectedGraph &graph,
+                       const std::vector<albf::Weight> &potential,
+                       albf::Vertex from, albf::Vertex to,
+                       albf::Weight reduced_cost) {
+  require(reduced_cost >= 0, "test reduced cost must be nonnegative");
+  const albf::Weight difference =
+      albf::checked_weight_sub(potential[to], potential[from]);
+  graph.add_edge(from, to, albf::checked_weight_add(reduced_cost, difference));
+}
+
+void test_recursive_potential_graph() {
+  const std::vector<albf::Weight> potential{24, 10, -4, -18, 22, 8, -6, -20};
+  albf::DirectedGraph graph(potential.size());
+  for (albf::Vertex vertex = 0; vertex + 1 < potential.size(); ++vertex) {
+    add_feasible_edge(graph, potential, vertex, vertex + 1,
+                      static_cast<albf::Weight>(vertex % 3));
+  }
+  add_feasible_edge(graph, potential, 0, 1, 5); // Parallel.
+  add_feasible_edge(graph, potential, 2, 0, 3);
+  add_feasible_edge(graph, potential, 3, 6, 2);
+  add_feasible_edge(graph, potential, 5, 2, 4);
+  add_feasible_edge(graph, potential, 7, 4, 1);
+  add_feasible_edge(graph, potential, 4, 4, 0); // Zero self-loop.
+
+  const albf::AlmostLinearResult result =
+      require_matches_bellman_ford(graph, 0, practical_options(UINT64_C(19), 1),
+                                   "recursive potential graph");
+  require(result.sssp.status == albf::SsspStatus::success,
+          "feasible potentials must preclude negative cycles");
+  require(result.stats.recursion_calls > 1,
+          "negative-tail fixture did not recurse");
+  require(result.stats.max_recursion_depth > 0,
+          "recursive depth was not recorded");
+  require(result.stats.shortcut_rounds > 0,
+          "recursive fixture skipped shortcutting");
+  require(result.stats.recursion_tree_input_edges > graph.edge_count(),
+          "recursive edge volume was not recorded");
+  require(result.stats.auxiliary_shortcut_edges_added > 0,
+          "paper S6 edges were not kept auxiliary");
+  require(result.stats.edge_scans > 0,
+          "recursive edge scans were not recorded");
+  require(result.stats.uniform_initial_closures_skipped > 0,
+          "recursive universal-source closure was not elided");
+}
+
+void test_managed_frontier_rebuilds() {
+  albf::DirectedGraph graph(5);
+  for (albf::Vertex vertex = 0; vertex + 1 < graph.vertex_count(); ++vertex) {
+    graph.add_edge(vertex, vertex + 1, -64);
+  }
+
+  const albf::AlmostLinearResult result = require_matches_bellman_ford(
+      graph, 0, practical_options(UINT64_C(21), 1),
+      "managed frontier rebuilds");
+
+  require(result.stats.shortcut_rounds > 1,
+          "managed-frontier fixture needs multiple shortcut rounds");
+  require(result.stats.maintenance_rebuilds > 0,
+          "managed-frontier fixture did not rebuild after reweighting");
+  require(result.stats.shortcut_edges_added > 0,
+          "managed-frontier fixture did not add shortcuts");
+}
+
+void test_boundary_witness_tree_intersection() {
+  // The zero cycle makes r reachable from r' exactly at the forward boundary
+  // for center (r,r') = (0,1). The canonical r-to-r path is empty, so Section
+  // 4.6 must keep the protected root instead of appending r again as a leaf.
+  // Four negative edges force a later maintenance pass over that owner.
+  albf::DirectedGraph graph(8);
+  graph.add_edge(0, 1, -1);
+  graph.add_edge(1, 0, 1);
+  graph.add_edge(1, 2, 0);
+  graph.add_edge(2, 3, -1);
+  graph.add_edge(3, 4, 0);
+  graph.add_edge(4, 5, -1);
+  graph.add_edge(5, 6, 0);
+  graph.add_edge(6, 7, -1);
+
+  albf::AlmostLinearOptions options;
+  options.random_seed = 3;
+  options.branching_factor = 3;
+  options.hop_bound = 5;
+  options.base_negative_vertices = 1;
+  const albf::AlmostLinearResult result = require_matches_bellman_ford(
+      graph, 0, options, "boundary witness tree intersection");
+  require(result.stats.maintenance_rebuilds > 0,
+          "boundary-intersection fixture skipped tree maintenance");
+}
+
+void test_higher_tree_path_splicing() {
+  // This deterministic seed exercises both outgoing and incoming higher-tree
+  // splices, including owner identities captured through reverse_graph.
+  albf::DirectedGraph graph(12);
+  graph.add_edge(0, 1, -186);
+  graph.add_edge(1, 2, 201);
+  graph.add_edge(2, 3, -40);
+  graph.add_edge(3, 4, 1);
+  graph.add_edge(4, 5, 17);
+  graph.add_edge(5, 6, -10);
+  graph.add_edge(6, 7, -63);
+  graph.add_edge(7, 8, -60);
+  graph.add_edge(8, 9, 176);
+  graph.add_edge(9, 10, -162);
+  graph.add_edge(10, 11, 160);
+  graph.add_edge(7, 7, 14);
+  graph.add_edge(8, 2, 199);
+  graph.add_edge(8, 11, 162);
+  graph.add_edge(6, 4, 13);
+  graph.add_edge(9, 1, -177);
+  graph.add_edge(3, 4, -3);
+  graph.add_edge(9, 10, -158);
+  graph.add_edge(1, 5, 163);
+  graph.add_edge(7, 11, 101);
+  graph.add_edge(11, 3, -19);
+  graph.add_edge(1, 11, 175);
+  graph.add_edge(2, 11, -15);
+  graph.add_edge(9, 2, 23);
+  graph.add_edge(1, 1, 19);
+  graph.add_edge(6, 0, 76);
+  graph.add_edge(5, 8, -126);
+  graph.add_edge(5, 5, 20);
+  graph.add_edge(8, 8, 0);
+  graph.add_edge(11, 2, 28);
+  graph.add_edge(4, 4, 16);
+  graph.add_edge(7, 1, -57);
+  graph.add_edge(11, 7, -99);
+  graph.add_edge(7, 3, 90);
+  graph.add_edge(8, 2, 198);
+  graph.add_edge(9, 0, 28);
+  graph.add_edge(4, 2, 69);
+  graph.add_edge(3, 0, 52);
+  graph.add_edge(11, 1, -154);
+  graph.add_edge(1, 11, 176);
+  graph.add_edge(7, 8, -53);
+  graph.add_edge(8, 6, 140);
+  graph.add_edge(8, 11, 165);
+  graph.add_edge(5, 10, -135);
+  graph.add_edge(1, 8, 10);
+  graph.add_edge(2, 11, -9);
+  graph.add_edge(3, 1, -125);
+
+  albf::AlmostLinearOptions options;
+  options.random_seed = UINT64_C(0x12340047);
+  options.branching_factor = 4;
+  options.hop_bound = 2;
+  options.base_negative_vertices = 1;
+  const albf::AlmostLinearResult result = require_matches_bellman_ford(
+      graph, 0, options, "higher-tree path splicing");
+  require(result.stats.maintenance_tree_nodes_pruned > 0,
+          "path-splicing fixture did not prune a lower owner");
+  require(result.stats.maintenance_tree_arc_splices > 0,
+          "removed lower shortcut was not spliced into a higher tree");
+}
+
+void test_equal_weight_diamond_isolation() {
+  // Every branch of each diamond has the same integer length. Potentials make
+  // all forward arcs negative before recursive reweighting, so shortcut
+  // construction and later maintenance must consistently use the isolated
+  // canonical path rather than relying on adjacency order.
+  const std::vector<albf::Weight> potential{
+      60, 50, 50, 40, 30, 30, 20, 10, 10, 0, -10, -10, -20};
+  albf::DirectedGraph graph(potential.size());
+  for (albf::Vertex root = 0; root + 3 < graph.vertex_count(); root += 3) {
+    add_feasible_edge(graph, potential, root, root + 1, 0);
+    add_feasible_edge(graph, potential, root, root + 2, 0);
+    add_feasible_edge(graph, potential, root + 1, root + 3, 0);
+    add_feasible_edge(graph, potential, root + 2, root + 3, 0);
+    add_feasible_edge(graph, potential, root + 3, root, 3);
+  }
+  graph.add_edge(1, 2, 0);
+  graph.add_edge(2, 1, 0);
+  graph.add_edge(7, 8, 0);
+  graph.add_edge(8, 7, 0);
+
+  const albf::AlmostLinearOptions options =
+      practical_options(UINT64_C(0x1a501a7e), 1);
+  const albf::AlmostLinearResult first = require_matches_bellman_ford(
+      graph, 0, options, "equal-weight diamond isolation");
+  require(first.stats.shortcut_rounds > 0,
+          "equal-weight diamond skipped shortcut construction");
+  require(first.stats.maintenance_rebuilds > 0,
+          "equal-weight diamond skipped maintained-boundary rebuilding");
+
+  const albf::AlmostLinearResult replay =
+      albf::almost_linear_bellman_ford(graph, 0, options);
+  require_same_result(replay.sssp, first.sssp,
+                      "equal-weight diamond deterministic replay");
+  require(replay.stats.edge_scans == first.stats.edge_scans &&
+              replay.stats.shortcut_edges_added ==
+                  first.stats.shortcut_edges_added &&
+              replay.stats.maintenance_tree_arc_splices ==
+                  first.stats.maintenance_tree_arc_splices,
+          "a fixed nonzero seed did not replay deterministically");
+}
+
+void test_all_nonnegative() {
+  albf::DirectedGraph graph(7);
+  graph.add_edge(0, 1, 9);
+  graph.add_edge(0, 1, 3);
+  graph.add_edge(0, 2, 1);
+  graph.add_edge(2, 1, 1);
+  graph.add_edge(1, 3, 4);
+  graph.add_edge(2, 4, 7);
+  graph.add_edge(4, 3, 1);
+  graph.add_edge(3, 5, 2);
+  graph.add_edge(5, 5, 0);
+
+  const albf::AlmostLinearResult result = require_matches_bellman_ford(
+      graph, 0, practical_options(UINT64_C(7), 2), "all-nonnegative graph");
+  require(result.sssp.status == albf::SsspStatus::success,
+          "nonnegative graph status");
+  require(result.stats.edge_scans > 0,
+          "nonnegative closure work was not counted");
+  require(result.stats.recursion_tree_input_edges == graph.edge_count(),
+          "normalization discarded a nonnegative parallel occurrence");
+  require(result.sssp.distance[6].kind == albf::DistanceKind::unreachable,
+          "isolated vertex must be unreachable");
+}
+
+void test_default_parameter_schedule() {
+  albf::DirectedGraph graph(7);
+  graph.add_edge(0, 1, -5);
+  graph.add_edge(1, 2, 2);
+  graph.add_edge(2, 3, -4);
+  graph.add_edge(3, 4, 7);
+  graph.add_edge(0, 5, 3);
+  graph.add_edge(5, 4, -1);
+
+  albf::AlmostLinearOptions options;
+  options.random_seed = UINT64_C(0xdefa017);
+  const albf::AlmostLinearResult result =
+      albf::almost_linear_bellman_ford(graph, 0, options);
+  require_same_result(result.sssp, albf::bellman_ford(graph, 0),
+                      "default parameter schedule");
+  require(result.stats.asymptotic_parameters,
+          "default parameters were not reported as the asymptotic schedule");
+  // Vertex 6 is isolated, so the solver's internal source-reachable instance
+  // has six vertices.
+  const long double log_n = std::log2(6.0L);
+  const std::size_t expected_h = static_cast<std::size_t>(std::ceil(
+      std::exp2(2.0L * std::sqrt(std::sqrt(log_n)))));
+  require(result.stats.hop_bound == expected_h,
+          "default hop schedule does not match its asymptotic definition");
+  require(result.stats.branching_factor >= 2 &&
+              result.stats.base_negative_vertices ==
+                  result.stats.branching_factor *
+                      result.stats.branching_factor *
+                      result.stats.branching_factor,
+          "default branching/base parameters were not recorded");
+}
+
+// A descending-potential backbone gives every vertex but the last a negative
+// out-edge, so the negative-vertex count tracks the vertex count.
+albf::DirectedGraph descending_chain(std::size_t vertex_count,
+                                     std::size_t extra_edges,
+                                     std::uint64_t seed) {
+  std::vector<albf::Weight> potential(vertex_count);
+  for (albf::Vertex vertex = 0; vertex < vertex_count; ++vertex) {
+    potential[vertex] =
+        albf::checked_weight_mul(-64, static_cast<albf::Weight>(vertex));
+  }
+  albf::DirectedGraph graph(vertex_count);
+  for (albf::Vertex vertex = 0; vertex + 1 < vertex_count; ++vertex) {
+    add_feasible_edge(graph, potential, vertex, vertex + 1, 0);
+  }
+  std::mt19937_64 random(seed);
+  for (std::size_t index = 0; index < extra_edges; ++index) {
+    const albf::Vertex from =
+        static_cast<albf::Vertex>(random() % vertex_count);
+    const albf::Vertex to = static_cast<albf::Vertex>(random() % vertex_count);
+    add_feasible_edge(graph, potential, from, to,
+                      static_cast<albf::Weight>(1 + random() % 31));
+  }
+  return graph;
+}
+
+std::size_t count_negative_edges(const albf::DirectedGraph &graph) {
+  std::size_t count = 0;
+  for (const albf::Edge &edge : graph.edges()) {
+    if (edge.weight < 0) {
+      ++count;
+    }
+  }
+  return count;
+}
+
+// The next two tests pin both ends of the documented parameter regime. The
+// default schedule only starts a shortcut round once an instance carries more
+// than b^3 negative vertices, so below that threshold it must answer from the
+// exact few-hop base case. Above it, nested recursion and Section 4.6
+// maintenance have to work -- and the scaling benchmark does not reach that
+// far, so the coverage lives here instead.
+void test_default_schedule_stays_in_base_case() {
+  const albf::DirectedGraph graph =
+      descending_chain(40, 80, UINT64_C(0xba5e));
+  albf::AlmostLinearOptions options;
+  options.random_seed = UINT64_C(0xba5ec0de);
+  const albf::AlmostLinearResult result =
+      albf::almost_linear_bellman_ford(graph, 0, options);
+  require_same_result(result.sssp, albf::bellman_ford(graph, 0),
+                      "default schedule base case");
+  require(result.stats.asymptotic_parameters,
+          "default schedule was not reported as the asymptotic schedule");
+  require(count_negative_edges(graph) <= result.stats.base_negative_vertices,
+          "base-case fixture is not below the b^3 threshold");
+  require(result.stats.shortcut_rounds == 0,
+          "sub-threshold instance should answer without shortcutting");
+  require(result.stats.maintenance_rebuilds == 0,
+          "sub-threshold instance should not run Section 4.6 maintenance");
+}
+
+void test_iterative_shortcutting_regime() {
+  const albf::DirectedGraph graph =
+      descending_chain(64, 192, UINT64_C(0xdeeb));
+  albf::AlmostLinearOptions options;
+  options.random_seed = UINT64_C(0xdeebc0de);
+  options.branching_factor = 3;
+  options.hop_bound = 2;
+  options.base_negative_vertices = 8;
+  const albf::AlmostLinearResult result = require_matches_bellman_ford(
+      graph, 0, options, "iterative shortcutting regime");
+  require(result.stats.max_recursion_depth >= 2,
+          "iterative fixture did not nest a recursive betweenness reduction");
+  require(result.stats.shortcut_rounds >= 2,
+          "iterative fixture did not run a second shortcut round");
+  require(result.stats.maintenance_rebuilds >= 1,
+          "iterative fixture never reweighted an existing Steiner level");
+  require(result.stats.maintenance_tree_nodes_pruned > 0,
+          "Section 4.6 rebuild pruned no insertion-tree node");
+}
+
+void test_unreachable_negative_cycle() {
+  albf::DirectedGraph graph(9);
+  graph.add_edge(0, 1, -2);
+  graph.add_edge(1, 2, 5);
+  graph.add_edge(2, 3, -1);
+  graph.add_edge(0, 4, 8);
+  graph.add_edge(5, 6, -4);
+  graph.add_edge(6, 5, 1);
+  graph.add_edge(6, 7, 0);
+
+  const albf::AlmostLinearResult result =
+      require_matches_bellman_ford(graph, 0, practical_options(UINT64_C(31), 1),
+                                   "unreachable negative cycle");
+  require(result.sssp.status == albf::SsspStatus::success,
+          "unreachable negative cycle changed status");
+  for (albf::Vertex vertex = 5; vertex < 9; ++vertex) {
+    require(result.sssp.distance[vertex].kind ==
+                albf::DistanceKind::unreachable,
+            "unreachable component classification");
+  }
+}
+
+void test_reachable_negative_cycle() {
+  albf::DirectedGraph graph(8);
+  graph.add_edge(0, 1, 2);
+  graph.add_edge(1, 2, -5);
+  graph.add_edge(2, 1, 1);
+  graph.add_edge(2, 3, 4);
+  graph.add_edge(3, 4, 0);
+  graph.add_edge(0, 5, 7);
+  graph.add_edge(6, 6, -1); // Unreachable negative self-loop.
+
+  const albf::AlmostLinearResult result = require_matches_bellman_ford(
+      graph, 0, practical_options(UINT64_C(41), 2), "reachable negative cycle");
+  require(result.sssp.status == albf::SsspStatus::reachable_negative_cycle,
+          "reachable negative cycle status");
+  require(result.sssp.distance.empty(),
+          "the theorem solver should not run Bellman-Ford for -INF closure");
+}
+
+void test_parallel_and_zero_self_edges() {
+  albf::DirectedGraph graph(6);
+  graph.add_edge(0, 1, 8);
+  graph.add_edge(0, 1, -3);
+  graph.add_edge(0, 1, 2);
+  graph.add_edge(1, 1, 0);
+  graph.add_edge(1, 2, 5);
+  graph.add_edge(2, 3, -2);
+  graph.add_edge(3, 2, 2); // Zero-weight cycle.
+  graph.add_edge(3, 4, 1);
+  graph.add_edge(4, 4, 0);
+
+  const albf::AlmostLinearResult result = require_matches_bellman_ford(
+      graph, 0, practical_options(UINT64_C(53), 1), "parallel and self edges");
+  require(result.sssp.status == albf::SsspStatus::success,
+          "zero cycles must not be negative");
+  require(result.sssp.distance[1].value == -3 &&
+              result.sssp.distance[4].value == 1,
+          "parallel/self-edge distances");
+}
+
+albf::DirectedGraph random_potential_graph(std::mt19937_64 &random,
+                                           std::size_t vertex_count) {
+  std::vector<albf::Weight> potential(vertex_count);
+  for (albf::Weight &value : potential) {
+    value = static_cast<albf::Weight>(random() % 41) - 20;
+  }
+  potential[0] = 20;
+  potential[1] = -20;
+
+  albf::DirectedGraph graph(vertex_count);
+  for (albf::Vertex vertex = 0; vertex + 1 < vertex_count; ++vertex) {
+    add_feasible_edge(graph, potential, vertex, vertex + 1,
+                      static_cast<albf::Weight>(random() % 9));
+  }
+  for (albf::Vertex from = 0; from < vertex_count; ++from) {
+    for (albf::Vertex to = 0; to < vertex_count; ++to) {
+      if (random() % 100 < 32) {
+        add_feasible_edge(graph, potential, from, to,
+                          static_cast<albf::Weight>(random() % 9));
+      }
+    }
+  }
+  const albf::Vertex self = static_cast<albf::Vertex>(random() % vertex_count);
+  graph.add_edge(self, self, 0);
+  return graph;
+}
+
+void test_random_potential_graphs() {
+  std::mt19937_64 random(UINT64_C(0x5eed1234));
+  std::size_t recursive_cases = 0;
+  std::size_t maintained_cases = 0;
+  std::uint64_t pruned_nodes = 0;
+  for (std::size_t trial = 0; trial < 512; ++trial) {
+    const std::size_t vertex_count = 4 + random() % 7;
+    const albf::DirectedGraph graph =
+        random_potential_graph(random, vertex_count);
+    const albf::AlmostLinearResult result = require_matches_bellman_ford(
+        graph, 0,
+        practical_options(UINT64_C(0x9e3779b97f4a7c15) + trial, 1 + trial % 2),
+        "random potential graph " + std::to_string(trial));
+    require(result.sssp.status == albf::SsspStatus::success,
+            "potential-generated graph has a negative cycle");
+    if (result.stats.recursion_calls > 1) {
+      ++recursive_cases;
+    }
+    if (result.stats.maintenance_rebuilds > 0) {
+      ++maintained_cases;
+    }
+    pruned_nodes += result.stats.maintenance_tree_nodes_pruned;
+  }
+  require(recursive_cases >= 32, "random suite exercised recursion in only " +
+                                     std::to_string(recursive_cases) +
+                                     " cases");
+  require(maintained_cases >= 4,
+          "random suite exercised owner maintenance in only " +
+              std::to_string(maintained_cases) + " cases");
+  require(pruned_nodes > 0, "random suite never exercised tree pruning");
+}
+
+void test_random_reachable_negative_cycles() {
+  std::mt19937_64 random(UINT64_C(0xc1c1e5eed));
+  for (std::size_t trial = 0; trial < 128; ++trial) {
+    const std::size_t vertex_count = 6 + random() % 7;
+    albf::DirectedGraph graph = random_potential_graph(random, vertex_count);
+    const albf::Vertex cycle_vertex =
+        static_cast<albf::Vertex>(1 + random() % (vertex_count - 1));
+    graph.add_edge(cycle_vertex, cycle_vertex, -1);
+
+    const albf::AlmostLinearResult result = albf::almost_linear_bellman_ford(
+        graph, 0,
+        practical_options(UINT64_C(0x51a7e000) + trial, 1 + trial % 2));
+    require(result.sssp.status == albf::SsspStatus::reachable_negative_cycle,
+            "random reachable negative cycle " + std::to_string(trial));
+    require(result.sssp.distance.empty(),
+            "negative-cycle result unexpectedly contains fallback labels");
+  }
+}
+
+void test_random_integer_graphs() {
+  std::mt19937_64 random(UINT64_C(0x1a7e9e2));
+  std::size_t maintained_cases = 0;
+  for (std::size_t trial = 0; trial < 512; ++trial) {
+    const std::size_t vertex_count = 4 + random() % 6;
+    albf::DirectedGraph graph(vertex_count);
+    for (albf::Vertex vertex = 1; vertex < vertex_count; ++vertex) {
+      graph.add_edge(vertex - 1, vertex,
+                     static_cast<albf::Weight>(random() % 21) - 8);
+    }
+    for (std::size_t edge = 0; edge < 3 * vertex_count; ++edge) {
+      graph.add_edge(static_cast<albf::Vertex>(random() % vertex_count),
+                     static_cast<albf::Vertex>(random() % vertex_count),
+                     static_cast<albf::Weight>(random() % 21) - 8);
+    }
+
     albf::AlmostLinearOptions options;
-    options.random_seed = seed;
-    options.parameters.b = 2;
-    options.parameters.h = 1;
-    options.parameters.base_negative_vertices = 1;
-    options.validate_invariants = true;
-    return options;
+    options.random_seed = UINT64_C(0xd1ff3e000) + trial;
+    options.branching_factor = 4;
+    options.hop_bound = 1;
+    options.base_negative_vertices = 1;
+    const albf::AlmostLinearResult result = require_matches_bellman_ford(
+        graph, 0, options,
+        "random integer graph " + std::to_string(trial));
+    if (result.stats.maintenance_rebuilds > 0) {
+      ++maintained_cases;
+    }
+  }
+  require(maintained_cases > 0,
+          "integer fuzz never exercised owner maintenance");
 }
 
-albf::DirectedGraph recursive_fixture() {
-    albf::DirectedGraph graph(6);
-    for (albf::Vertex vertex = 1; vertex < 6; ++vertex) {
-        graph.add_edge(0, vertex, static_cast<double>(10 * vertex));
-        graph.add_edge(vertex, vertex - 1, -9.0);
-    }
-    graph.add_edge(1, 5, 41.0);
-    graph.add_edge(3, 5, 21.0);
-    return graph;
+void test_large_hop_bound_is_clamped() {
+  albf::DirectedGraph graph(5);
+  for (albf::Vertex vertex = 0; vertex + 1 < graph.vertex_count(); ++vertex) {
+    graph.add_edge(vertex, vertex + 1, -1);
+  }
+  albf::AlmostLinearOptions options;
+  options.random_seed = UINT64_C(0xc1a4f);
+  options.branching_factor = 2;
+  options.hop_bound = 1000000;
+  options.base_negative_vertices = 1;
+  const albf::AlmostLinearResult result = require_matches_bellman_ford(
+      graph, 0, options, "large hop bound clamp");
+  require(result.stats.peak_edges < 10000,
+          "large configured h was materialized past the finite hop set");
 }
 
-void test_recursive_pipeline_and_determinism() {
-    const albf::DirectedGraph graph = recursive_fixture();
-    const albf::SsspResult expected = albf::bellman_ford(graph, 0);
-    // This Bernoulli 1/b sample stream reaches recursion depth two and
-    // performs S1--S6 insertion in both parent and child instances.
-    const albf::AlmostLinearOptions options = test_options(UINT64_C(19));
-    const albf::AlmostLinearResult first =
-        albf::almost_linear_bellman_ford(graph, 0, options);
-    const albf::AlmostLinearResult second =
-        albf::almost_linear_bellman_ford(graph, 0, options);
+void test_extreme_hop_bound_validation() {
+  if constexpr (static_cast<std::uintmax_t>(
+                    std::numeric_limits<std::size_t>::max()) >=
+                static_cast<std::uintmax_t>(
+                    std::numeric_limits<albf::Weight>::max())) {
+    albf::DirectedGraph graph(2);
+    graph.add_edge(0, 1, -1);
+    albf::AlmostLinearOptions options;
+    options.branching_factor = 2;
+    options.hop_bound = static_cast<std::size_t>(
+        std::numeric_limits<albf::Weight>::max());
+    options.base_negative_vertices = 1;
 
-    require_same_result(first.sssp, expected, "recursive fixture");
-    require_same_result(second.sssp, expected,
-                        "deterministic recursive fixture");
-    require_predecessor_certificate(graph, 0, first.sssp,
-                                    "recursive fixture");
-    require(first.stats.recursion_calls > 1,
-            "low-threshold fixture did not invoke recursive potential SSSP");
-    require(first.stats.maximum_recursion_depth >= 2,
-            "recursive fixture did not exercise a copied child forest");
-    require(first.stats.total_recursive_potential_calls > 0 &&
-                first.stats.total_shortcut_rounds > 0 &&
-                first.stats.total_shortcuts_added > 0,
-            "recursive fixture omitted a theorem shortcutting stage: calls=" +
-                std::to_string(first.stats.total_recursive_potential_calls) +
-                ", rounds=" +
-                std::to_string(first.stats.total_shortcut_rounds) +
-                ", edges=" +
-                std::to_string(first.stats.total_shortcuts_added));
-    require(first.stats.used_nonpaper_parameters,
-            "test parameter overrides were reported as paper parameters");
-    require(first.stats.recursion_calls == second.stats.recursion_calls &&
-                first.stats.maximum_recursion_depth ==
-                    second.stats.maximum_recursion_depth &&
-                first.stats.total_shortcut_rounds ==
-                    second.stats.total_shortcut_rounds &&
-                first.stats.total_shortcuts_added ==
-                    second.stats.total_shortcuts_added,
-            "fixed random seed did not reproduce structural statistics");
+    bool rejected = false;
+    try {
+      static_cast<void>(
+          albf::almost_linear_bellman_ford(graph, 0, options));
+    } catch (const std::overflow_error &) {
+      rejected = true;
+    }
+    require(rejected, "INT64_MAX hop bound was not rejected before h+1");
+  }
 }
 
-albf::DirectedGraph auxiliary_constraint_regression_fixture() {
-    constexpr std::size_t q = 6;
-    albf::DirectedGraph graph(4 * q);
-    const albf::Vertex head_base = q;
-    const albf::Vertex backward_base = 2 * q;
-    const albf::Vertex forward_base = 3 * q;
-
-    for (albf::Vertex vertex = 0; vertex < q; ++vertex) {
-        graph.add_edge(vertex, head_base + vertex, -1.0);
-    }
-    for (albf::Vertex offset = 0; offset + 1 < q; ++offset) {
-        graph.add_edge(backward_base + offset,
-                       backward_base + offset + 1, 0.0);
-        graph.add_edge(forward_base + offset,
-                       forward_base + offset + 1, 0.0);
-    }
-    for (albf::Vertex vertex = 0; vertex < q; ++vertex) {
-        graph.add_edge(backward_base + q - 1, vertex, 0.0);
-        graph.add_edge(head_base + vertex, forward_base, 0.0);
-    }
-    return graph;
-}
-
-void test_recursive_auxiliary_constraints_remain_feasible() {
-    constexpr albf::Vertex source = 12;
-    const albf::DirectedGraph graph =
-        auxiliary_constraint_regression_fixture();
-    const albf::SsspResult expected = albf::bellman_ford(graph, source);
-    albf::AlmostLinearOptions options = test_options(UINT64_C(3));
-
-    const albf::AlmostLinearResult actual =
-        albf::almost_linear_bellman_ford(graph, source, options);
-    require_same_result(actual.sssp, expected,
-                        "recursive auxiliary-constraint regression");
-    require_predecessor_certificate(
-        graph, source, actual.sssp,
-        "recursive auxiliary-constraint regression");
-    require(actual.stats.recursion_calls > 1 &&
-                actual.stats.total_recursive_potential_calls > 0 &&
-                actual.stats.total_shortcut_rounds > 0,
-            "auxiliary-constraint regression did not enter the recursive "
-            "shortcut pipeline");
-}
-
-albf::DirectedGraph neutralized_stable_macro_regression_fixture() {
-    albf::DirectedGraph graph(12);
-    graph.add_edge(0, 1, -2.0);
-    graph.add_edge(1, 2, 37.0);
-    graph.add_edge(2, 3, -9.0);
-    graph.add_edge(3, 4, -16.0);
-    graph.add_edge(4, 5, 46.0);
-    graph.add_edge(5, 6, 6.0);
-    graph.add_edge(6, 7, 13.0);
-    graph.add_edge(7, 8, -72.0);
-    graph.add_edge(8, 9, 73.0);
-    graph.add_edge(9, 10, -53.0);
-    graph.add_edge(10, 11, 88.0);
-    graph.add_edge(0, 3, 1.0);
-    graph.add_edge(0, 10, -53.0);
-    graph.add_edge(1, 6, 30.0);
-    graph.add_edge(1, 7, 39.0);
-    graph.add_edge(1, 10, -46.0);
-    graph.add_edge(2, 1, -17.0);
-    graph.add_edge(2, 4, -28.0);
-    graph.add_edge(2, 7, 9.0);
-    graph.add_edge(2, 11, 19.0);
-    graph.add_edge(4, 8, -36.0);
-    graph.add_edge(4, 10, -32.0);
-    graph.add_edge(5, 1, -10.0);
-    graph.add_edge(5, 2, 3.0);
-    graph.add_edge(5, 3, -14.0);
-    graph.add_edge(5, 4, -36.0);
-    graph.add_edge(5, 11, 23.0);
-    graph.add_edge(6, 8, -65.0);
-    graph.add_edge(7, 2, 2.0);
-    graph.add_edge(7, 3, -17.0);
-    graph.add_edge(7, 9, -9.0);
-    graph.add_edge(7, 10, -74.0);
-    graph.add_edge(8, 7, 82.0);
-    graph.add_edge(9, 11, 28.0);
-    graph.add_edge(10, 1, 47.0);
-    graph.add_edge(10, 4, 39.0);
-    graph.add_edge(10, 5, 75.0);
-    graph.add_edge(10, 9, 68.0);
-    graph.add_edge(11, 0, -20.0);
-    graph.add_edge(11, 3, -32.0);
-    graph.add_edge(11, 4, -45.0);
-    return graph;
-}
-
-void test_neutralized_stable_macro_child_import() {
-    const albf::DirectedGraph graph =
-        neutralized_stable_macro_regression_fixture();
-    const albf::SsspResult expected = albf::bellman_ford(graph, 0);
-    require(expected.status == albf::SsspStatus::success,
-            "neutralized-macro regression unexpectedly has a negative cycle");
-
-    albf::AlmostLinearOptions options =
-        test_options(UINT64_C(11400714819323215987));
-    options.validate_invariants = false;
-    const albf::AlmostLinearResult actual =
-        albf::almost_linear_bellman_ford(graph, 0, options);
-    require_same_result(actual.sssp, expected,
-                        "neutralized stable-macro child import");
-    require(actual.stats.recursion_calls > 1 &&
-                actual.stats.total_shortcut_rounds > 0,
-            "neutralized-macro regression did not enter recursion");
-}
-
-albf::DirectedGraph random_potential_graph(std::mt19937_64& random,
-                                           std::size_t n) {
-    std::uniform_int_distribution<int> potential_distribution(-15, 15);
-    std::uniform_int_distribution<int> reduced_distribution(0, 7);
-    std::bernoulli_distribution include(0.34);
-    std::vector<double> potential(n, 0.0);
-    for (double& value : potential) {
-        value = static_cast<double>(potential_distribution(random));
-    }
-
-    albf::DirectedGraph graph(n);
-    for (albf::Vertex vertex = 1; vertex < n; ++vertex) {
-        const double reduced =
-            static_cast<double>(reduced_distribution(random));
-        graph.add_edge(vertex - 1, vertex,
-                       reduced + potential[vertex] -
-                           potential[vertex - 1]);
-    }
-    for (albf::Vertex from = 0; from < n; ++from) {
-        for (albf::Vertex to = 0; to < n; ++to) {
-            if (from == to || !include(random)) {
-                continue;
-            }
-            const double reduced =
-                static_cast<double>(reduced_distribution(random));
-            graph.add_edge(from, to,
-                           reduced + potential[to] - potential[from]);
-        }
-    }
-    return graph;
-}
-
-void test_random_differential() {
-    std::mt19937_64 random(UINT64_C(0xd1b54a32d192ed03));
-    const std::size_t trial_count =
-        albf::runtime_proof_checks_enabled ? 4 : 24;
-    for (std::size_t trial = 0; trial < trial_count; ++trial) {
-        const std::size_t n = 4 + trial % 4;
-        const albf::DirectedGraph graph =
-            random_potential_graph(random, n);
-        const albf::SsspResult expected = albf::bellman_ford(graph, 0);
-        const albf::AlmostLinearResult actual =
-            albf::almost_linear_bellman_ford(
-                graph, 0,
-                test_options(UINT64_C(0x9e3779b97f4a7c15) + trial));
-        require_same_result(actual.sssp, expected,
-                            "random potential graph " +
-                                std::to_string(trial));
-        require_predecessor_certificate(
-            graph, 0, actual.sssp,
-            "random potential graph " + std::to_string(trial));
-    }
-}
-
-void test_cycles_and_unreachable_projection() {
-    // With exactly two negative tails the driver goes straight to its
-    // certified two-hop terminal phase.  The third-hop improvement must be
-    // classified by linear forward closure, without restarting the solve.
-    {
-        albf::DirectedGraph graph(3);
-        graph.add_edge(0, 1, -1.0);
-        graph.add_edge(1, 2, -1.0);
-        graph.add_edge(2, 0, 1.0);
-        const albf::SsspResult expected = albf::bellman_ford(graph, 0);
-        const albf::AlmostLinearResult actual =
-            albf::almost_linear_bellman_ford(
-                graph, 0, test_options(UINT64_C(10)));
-        require_same_result(actual.sssp, expected,
-                            "terminal extra-hop negative cycle");
-    }
-    {
-        albf::DirectedGraph graph(4);
-        graph.add_edge(0, 1, 2.0);
-        graph.add_edge(1, 2, -3.0);
-        graph.add_edge(2, 1, 1.0);
-        graph.add_edge(2, 3, 4.0);
-        const albf::SsspResult expected = albf::bellman_ford(graph, 0);
-        const albf::AlmostLinearResult actual =
-            albf::almost_linear_bellman_ford(
-                graph, 0, test_options(UINT64_C(11)));
-        require_same_result(actual.sssp, expected,
-                            "reachable negative cycle");
-    }
-    {
-        albf::DirectedGraph graph(6);
-        graph.add_edge(0, 1, 3.0);
-        graph.add_edge(1, 2, -1.0);
-        graph.add_edge(3, 4, -2.0);
-        graph.add_edge(4, 3, 1.0);
-        graph.add_edge(4, 5, 0.0);
-        const albf::SsspResult expected = albf::bellman_ford(graph, 0);
-        const albf::AlmostLinearResult actual =
-            albf::almost_linear_bellman_ford(
-                graph, 0, test_options(UINT64_C(12)));
-        require_same_result(actual.sssp, expected,
-                            "unreachable negative cycle");
-        require(actual.sssp.status == albf::SsspStatus::success &&
-                    actual.sssp.distance[3] ==
-                        std::numeric_limits<double>::infinity(),
-                "unreachable cycle poisoned source-local result");
-    }
-
-    // Exercise every SCC-wrapper projection dimension in one fixture: a
-    // nonzero source, a reachable negative-cycle component with a proper
-    // downstream subset, a separate finite branch, and unreachable vertices
-    // (including an unreachable negative cycle).
-    {
-        albf::DirectedGraph graph(10);
-        graph.add_edge(0, 1, 2.0);
-        graph.add_edge(1, 1, -1.0);
-        graph.add_edge(2, 3, 1.0);
-        graph.add_edge(3, 4, 2.0);
-        graph.add_edge(2, 8, 4.0);
-        graph.add_edge(2, 5, 0.0);
-        graph.add_edge(5, 6, -2.0);
-        graph.add_edge(6, 5, 1.0);
-        graph.add_edge(6, 7, 3.0);
-        graph.add_edge(9, 9, -1.0);
-        const albf::SsspResult expected = albf::bellman_ford(graph, 2);
-        const albf::AlmostLinearResult actual =
-            albf::almost_linear_bellman_ford(
-                graph, 2, test_options(UINT64_C(14)));
-        require_same_result(actual.sssp, expected,
-                            "mixed SCC projection with nonzero source");
-        require_predecessor_certificate(
-            graph, 2, actual.sssp,
-            "mixed SCC projection with nonzero source");
-        require(actual.stats.negative_cycle_sccs_found == 1 &&
-                    actual.sssp.affected_by_negative_cycle[5] &&
-                    actual.sssp.affected_by_negative_cycle[6] &&
-                    actual.sssp.affected_by_negative_cycle[7] &&
-                    !actual.sssp.affected_by_negative_cycle[4] &&
-                    actual.sssp.distance[0] ==
-                        std::numeric_limits<double>::infinity() &&
-                    actual.sssp.distance[9] ==
-                        std::numeric_limits<double>::infinity(),
-                "mixed SCC projection classified the wrong vertices");
-    }
-
-    // Regression: this reachable negative cycle used to reach shortcut-tree
-    // insertion and fall back to a full k-hop classifier.  The SCC wrapper
-    // now obtains the same affected set without leaving the theorem profile.
-    {
-        albf::DirectedGraph graph(8);
-        graph.add_edge(0, 5, -5.0);
-        graph.add_edge(1, 5, -3.0);
-        graph.add_edge(2, 5, -5.0);
-        graph.add_edge(3, 2, -1.0);
-        graph.add_edge(4, 1, -3.0);
-        graph.add_edge(4, 7, 0.0);
-        graph.add_edge(5, 0, 2.0);
-        graph.add_edge(5, 4, 5.0);
-        graph.add_edge(7, 3, -3.0);
-        const albf::SsspResult expected = albf::bellman_ford(graph, 0);
-        const albf::AlmostLinearResult actual =
-            albf::almost_linear_bellman_ford(
-                graph, 0,
-                test_options(UINT64_C(11400714819323198542)));
-        require_same_result(actual.sssp, expected,
-                            "shortcut-tree negative-cycle regression");
-        require(actual.stats.negative_cycle_sccs_found != 0,
-                "negative-cycle tree regression bypassed SCC detection");
-    }
-
-    // Regression for the direct-search return-to-tail certificate.  Before
-    // the explicit check, the center edge 4 -> 7 and its all-objective return
-    // path made the generated out-tree cyclic; insertion rejected it.  The
-    // negative closed walk is now
-    // reported before any shortcut mutation and SCC classification remains
-    // responsible for the precise affected set.
-    {
-        albf::DirectedGraph graph(10);
-        graph.add_edge(1, 8, 0.0);
-        graph.add_edge(1, 3, 4.0);
-        graph.add_edge(3, 0, -3.0);
-        graph.add_edge(0, 2, -2.0);
-        graph.add_edge(8, 4, 0.0);
-        graph.add_edge(4, 7, 0.0);
-        graph.add_edge(4, 7, 0.0);
-        graph.add_edge(7, 8, -5.0);
-        graph.add_edge(7, 8, -5.0);
-        graph.add_edge(8, 9, -3.0);
-        graph.add_edge(8, 9, -3.0);
-        graph.add_edge(3, 0, -3.0);
-        graph.add_edge(3, 0, -3.0);
-        graph.add_edge(0, 3, 4.0);
-        graph.add_edge(0, 2, -2.0);
-        graph.add_edge(8, 4, 8.0);
-        graph.add_edge(8, 7, 3.0);
-        graph.add_edge(4, 8, -2.0);
-        graph.add_edge(4, 7, -6.0);
-        graph.add_edge(7, 4, 4.0);
-        graph.add_edge(6, 6, 1.0);
-        graph.add_edge(5, 5, 7.0);
-        albf::AlmostLinearOptions options =
-            test_options(UINT64_C(0x17a061098da9baa5));
-        options.validate_invariants = false;
-        const albf::SsspResult expected = albf::bellman_ford(graph, 1);
-        const albf::AlmostLinearResult actual =
-            albf::almost_linear_bellman_ford(graph, 1, options);
-        require_same_result(actual.sssp, expected,
-                            "return-to-tail negative-cycle certificate");
-        require(actual.stats.negative_cycle_sccs_found != 0,
-                "return-to-tail certificate bypassed SCC detection");
-    }
-
-    // The old bridge recomputation took Theta(km) on this family: every reachable
-    // singleton SCC has a negative self-loop.  Candidate SCC inputs are now
-    // edge-disjoint and each is checked once, followed by one clean solve for
-    // the source SCC.
-    {
-        // Keep the concrete test modest: with the deliberately tiny b=2,h=1
-        // engineering profile, the explicit recursive child expands by a
-        // constant factor at every halving level.  The family and size-sum
-        // assertions are parameterized, so 32 still catches whole-graph-per-
-        // SCC regressions without making this unit test a stress benchmark.
-        constexpr std::size_t cycle_count = 16;
-        albf::DirectedGraph graph(cycle_count + 1);
-        for (albf::Vertex vertex = 1; vertex <= cycle_count; ++vertex) {
-            graph.add_edge(0, vertex, 0.0);
-            graph.add_edge(vertex, vertex, -1.0);
-        }
-        const albf::SsspResult expected = albf::bellman_ford(graph, 0);
-        const albf::AlmostLinearResult actual =
-            albf::almost_linear_bellman_ford(
-                graph, 0, test_options(UINT64_C(13)));
-        require_same_result(actual.sssp, expected,
-                            "many disjoint negative-cycle SCCs");
-        require(actual.stats.negative_cycle_scc_checks == cycle_count &&
-                    actual.stats.negative_cycle_sccs_found == cycle_count,
-                "negative-cycle SCC family was not classified componentwise");
-        std::size_t depth_zero_vertices = 0;
-        std::size_t depth_zero_edges = 0;
-        std::size_t depth_zero_instances = 0;
-        for (const albf::AlmostLinearRecursionStats& instance :
-             actual.stats.instances) {
-            if (instance.depth != 0) {
-                continue;
-            }
-            ++depth_zero_instances;
-            depth_zero_vertices += instance.input_vertices;
-            depth_zero_edges += instance.input_edges;
-        }
-        require(depth_zero_instances == cycle_count + 2 &&
-                    depth_zero_vertices <= 2 * graph.vertex_count() &&
-                    depth_zero_edges <= 2 * graph.edge_count(),
-                "SCC probes duplicated the full input instead of disjoint "
-                "components");
-    }
-}
-
-void test_random_general_graphs() {
-    std::mt19937_64 random(UINT64_C(0xa0761d6478bd642f));
-    std::uniform_int_distribution<int> weight(-6, 8);
-    std::bernoulli_distribution include(0.30);
-    const std::size_t trial_count =
-        albf::runtime_proof_checks_enabled ? 4 : 48;
-    for (std::size_t trial = 0; trial < trial_count; ++trial) {
-        const std::size_t n = 4 + trial % 5;
-        albf::DirectedGraph graph(n);
-        // Make every vertex source-reachable while retaining arbitrary
-        // negative cycles through the remaining random edges.
-        for (albf::Vertex vertex = 1; vertex < n; ++vertex) {
-            graph.add_edge(vertex - 1, vertex,
-                           static_cast<double>(weight(random)));
-        }
-        for (albf::Vertex from = 0; from < n; ++from) {
-            for (albf::Vertex to = 0; to < n; ++to) {
-                if (from == to || !include(random)) {
-                    continue;
-                }
-                graph.add_edge(from, to,
-                               static_cast<double>(weight(random)));
-            }
-        }
-        const albf::SsspResult expected = albf::bellman_ford(graph, 0);
-        const albf::AlmostLinearResult actual =
-            albf::almost_linear_bellman_ford(
-                graph, 0,
-                test_options(UINT64_C(0xe7037ed1a0b428db) + trial));
-        require_same_result(actual.sssp, expected,
-                            "random general graph " +
-                                std::to_string(trial));
-    }
-}
-
-void test_source_validation() {
-    const albf::DirectedGraph graph = recursive_fixture();
-    albf::AlmostLinearOptions options = test_options(UINT64_C(42));
-
-    require_throws<std::out_of_range>(
-        [&] {
-            static_cast<void>(
-                albf::almost_linear_bellman_ford(graph, graph.vertex_count(),
-                                                 options));
-        },
-        "out-of-range source was accepted");
-}
-
-}  // namespace
+} // namespace
 
 int main() {
-    try {
-        test_recursive_pipeline_and_determinism();
-        test_recursive_auxiliary_constraints_remain_feasible();
-        test_neutralized_stable_macro_child_import();
-        test_random_differential();
-        test_cycles_and_unreachable_projection();
-        test_random_general_graphs();
-        test_source_validation();
-    } catch (const std::exception& error) {
-        std::cerr << "almost_linear_test failed: " << error.what() << '\n';
-        return 1;
-    }
-    std::cout << "almost_linear_test passed\n";
-    return 0;
+  try {
+    test_recursive_potential_graph();
+    test_managed_frontier_rebuilds();
+    test_boundary_witness_tree_intersection();
+    test_higher_tree_path_splicing();
+    test_equal_weight_diamond_isolation();
+    test_all_nonnegative();
+    test_default_parameter_schedule();
+    test_default_schedule_stays_in_base_case();
+    test_iterative_shortcutting_regime();
+    test_unreachable_negative_cycle();
+    test_reachable_negative_cycle();
+    test_parallel_and_zero_self_edges();
+    test_random_potential_graphs();
+    test_random_integer_graphs();
+    test_random_reachable_negative_cycles();
+    test_large_hop_bound_is_clamped();
+    test_extreme_hop_bound_validation();
+  } catch (const std::exception &error) {
+    std::cerr << "almost_linear_test failed: " << error.what() << '\n';
+    return 1;
+  }
+  std::cout << "almost_linear_test passed\n";
+  return 0;
 }
