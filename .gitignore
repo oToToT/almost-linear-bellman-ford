@@ -1,0 +1,12 @@
+/build/
+/build-*/
+/.cache/
+.venv/
+__pycache__/
+*.pyc
+*.csv
+!bench/results/runtime-study/*.csv
+*.out
+*.plist
+.DS_Store
+/.codex/

@@ -1,0 +1,11 @@
+[project]
+name = "albf-runtime-study"
+version = "0.1.0"
+description = "Pinned plotting environment for the ALBF runtime study"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "matplotlib==3.10.3",
+]
+
+[tool.uv]
+package = false
