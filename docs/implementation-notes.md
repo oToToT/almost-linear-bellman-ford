@@ -229,18 +229,33 @@ add only
 `O(sqrt(log n))`, and the paper's global recursion-tree sum bounds the total
 size of all instances by `|E_0|^(1+o(1))`.
 
-The exact base case is widened from `b` to `b^3`. Up to polylogarithmic
-factors, the few-negative-hop routine costs `(m + n log n)b^3`; under the
-active-instance assumption `n = O(m)`, this is
-`m * 2^O(sqrt(log n)) = m^(1+o(1))`. It avoids expensive layered recursion on
-practical small graphs without selecting a different algorithm. Thus the
-default is a single generalized `m^(1+o(1))` schedule rather than a hybrid
-chosen by graph family. This operation-bound statement is conditional on the
-paper's
+The exact base case is widened from the paper's `b` to `b^3`. Up to
+polylogarithmic factors, the few-negative-hop routine costs `(m + n log n)b^3`;
+under the active-instance assumption `n = O(m)`, this is
+`m * 2^O(sqrt(log n)) = m^(1+o(1))`. So both thresholds land in the same
+complexity class, and the choice between them is a trade of exponent constants,
+not of asymptotics:
+
+- widening `b -> b^3` multiplies the leaf scan by `b^2 = 2^(2 sqrt(log n))`;
+- it also removes `2 log(b) / log(b/2)` recursion levels, and every level
+  multiplies *every* instance below it by the `2h+3` layer copies.
+
+At `n = 10^9` the schedule is `b = 45`, `h = 26`, so widening costs a factor
+`b^2 = 2025` at the leaves and saves about `2.4` levels of `55x` expansion —
+roughly `55^2.4 ~ 1.8 * 10^4`. The wider base is therefore the cheaper of the
+two at every size where either is feasible, and it grows *less* of the layered
+graph rather than more. It is not a small-input escape hatch: it selects no
+different algorithm, inspects no graph family, and reads no measured time.
+Thus the default is a single generalized `m^(1+o(1))` schedule rather than a
+hybrid. This operation-bound statement is conditional on the paper's
 fixed-`E_0`/canonical-path analysis and applies to SSSP instances without
 reachable negative cycles. Explicit nonzero values for `b`, `h`, or the base
 threshold are supported for tests and engineering experiments, but are
-reported as non-asymptotic overrides.
+reported as non-asymptotic overrides. Note that a fixed explicit `b` is not
+merely a constant-factor change: the recursion depth becomes `log_b(n)` and the
+layered expansion `(2h+3)^log_b(n)` is then a *polynomial* factor, which is why
+those runs are labelled `explicit_non_asymptotic` and are coverage evidence
+only.
 
 ### Which regime a given input reaches
 
@@ -386,13 +401,22 @@ algorithm should not be expected to beat that case without becoming a hybrid.
 The `chain` family is the adversarial scaling comparison.
 
 The implementation avoids several materialization costs without changing the
-algorithm: universal equal labels skip a no-op Dijkstra closure, layered
-graphs reserve exact global capacities and pre-size copied-vertex adjacency,
-fixing children carry their universal source implicitly, reverse searches
-traverse the existing incoming adjacency, paired searches use a distance-only
-workspace, equal analysis weights are interned across layer copies, repeated
-full-edge scans are reused, and shortcut rounds mutate their moved graph
-instead of deep copying it.
+algorithm: universal equal labels skip a no-op Dijkstra closure, layered graphs
+reserve exact global edge capacities, fixing children carry their universal
+source implicitly, reverse searches traverse the existing incoming adjacency,
+paired searches use a distance-only workspace, equal analysis weights are
+interned across layer copies, repeated full-edge scans are reused, and shortcut
+rounds mutate their moved graph instead of deep copying it.
+
+Adjacency itself is a flat compressed-row index over the edge list, rebuilt on
+demand rather than appended to per vertex. Every caller either mutates or
+searches, never both at once — a layered instance appends its whole edge set
+before anything reads it, and a shortcut round installs its new edges only
+after the last paired search — so a graph is indexed a constant number of times
+per round at `O(n + m)` each. That is the same total as appending into `n`
+separate vectors, minus the `n` allocations, their per-vertex headers, and the
+two vertex-sized cursor arrays a counting sort would otherwise need, which is
+what keeps a layered copy of a very large instance representable at all.
 
 These measurements are regression evidence for actual work growth, not a proof
 of an asymptotic statement; the proof comes from the fixed-`E_0` unfolding

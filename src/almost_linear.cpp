@@ -350,18 +350,42 @@ struct MaintainedOwner {
   return view == EdgeView::all || edge.role == EdgeRole::real;
 }
 
+// One vertex's slice of a flat adjacency array.
+class EdgeSlice {
+public:
+  EdgeSlice() = default;
+  EdgeSlice(const EdgeId *first, const EdgeId *last)
+      : first_(first), last_(last) {}
+
+  [[nodiscard]] const EdgeId *begin() const noexcept { return first_; }
+  [[nodiscard]] const EdgeId *end() const noexcept { return last_; }
+  [[nodiscard]] std::size_t size() const noexcept {
+    return static_cast<std::size_t>(last_ - first_);
+  }
+
+private:
+  const EdgeId *first_ = nullptr;
+  const EdgeId *last_ = nullptr;
+};
+
 // WorkGraph contains only the state used by the paper: adjacency, Steiner
 // levels, historical search counters, and the insertion-time in/out trees
 // maintained by Section 4.6. Reweighting prunes those trees and splices an
 // equal-weight replacement; Section 4.5's unfolding argument charges their
 // boundaries to the fixed E_0 of this recursion node.
+//
+// Adjacency is a flat compressed-row index rebuilt on demand. Every caller
+// either mutates or searches, never both at once: a layered instance appends
+// its whole edge set before anything reads it, and a shortcut round installs
+// its new edges only after the last paired search. So a graph is indexed O(1)
+// times per round at O(n+m) each -- the same total as appending into n
+// separate vectors, without n allocations or their per-vertex headers, which
+// is what makes a 10^9-vertex layered copy representable at all.
 class WorkGraph {
 public:
   explicit WorkGraph(std::size_t vertices = 0)
       : level_(vertices, 0), count_forward_(vertices, 0),
-        count_backward_(vertices, 0), outgoing_(vertices),
-        incoming_(vertices) {
-  }
+        count_backward_(vertices, 0) {}
 
   [[nodiscard]] std::size_t vertex_count() const noexcept {
     return level_.size();
@@ -379,25 +403,11 @@ public:
     level_.reserve(capacity);
     count_forward_.reserve(capacity);
     count_backward_.reserve(capacity);
-    outgoing_.reserve(capacity);
-    incoming_.reserve(capacity);
   }
 
   void reserve_edges(std::size_t capacity) { edges_.reserve(capacity); }
 
   void reserve_owners(std::size_t capacity) { owners_.reserve(capacity); }
-
-  void reserve_adjacency(const std::vector<std::size_t> &outgoing_capacity,
-                         const std::vector<std::size_t> &incoming_capacity) {
-    if (outgoing_capacity.size() != vertex_count() ||
-        incoming_capacity.size() != vertex_count()) {
-      throw std::logic_error("adjacency capacities do not match the graph");
-    }
-    for (Vertex vertex = 0; vertex < vertex_count(); ++vertex) {
-      outgoing_[vertex].reserve(outgoing_capacity[vertex]);
-      incoming_[vertex].reserve(incoming_capacity[vertex]);
-    }
-  }
 
   [[nodiscard]] std::size_t maintenance_node_count() const {
     std::size_t count = 0;
@@ -423,8 +433,7 @@ public:
     level_.push_back(level);
     count_forward_.push_back(count_forward);
     count_backward_.push_back(count_backward);
-    outgoing_.emplace_back();
-    incoming_.emplace_back();
+    indexed_ = false;
     return vertex;
   }
 
@@ -440,8 +449,7 @@ public:
     const EdgeId id = edges_.size();
     edges_.push_back(
         WorkEdge{from, to, weight, tag, role, false, managed_owner});
-    outgoing_[from].push_back(id);
-    incoming_[to].push_back(id);
+    indexed_ = false;
     return id;
   }
 
@@ -553,14 +561,16 @@ public:
 
   [[nodiscard]] std::vector<WorkEdge> &edges() noexcept { return edges_; }
 
-  [[nodiscard]] const std::vector<EdgeId> &outgoing_edges(Vertex vertex) const {
+  [[nodiscard]] EdgeSlice outgoing_edges(Vertex vertex) const {
     validate_vertex(vertex);
-    return outgoing_[vertex];
+    index_adjacency();
+    return slice(outgoing_, outgoing_begin_, vertex);
   }
 
-  [[nodiscard]] const std::vector<EdgeId> &incoming_edges(Vertex vertex) const {
+  [[nodiscard]] EdgeSlice incoming_edges(Vertex vertex) const {
     validate_vertex(vertex);
-    return incoming_[vertex];
+    index_adjacency();
+    return slice(incoming_, incoming_begin_, vertex);
   }
 
   [[nodiscard]] std::size_t level(Vertex vertex) const {
@@ -616,13 +626,67 @@ private:
     }
   }
 
+  [[nodiscard]] static EdgeSlice
+  slice(const std::vector<EdgeId> &values,
+        const std::vector<std::size_t> &offsets, Vertex vertex) noexcept {
+    return EdgeSlice(values.data() + offsets[vertex],
+                     values.data() + offsets[vertex + 1]);
+  }
+
+  // Counting sort of the edge list by tail and by head. Edges within one
+  // vertex keep their insertion order, which the searches rely on for
+  // reproducibility.
+  void index_adjacency() const {
+    if (indexed_) {
+      return;
+    }
+    const std::size_t n = vertex_count();
+    outgoing_begin_.assign(n + 1, 0);
+    incoming_begin_.assign(n + 1, 0);
+    for (const WorkEdge &edge : edges_) {
+      ++outgoing_begin_[edge.from];
+      ++incoming_begin_[edge.to];
+    }
+    // Exclusive prefix sum: entry v becomes the start of v's slice.
+    std::size_t outgoing_total = 0;
+    std::size_t incoming_total = 0;
+    for (Vertex vertex = 0; vertex <= n; ++vertex) {
+      const std::size_t outgoing_degree = outgoing_begin_[vertex];
+      const std::size_t incoming_degree = incoming_begin_[vertex];
+      outgoing_begin_[vertex] = outgoing_total;
+      incoming_begin_[vertex] = incoming_total;
+      outgoing_total += outgoing_degree;
+      incoming_total += incoming_degree;
+    }
+    outgoing_.resize(edges_.size());
+    incoming_.resize(edges_.size());
+    // Placing an edge advances its vertex's start, so once every edge is
+    // placed each entry holds the end of its slice, which is the start of the
+    // next one. Shifting the array up by one restores the starts, which avoids
+    // a second cursor array the size of the vertex set.
+    for (EdgeId id = 0; id < edges_.size(); ++id) {
+      outgoing_[outgoing_begin_[edges_[id].from]++] = id;
+      incoming_[incoming_begin_[edges_[id].to]++] = id;
+    }
+    for (Vertex vertex = n; vertex > 0; --vertex) {
+      outgoing_begin_[vertex] = outgoing_begin_[vertex - 1];
+      incoming_begin_[vertex] = incoming_begin_[vertex - 1];
+    }
+    outgoing_begin_.front() = 0;
+    incoming_begin_.front() = 0;
+    indexed_ = true;
+  }
+
   std::vector<WorkEdge> edges_;
   std::vector<std::size_t> level_;
   std::vector<std::uint64_t> count_forward_;
   std::vector<std::uint64_t> count_backward_;
-  std::vector<std::vector<EdgeId>> outgoing_;
-  std::vector<std::vector<EdgeId>> incoming_;
   std::vector<MaintainedOwner> owners_;
+  mutable std::vector<EdgeId> outgoing_;
+  mutable std::vector<EdgeId> incoming_;
+  mutable std::vector<std::size_t> outgoing_begin_{0};
+  mutable std::vector<std::size_t> incoming_begin_{0};
+  mutable bool indexed_ = true;
 };
 
 struct Seed {
@@ -633,7 +697,6 @@ struct Seed {
 struct Labels {
   std::vector<Weight> distance;
   std::vector<bool> finite;
-  bool improved_last_layer = false;
 };
 
 struct Parameters {
@@ -755,27 +818,6 @@ physical_tree_arc(const MaintainedTree &tree, std::size_t child,
                                     node.parent_role, tag};
 }
 
-struct PhysicalEdgeSignature {
-  Vertex from = 0;
-  Vertex to = 0;
-  Weight weight = 0;
-  EdgeRole role = EdgeRole::real;
-  OwnerId managed_owner = kNoOwner;
-  IsolationTag tag;
-
-  [[nodiscard]] bool
-  operator<(const PhysicalEdgeSignature &other) const noexcept {
-    return std::tie(from, to, weight, role, managed_owner, tag) <
-           std::tie(other.from, other.to, other.weight, other.role,
-                    other.managed_owner, other.tag);
-  }
-};
-
-[[nodiscard]] PhysicalEdgeSignature signature(const WorkEdge &edge) {
-  return PhysicalEdgeSignature{edge.from, edge.to, edge.weight, edge.role,
-                               edge.managed_owner, edge.tag};
-}
-
 struct NegativeNormalizationGroup {
   EdgeRole role = EdgeRole::real;
   Vertex tail = 0;
@@ -788,7 +830,13 @@ struct NegativeNormalizationGroup {
 // Lemma 1.2, applied only where I1 is not already true. Every nonnegative
 // occurrence is retained: parallel nonnegative edges consume no negative hop
 // and cannot be discarded merely because a negative parallel edge is shorter.
+//
+// A group is keyed by (role, tail), which identifies it as precisely as the
+// full edge signature would: an edge is compliant only when its tail carries a
+// single negative incidence, so the negative out-edges of one (role, tail)
+// are either that one compliant edge or all non-compliant together.
 [[nodiscard]] WorkGraph normalize(const WorkGraph &input) {
+  using GroupKey = std::pair<EdgeRole, Vertex>;
   const std::size_t n = input.vertex_count();
   std::vector<std::size_t> outgoing_count(n, 0);
   std::vector<std::size_t> incoming_count(n, 0);
@@ -809,77 +857,85 @@ struct NegativeNormalizationGroup {
   }
 
   std::vector<bool> compliant(input.edge_count(), false);
-  using GroupKey = std::pair<EdgeRole, Vertex>;
-  std::map<GroupKey, std::vector<EdgeId>> grouped_edges;
+  std::vector<std::pair<GroupKey, EdgeId>> to_group;
   for (EdgeId id = 0; id < input.edge_count(); ++id) {
     const WorkEdge &edge = input.edge(id);
     if (edge.weight >= 0) {
       continue;
     }
-    const bool unique =
-        negative_incidence[edge.from] == 1 &&
-        negative_incidence[edge.to] == 1;
-    const bool real_degrees =
-        edge.role == EdgeRole::auxiliary ||
-        (outgoing_count[edge.from] == 1 && incoming_count[edge.to] == 1);
-    compliant[id] = unique && real_degrees;
+    compliant[id] = negative_incidence[edge.from] == 1 &&
+                    negative_incidence[edge.to] == 1 &&
+                    (edge.role == EdgeRole::auxiliary ||
+                     (outgoing_count[edge.from] == 1 &&
+                      incoming_count[edge.to] == 1));
     if (!compliant[id]) {
-      grouped_edges[{edge.role, edge.from}].push_back(id);
+      to_group.emplace_back(GroupKey{edge.role, edge.from}, id);
     }
   }
+  std::stable_sort(to_group.begin(), to_group.end(),
+                   [](const auto &left, const auto &right) {
+                     return left.first < right.first;
+                   });
 
-  if (grouped_edges.size() >
+  std::size_t group_count = 0;
+  for (std::size_t index = 0; index < to_group.size(); ++index) {
+    if (index == 0 || to_group[index].first != to_group[index - 1].first) {
+      ++group_count;
+    }
+  }
+  if (group_count >
       (std::numeric_limits<std::size_t>::max() -
        std::max(n, input.edge_count())) /
           2) {
     throw std::overflow_error("normalized graph size overflow");
   }
-  const std::size_t normalization_overhead = 2 * grouped_edges.size();
+  const std::size_t overhead = 2 * group_count;
   WorkGraph output;
-  output.reserve_vertices(n + normalization_overhead);
-  output.reserve_edges(input.edge_count() + normalization_overhead);
+  output.reserve_vertices(n + overhead);
+  output.reserve_edges(input.edge_count() + overhead);
   output.reserve_owners(input.owner_count());
   for (Vertex vertex = 0; vertex < n; ++vertex) {
     output.add_vertex(input.level(vertex), input.count_forward(vertex),
                       input.count_backward(vertex));
   }
 
+  // Groups stay in sorted GroupKey order, so the tree rewrite below can find a
+  // group by binary search instead of keeping a signature-keyed map.
   std::vector<NegativeNormalizationGroup> groups;
-  groups.reserve(grouped_edges.size());
-  std::map<PhysicalEdgeSignature, std::size_t> group_by_signature;
-  for (auto &[key, ids] : grouped_edges) {
-    Weight minimum = input.edge(ids.front()).weight;
-    for (const EdgeId id : ids) {
-      minimum = std::min(minimum, input.edge(id).weight);
+  groups.reserve(group_count);
+  for (std::size_t begin = 0; begin < to_group.size();) {
+    std::size_t end = begin;
+    Weight minimum = input.edge(to_group[begin].second).weight;
+    std::vector<EdgeId> ids;
+    while (end < to_group.size() &&
+           to_group[end].first == to_group[begin].first) {
+      minimum = std::min(minimum, input.edge(to_group[end].second).weight);
+      ids.push_back(to_group[end].second);
+      ++end;
     }
-    const std::size_t group_index = groups.size();
     const Vertex entry = output.add_vertex();
     const Vertex exit = output.add_vertex();
     groups.push_back(NegativeNormalizationGroup{
-        key.first, key.second, minimum, entry, exit, std::move(ids)});
-    for (const EdgeId id : groups.back().edges) {
-      const auto [position, inserted] =
-          group_by_signature.emplace(signature(input.edge(id)), group_index);
-      if (!inserted && position->second != group_index) {
-        throw std::logic_error(
-            "identical negative edges entered different normalization groups");
-      }
-    }
+        to_group[begin].first.first, to_group[begin].first.second, minimum,
+        entry, exit, std::move(ids)});
+    begin = end;
   }
 
-  std::vector<PhysicalEdgeSignature> input_signatures;
-  input_signatures.reserve(input.edge_count());
-  for (const WorkEdge &edge : input.edges()) {
-    input_signatures.push_back(signature(edge));
-  }
-  std::sort(input_signatures.begin(), input_signatures.end());
-  const auto input_contains = [&](const PhysicalEdgeSignature &candidate) {
-    return std::binary_search(input_signatures.begin(),
-                              input_signatures.end(), candidate);
+  const auto find_group = [&](EdgeRole role, Vertex tail) -> std::size_t {
+    const auto found = std::lower_bound(
+        groups.begin(), groups.end(), GroupKey{role, tail},
+        [](const NegativeNormalizationGroup &group, const GroupKey &key) {
+          return GroupKey{group.role, group.tail} < key;
+        });
+    if (found == groups.end() || found->role != role || found->tail != tail) {
+      return kNoTreeNode;
+    }
+    return static_cast<std::size_t>(found - groups.begin());
   };
 
-  const auto normalized_tree = [&](const MaintainedTree &tree,
-                                   bool outgoing) {
+  // A tree's negative arc is its protected center edge. If normalization split
+  // that edge into tail->entry->exit->head, the tree has to follow the split.
+  const auto normalized_tree = [&](const MaintainedTree &tree, bool outgoing) {
     if (tree.protected_prefix == 0 ||
         tree.protected_prefix > tree.nodes.size()) {
       throw std::logic_error("invalid maintained-tree protected prefix");
@@ -893,18 +949,9 @@ struct NegativeNormalizationGroup {
     for (std::size_t index = 1; index < tree.nodes.size(); ++index) {
       const MaintainedTreeNode &old = tree.nodes[index];
       if (old.parent >= index || remap[old.parent] == kNoTreeNode) {
-        throw std::logic_error(
-            "maintained tree is not parent-before-child");
+        throw std::logic_error("maintained tree is not parent-before-child");
       }
-      const PhysicalTreeArc physical =
-          physical_tree_arc(tree, index, outgoing);
-      const PhysicalEdgeSignature old_signature{
-          physical.from, physical.to, physical.weight, physical.role,
-          physical.managed_owner, physical.tag};
-      if (!input_contains(old_signature)) {
-        throw std::logic_error(
-            "maintained tree contains an edge absent from the graph");
-      }
+      const PhysicalTreeArc physical = physical_tree_arc(tree, index, outgoing);
       if (physical.weight < 0 && index >= tree.protected_prefix) {
         throw std::logic_error(
             "negative maintained-tree edge escaped the protected prefix");
@@ -912,29 +959,28 @@ struct NegativeNormalizationGroup {
 
       MaintainedTreeNode node = old;
       node.parent = remap[old.parent];
-      if (physical.weight < 0) {
-        const auto found = group_by_signature.find(old_signature);
-        if (found != group_by_signature.end()) {
-          if (!outgoing) {
-            throw std::logic_error(
-                "incoming tree acquired a negative protected edge");
-          }
-          const NegativeNormalizationGroup &group = groups[found->second];
-          const MaintainedTreeNode &parent = mapped.nodes[node.parent];
-          const std::size_t entry_index = mapped.nodes.size();
-          mapped.nodes.push_back(MaintainedTreeNode{
-              group.entry, parent.distance, node.parent, false, kNoOwner,
-              group.role, parent.tag});
-          const std::size_t exit_index = mapped.nodes.size();
-          mapped.nodes.push_back(MaintainedTreeNode{
-              group.exit,
-              checked_weight_add(parent.distance, group.minimum),
-              entry_index, false, kNoOwner, group.role, parent.tag});
-          node.parent = exit_index;
-          node.parent_managed_owner = kNoOwner;
-          node.parent_role = group.role;
-          mapped.protected_prefix += 2;
+      const std::size_t group_index =
+          physical.weight < 0 ? find_group(physical.role, physical.from)
+                              : kNoTreeNode;
+      if (group_index != kNoTreeNode) {
+        if (!outgoing) {
+          throw std::logic_error(
+              "incoming tree acquired a negative protected edge");
         }
+        const NegativeNormalizationGroup &group = groups[group_index];
+        const MaintainedTreeNode &parent = mapped.nodes[node.parent];
+        const std::size_t entry_index = mapped.nodes.size();
+        mapped.nodes.push_back(MaintainedTreeNode{group.entry, parent.distance,
+                                                  node.parent, false, kNoOwner,
+                                                  group.role, parent.tag});
+        const std::size_t exit_index = mapped.nodes.size();
+        mapped.nodes.push_back(MaintainedTreeNode{
+            group.exit, checked_weight_add(parent.distance, group.minimum),
+            entry_index, false, kNoOwner, group.role, parent.tag});
+        node.parent = exit_index;
+        node.parent_managed_owner = kNoOwner;
+        node.parent_role = group.role;
+        mapped.protected_prefix += 2;
       }
       remap[index] = mapped.nodes.size();
       mapped.nodes.push_back(node);
@@ -965,58 +1011,6 @@ struct NegativeNormalizationGroup {
                       checked_weight_sub(edge.weight, group.minimum),
                       group.role, kNoOwner, edge.tag);
     }
-  }
-
-  std::vector<PhysicalEdgeSignature> output_signatures;
-  output_signatures.reserve(output.edge_count());
-  for (const WorkEdge &edge : output.edges()) {
-    output_signatures.push_back(signature(edge));
-  }
-  std::sort(output_signatures.begin(), output_signatures.end());
-  const auto output_contains = [&](const PhysicalEdgeSignature &candidate) {
-    return std::binary_search(output_signatures.begin(),
-                              output_signatures.end(), candidate);
-  };
-  const auto verify_tree = [&](const MaintainedTree &tree, bool outgoing) {
-    for (std::size_t index = 1; index < tree.nodes.size(); ++index) {
-      const PhysicalTreeArc arc =
-          physical_tree_arc(tree, index, outgoing);
-        if (!output_contains(PhysicalEdgeSignature{
-              arc.from, arc.to, arc.weight, arc.role,
-              arc.managed_owner, arc.tag})) {
-        throw std::logic_error(
-            "normalization left a stale maintained-tree edge");
-      }
-    }
-  };
-  for (const MaintainedOwner &owner : output.owners()) {
-    verify_tree(owner.incoming, false);
-    verify_tree(owner.outgoing, true);
-  }
-
-  std::vector<std::size_t> normalized_out(output.vertex_count(), 0);
-  std::vector<std::size_t> normalized_in(output.vertex_count(), 0);
-  std::vector<std::size_t> normalized_negative(output.vertex_count(), 0);
-  for (const WorkEdge &edge : output.edges()) {
-    ++normalized_out[edge.from];
-    ++normalized_in[edge.to];
-    if (edge.weight < 0) {
-      ++normalized_negative[edge.from];
-      if (edge.to != edge.from) {
-        ++normalized_negative[edge.to];
-      }
-    }
-  }
-  for (const WorkEdge &edge : output.edges()) {
-    if (edge.weight >= 0 ||
-        (normalized_negative[edge.from] == 1 &&
-         normalized_negative[edge.to] == 1 &&
-         (edge.role == EdgeRole::auxiliary ||
-          (normalized_out[edge.from] == 1 &&
-           normalized_in[edge.to] == 1)))) {
-      continue;
-    }
-    throw std::logic_error("negative-edge normalization invariant is broken");
   }
   return output;
 }
@@ -1100,7 +1094,7 @@ void close_nonnegative(const WorkGraph &graph, Labels &labels, EdgeView view,
     if (!labels.finite[vertex] || key != labels.distance[vertex]) {
       continue;
     }
-    const std::vector<EdgeId> &adjacent =
+    const EdgeSlice adjacent =
         reverse ? graph.incoming_edges(vertex)
                 : graph.outgoing_edges(vertex);
     for (const EdgeId id : adjacent) {
@@ -1203,44 +1197,79 @@ using HopCandidates = std::vector<std::pair<Vertex, Weight>>;
   return !dirty.empty();
 }
 
-[[nodiscard]] Labels hop_bounded(const WorkGraph &graph,
-                                 const std::vector<Seed> &seeds,
-                                 std::size_t hop_bound, EdgeView view,
-                                 AlmostLinearStats &stats,
-                                 bool reverse = false,
-                                 const std::vector<EdgeId> *known_hops = nullptr,
-                                 bool universal_seed_set = false) {
-  Labels result;
-  if (universal_seed_set) {
-    result.distance.assign(graph.vertex_count(), 0);
-    result.finite.assign(graph.vertex_count(), true);
-  } else {
-    result = seeded_labels(graph, seeds);
-  }
-  if (!universal_seed_set && !uniformly_seeded(result)) {
-    close_nonnegative(graph, result, view, stats, nullptr, reverse);
-  } else {
-    add_counter(stats.uniform_initial_closures_skipped, 1,
-                "uniform-closure skip counter overflow");
+// Hop-bounded relaxation state, shared by the single-answer and full-table
+// callers. Layer k+1 is a function of layer k alone, so a layer that moves no
+// label makes every later layer a repeat.
+//
+// A null seed list means the universal source: every vertex starts at 0. Such a
+// labelling is already closed under the visible nonnegative arcs, since
+// d(v) = d(u) <= d(u) + w(u,v) on each of them, so the initial Dijkstra pass
+// would push and pop every vertex without moving anything. The fixing
+// construction and both universal hop tables are exactly that case.
+class HopRelaxation {
+public:
+  HopRelaxation(const WorkGraph &graph, const std::vector<Seed> *seeds,
+                EdgeView view, AlmostLinearStats &stats, bool reverse,
+                const std::vector<EdgeId> *known_hops)
+      : graph_(graph), view_(view), stats_(stats), reverse_(reverse) {
+    if (seeds == nullptr) {
+      labels_.distance.assign(graph.vertex_count(), 0);
+      labels_.finite.assign(graph.vertex_count(), true);
+    } else {
+      labels_ = seeded_labels(graph, *seeds);
+    }
+    if (seeds != nullptr && !uniformly_seeded(labels_)) {
+      close_nonnegative(graph_, labels_, view_, stats_, nullptr, reverse_);
+    } else {
+      add_counter(stats_.uniform_initial_closures_skipped, 1,
+                  "uniform-closure skip counter overflow");
+    }
+    if (known_hops == nullptr) {
+      owned_hops_ = hop_edges(graph, view);
+      hops_ = &owned_hops_;
+    } else {
+      hops_ = known_hops;
+    }
   }
 
-  std::vector<EdgeId> collected_hops;
-  if (known_hops == nullptr) {
-    collected_hops = hop_edges(graph, view);
-    known_hops = &collected_hops;
-  }
-  HopCandidates scratch;
-  std::vector<Vertex> dirty;
-  for (std::size_t layer = 0; layer < hop_bound; ++layer) {
-    if (!relax_hop_layer(graph, *known_hops, result, scratch, dirty, stats,
-                         reverse)) {
-      result.improved_last_layer = false;
-      return result;
+  [[nodiscard]] const Labels &labels() const noexcept { return labels_; }
+  [[nodiscard]] Labels take_labels() noexcept { return std::move(labels_); }
+
+  // Applies one hop layer, then re-closes from the labels that moved. False
+  // means the labelling is already a fixed point.
+  bool advance() {
+    if (!relax_hop_layer(graph_, *hops_, labels_, scratch_, dirty_, stats_,
+                         reverse_)) {
+      return false;
     }
-    close_nonnegative(graph, result, view, stats, &dirty, reverse);
-    result.improved_last_layer = true;
+    close_nonnegative(graph_, labels_, view_, stats_, &dirty_, reverse_);
+    return true;
   }
-  return result;
+
+private:
+  const WorkGraph &graph_;
+  EdgeView view_;
+  AlmostLinearStats &stats_;
+  bool reverse_ = false;
+  const std::vector<EdgeId> *hops_ = nullptr;
+  std::vector<EdgeId> owned_hops_;
+  Labels labels_;
+  HopCandidates scratch_;
+  std::vector<Vertex> dirty_;
+};
+
+[[nodiscard]] Labels
+hop_bounded(const WorkGraph &graph, const std::vector<Seed> &seeds,
+            std::size_t hop_bound, EdgeView view, AlmostLinearStats &stats,
+            bool reverse = false,
+            const std::vector<EdgeId> *known_hops = nullptr,
+            bool universal_seed_set = false) {
+  HopRelaxation relaxation(graph, universal_seed_set ? nullptr : &seeds, view,
+                           stats, reverse, known_hops);
+  for (std::size_t layer = 0; layer < hop_bound && relaxation.advance();
+       ++layer) {
+  }
+  return relaxation.take_labels();
 }
 
 // The layer count the layered constructions actually need.
@@ -1283,21 +1312,10 @@ actual_negative_edges(const WorkGraph &graph) {
   return result;
 }
 
-[[nodiscard]] std::vector<Seed> universal_seeds(std::size_t vertex_count) {
-  std::vector<Seed> seeds;
-  seeds.reserve(vertex_count);
-  for (Vertex vertex = 0; vertex < vertex_count; ++vertex) {
-    seeds.push_back(Seed{vertex, 0});
-  }
-  return seeds;
-}
-
-// The hop-bounded label vectors for layers 0..hop_bound.
-//
-// Layer k+1 is a function of layer k alone, so once a layer stops moving every
-// later layer repeats it. Only the distinct prefix is stored; `at` maps any
-// layer index onto it, which keeps both the work and the memory proportional
-// to the number of layers that actually changed rather than to hop_bound.
+// The universal-source hop-bounded label vectors for layers 0..hop_bound.
+// Only the distinct prefix is stored; `at` maps any layer index onto it, so
+// both work and memory follow the number of layers that actually changed
+// rather than hop_bound.
 class HopTable {
 public:
   HopTable(std::vector<Labels> distinct, std::size_t bound)
@@ -1319,30 +1337,16 @@ private:
   std::size_t bound_ = 0;
 };
 
-[[nodiscard]] HopTable hop_tables(const WorkGraph &graph,
-                                  const std::vector<Seed> &seeds,
-                                  std::size_t hop_bound, EdgeView view,
-                                  AlmostLinearStats &stats,
-                                  bool reverse = false) {
-  std::vector<Labels> table;
-  table.push_back(seeded_labels(graph, seeds));
-  if (!uniformly_seeded(table.back())) {
-    close_nonnegative(graph, table.back(), view, stats, nullptr, reverse);
-  } else {
-    add_counter(stats.uniform_initial_closures_skipped, 1,
-                "uniform-closure skip counter overflow");
-  }
-
-  const std::vector<EdgeId> hops = hop_edges(graph, view);
-  HopCandidates scratch;
-  std::vector<Vertex> dirty;
-  for (std::size_t layer = 0; layer < hop_bound; ++layer) {
-    Labels next = table.back();
-    if (!relax_hop_layer(graph, hops, next, scratch, dirty, stats, reverse)) {
-      break;
-    }
-    close_nonnegative(graph, next, view, stats, &dirty, reverse);
-    table.push_back(std::move(next));
+[[nodiscard]] HopTable universal_hop_tables(const WorkGraph &graph,
+                                           std::size_t hop_bound,
+                                           EdgeView view,
+                                           AlmostLinearStats &stats,
+                                           bool reverse = false) {
+  HopRelaxation relaxation(graph, nullptr, view, stats, reverse, nullptr);
+  std::vector<Labels> table{relaxation.labels()};
+  for (std::size_t layer = 0; layer < hop_bound && relaxation.advance();
+       ++layer) {
+    table.push_back(relaxation.labels());
   }
   return HopTable(std::move(table), hop_bound);
 }
@@ -1393,17 +1397,16 @@ void apply_potential(WorkGraph &graph, const std::vector<Weight> &potential) {
   }
 }
 
-class SparseDistanceWorkspace {
+// Distance array whose entries are validated by a search epoch, so starting a
+// fresh search costs O(1) instead of clearing a vector sized like the graph.
+// The layered paired searches use this directly: they read nothing but the
+// distance and the two epoch bits, and paying for canonical-path state on every
+// one of the (2h+3)n layered copies would dominate their memory.
+class EpochDistances {
 public:
-  explicit SparseDistanceWorkspace(std::size_t vertex_count)
-      : distance_(vertex_count, 0), tag_(vertex_count),
-        seen_epoch_(vertex_count, 0),
-        settled_epoch_(vertex_count, 0), parent_(vertex_count, 0),
-        parent_owner_(vertex_count, kNoOwner),
-        parent_role_(vertex_count, EdgeRole::real),
-        parent_arc_key_(vertex_count),
-        parent_epoch_(vertex_count, 0), tree_index_(vertex_count, 0),
-        tree_index_epoch_(vertex_count, 0) {}
+  explicit EpochDistances(std::size_t vertex_count)
+      : distance_(vertex_count, 0), seen_epoch_(vertex_count, 0),
+        settled_epoch_(vertex_count, 0) {}
 
   void begin_search() {
     if (epoch_ == std::numeric_limits<std::uint64_t>::max()) {
@@ -1425,10 +1428,41 @@ public:
 
   [[nodiscard]] Weight distance(Vertex vertex) const {
     if (!seen(vertex)) {
-      throw std::logic_error("requested an unseen sparse distance");
+      throw std::logic_error("requested an unseen search distance");
     }
     return distance_[vertex];
   }
+
+  void set_distance(Vertex vertex, Weight distance) noexcept {
+    seen_epoch_[vertex] = epoch_;
+    distance_[vertex] = distance;
+  }
+
+  void mark_settled(Vertex vertex) noexcept {
+    settled_epoch_[vertex] = epoch_;
+  }
+
+protected:
+  [[nodiscard]] std::uint64_t epoch() const noexcept { return epoch_; }
+
+private:
+  std::vector<Weight> distance_;
+  std::vector<std::uint64_t> seen_epoch_;
+  std::vector<std::uint64_t> settled_epoch_;
+  std::uint64_t epoch_ = 0;
+};
+
+// The exact threshold searches additionally carry the canonical incoming arc of
+// each settled vertex: its isolation tag detects the failed-isolation event,
+// and its parent link becomes an insertion-tree edge.
+class CanonicalSearchWorkspace : public EpochDistances {
+public:
+  explicit CanonicalSearchWorkspace(std::size_t vertex_count)
+      : EpochDistances(vertex_count), tag_(vertex_count),
+        parent_(vertex_count, 0), parent_owner_(vertex_count, kNoOwner),
+        parent_role_(vertex_count, EdgeRole::real),
+        parent_arc_key_(vertex_count), parent_epoch_(vertex_count, 0),
+        tree_index_(vertex_count, 0), tree_index_epoch_(vertex_count, 0) {}
 
   [[nodiscard]] const IsolationTag &tag(Vertex vertex) const {
     if (!seen(vertex)) {
@@ -1437,16 +1471,17 @@ public:
     return tag_[vertex];
   }
 
-  void set_distance(Vertex vertex, Weight distance, IsolationTag tag = {},
+  using EpochDistances::set_distance;
+
+  void set_distance(Vertex vertex, Weight distance, IsolationTag tag,
                     std::optional<Vertex> parent = std::nullopt,
                     OwnerId parent_owner = kNoOwner,
                     EdgeRole parent_role = EdgeRole::real,
                     CanonicalArcKey parent_arc_key = {}) noexcept {
-    seen_epoch_[vertex] = epoch_;
-    distance_[vertex] = distance;
-    tag_[vertex] = tag;
+    EpochDistances::set_distance(vertex, distance);
+    tag_[vertex] = std::move(tag);
     if (parent.has_value()) {
-      parent_epoch_[vertex] = epoch_;
+      parent_epoch_[vertex] = epoch();
       parent_[vertex] = *parent;
       parent_owner_[vertex] = parent_owner;
       parent_role_[vertex] = parent_role;
@@ -1456,55 +1491,47 @@ public:
     }
   }
 
-  void mark_settled(Vertex vertex) noexcept { settled_epoch_[vertex] = epoch_; }
-
   [[nodiscard]] Vertex parent(Vertex vertex) const {
-    if (parent_epoch_[vertex] != epoch_) {
-      throw std::logic_error("requested a sparse-tree root parent");
-    }
+    require_parent(vertex);
     return parent_[vertex];
   }
 
   [[nodiscard]] OwnerId parent_owner(Vertex vertex) const {
-    if (parent_epoch_[vertex] != epoch_) {
-      throw std::logic_error("requested a sparse-tree root owner");
-    }
+    require_parent(vertex);
     return parent_owner_[vertex];
   }
 
   [[nodiscard]] EdgeRole parent_role(Vertex vertex) const {
-    if (parent_epoch_[vertex] != epoch_) {
-      throw std::logic_error("requested a sparse-tree root role");
-    }
+    require_parent(vertex);
     return parent_role_[vertex];
   }
 
   [[nodiscard]] const CanonicalArcKey &parent_arc_key(Vertex vertex) const {
-    if (parent_epoch_[vertex] != epoch_) {
-      throw std::logic_error("requested a sparse-tree root arc key");
-    }
+    require_parent(vertex);
     return parent_arc_key_[vertex];
   }
 
   void set_tree_index(Vertex vertex, std::size_t index) noexcept {
-    tree_index_epoch_[vertex] = epoch_;
+    tree_index_epoch_[vertex] = epoch();
     tree_index_[vertex] = index;
   }
 
   [[nodiscard]] std::size_t tree_index(Vertex vertex) const {
-    if (tree_index_epoch_[vertex] != epoch_) {
-      throw std::logic_error(
-          "tree parent was not materialized: vertex=" +
-          std::to_string(vertex));
+    if (tree_index_epoch_[vertex] != epoch()) {
+      throw std::logic_error("tree parent was not materialized: vertex=" +
+                             std::to_string(vertex));
     }
     return tree_index_[vertex];
   }
 
 private:
-  std::vector<Weight> distance_;
+  void require_parent(Vertex vertex) const {
+    if (parent_epoch_[vertex] != epoch()) {
+      throw std::logic_error("requested a sparse-tree root parent");
+    }
+  }
+
   std::vector<IsolationTag> tag_;
-  std::vector<std::uint64_t> seen_epoch_;
-  std::vector<std::uint64_t> settled_epoch_;
   std::vector<Vertex> parent_;
   std::vector<OwnerId> parent_owner_;
   std::vector<EdgeRole> parent_role_;
@@ -1512,14 +1539,13 @@ private:
   std::vector<std::uint64_t> parent_epoch_;
   std::vector<std::size_t> tree_index_;
   std::vector<std::uint64_t> tree_index_epoch_;
-  std::uint64_t epoch_ = 0;
 };
 
 using ThresholdSearch = std::vector<Vertex>;
 
 [[nodiscard]] ThresholdSearch threshold_dijkstra(
     const WorkGraph &graph, Vertex source, Weight strict_upper_bound,
-    SparseDistanceWorkspace &workspace, AlmostLinearStats &stats,
+    CanonicalSearchWorkspace &workspace, AlmostLinearStats &stats,
     bool reverse = false) {
   ThresholdSearch result;
   workspace.begin_search();
@@ -1549,7 +1575,7 @@ using ThresholdSearch = std::vector<Vertex>;
     }
     workspace.mark_settled(vertex);
     result.push_back(vertex);
-    const std::vector<EdgeId> &adjacent =
+    const EdgeSlice adjacent =
         reverse ? graph.incoming_edges(vertex)
                 : graph.outgoing_edges(vertex);
     for (const EdgeId id : adjacent) {
@@ -1780,6 +1806,20 @@ managed_boundary_tag(ReplacementArena &arena,
   return tag;
 }
 
+// A Steiner boundary edge carries the owner's delta on the outgoing side and
+// pays it back on the incoming side, so both maintenance passes derive its
+// weight from a tree label the same way.
+[[nodiscard]] Weight managed_boundary_weight(Weight tree_distance, Weight delta,
+                                             bool outgoing,
+                                             const char *context) {
+  const Weight weight = outgoing ? checked_weight_add(tree_distance, delta)
+                                 : checked_weight_sub(tree_distance, delta);
+  if (weight < 0) {
+    throw std::logic_error(context);
+  }
+  return weight;
+}
+
 void prune_tree(MaintainedTree &tree, const MaintainedOwner &owner,
                 bool outgoing, OwnerId owner_id,
                 std::vector<OldBoundary> &old_boundaries,
@@ -1811,6 +1851,41 @@ void compact_tree(MaintainedTree &tree, const std::vector<bool> &keep) {
     }
   }
   tree.nodes = std::move(compact);
+}
+
+// Retains the protected prefix, every boundary leaf, and the ancestors that
+// carry one; a node with no boundary below it can never be the parent of a
+// live shortcut. `also_drop` marks nodes cut for an independent reason, whose
+// descendants are unreachable regardless of their own boundary flag.
+void retain_boundary_ancestors(MaintainedTree &tree,
+                               const std::vector<bool> *also_drop,
+                               std::uint64_t *pruned_counter) {
+  const std::size_t prefix = tree.protected_prefix;
+  std::vector<bool> keep(tree.nodes.size(), false);
+  for (std::size_t index = 0; index < prefix; ++index) {
+    keep[index] = true;
+  }
+  for (std::size_t index = prefix; index < tree.nodes.size(); ++index) {
+    keep[index] = tree.nodes[index].boundary;
+  }
+  for (std::size_t index = tree.nodes.size(); index-- > prefix;) {
+    if (keep[index]) {
+      keep[tree.nodes[index].parent] = true;
+    }
+  }
+  if (also_drop != nullptr) {
+    for (std::size_t index = 0; index < keep.size(); ++index) {
+      keep[index] = keep[index] && !(*also_drop)[index];
+    }
+  }
+  if (pruned_counter != nullptr) {
+    for (const bool retained : keep) {
+      if (!retained) {
+        ++*pruned_counter;
+      }
+    }
+  }
+  compact_tree(tree, keep);
 }
 
 [[nodiscard]] bool valid_path(PathId path) {
@@ -1862,6 +1937,29 @@ path_node(const ReplacementArena &arena, PathId path) {
       checked_weight_add(left_node.weight, right_node.weight),
       left_node.tag + right_node.tag});
   return id;
+}
+
+// The persistent replacement for one removed shortcut: the new nonnegative
+// boundary arc followed by the exact lower path from that boundary to the old
+// endpoint, concatenated in the tree's direction.
+[[nodiscard]] PathId
+managed_boundary_replacement(ReplacementArena &arena,
+                             IsolationTagGenerator &tag_generator,
+                             const MaintainedOwner &owner, OwnerId owner_id,
+                             bool outgoing, Vertex boundary_vertex,
+                             Weight boundary_weight, PathId suffix) {
+  const IsolationTag tag =
+      managed_boundary_tag(arena, tag_generator, owner_id, outgoing,
+                           boundary_vertex, boundary_weight);
+  const PhysicalTreeArc arc =
+      outgoing
+          ? PhysicalTreeArc{owner.steiner, boundary_vertex, boundary_weight,
+                            owner_id, EdgeRole::real, tag}
+          : PhysicalTreeArc{boundary_vertex, owner.steiner, boundary_weight,
+                            owner_id, EdgeRole::real, tag};
+  const PathId edge = make_arc_path(arena, arc);
+  return outgoing ? make_concat_path(arena, edge, suffix)
+                  : make_concat_path(arena, suffix, edge);
 }
 
 [[nodiscard]] std::size_t
@@ -2220,30 +2318,34 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
     PathId tail = kInvalidPath;
   };
 
-  std::vector<Vertex> vertices;
+  // One entry per vertex the splice has exposed so far: the tree's own vertices
+  // plus whatever the replacement paths reach. Everything the local Dijkstra
+  // and the lazy cursors need about a vertex lives here.
+  struct Local {
+    Vertex vertex = 0;
+    Weight distance = 0;
+    IsolationTag tag;
+    std::size_t parent = kNoTreeNode;
+    OwnerId parent_owner = kNoOwner;
+    EdgeRole parent_role = EdgeRole::real;
+    CanonicalArcKey parent_arc_key;
+    std::size_t original_node = kNoTreeNode;
+    bool finite = false;
+    bool fixed = false;
+    bool settled = false;
+    bool boundary = false;
+    std::vector<TraversalArc> adjacency;
+    std::vector<LazyUse> launches;
+    std::vector<LazyUse> continuations;
+    std::vector<RangeBatch> range_batches;
+    std::vector<CommonUse> common_continuations;
+  };
+  std::vector<Local> locals;
   const std::size_t vertex_count = vertex_to_local.size();
-  std::vector<Weight> distance;
-  std::vector<IsolationTag> tag;
-  std::vector<bool> finite;
-  std::vector<bool> fixed;
-  std::vector<bool> settled;
-  std::vector<bool> boundary;
-  std::vector<std::size_t> parent;
-  std::vector<OwnerId> parent_owner;
-  std::vector<EdgeRole> parent_role;
-  std::vector<Vertex> parent_physical_from;
-  std::vector<Vertex> parent_physical_to;
-  std::vector<CanonicalArcKey> parent_arc_key;
-  std::vector<std::vector<TraversalArc>> adjacency;
-  std::vector<std::vector<LazyUse>> launches;
-  std::vector<std::vector<LazyUse>> continuations;
-  std::vector<std::vector<RangeBatch>> range_batches;
-  std::vector<std::vector<CommonUse>> common_continuations;
   std::vector<std::vector<RangeEntry>> range_groups;
   std::vector<std::pair<std::size_t, LazyUse>> late_individual;
   std::vector<std::pair<std::size_t, RangeBatch>> late_ranges;
   std::vector<std::pair<std::size_t, CommonUse>> late_common;
-  std::vector<std::size_t> original_node;
 
   const auto ensure_local = [&](Vertex vertex) {
     if (vertex >= vertex_count) {
@@ -2253,29 +2355,10 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
     if (vertex_to_local[vertex] != kNoTreeNode) {
       return std::pair{vertex_to_local[vertex], false};
     }
-    const std::size_t local = vertices.size();
+    const std::size_t local = locals.size();
     vertex_to_local[vertex] = local;
-    vertices.push_back(vertex);
-    distance.push_back(0);
-    tag.emplace_back();
-    finite.push_back(false);
-    fixed.push_back(false);
-    settled.push_back(false);
-    boundary.push_back(false);
-    parent.push_back(kNoTreeNode);
-    parent_owner.push_back(kNoOwner);
-    parent_role.push_back(EdgeRole::real);
-    parent_physical_from.push_back(
-        std::numeric_limits<Vertex>::max());
-    parent_physical_to.push_back(
-        std::numeric_limits<Vertex>::max());
-    parent_arc_key.emplace_back();
-    adjacency.emplace_back();
-    launches.emplace_back();
-    continuations.emplace_back();
-    range_batches.emplace_back();
-    common_continuations.emplace_back();
-    original_node.push_back(kNoTreeNode);
+    locals.emplace_back();
+    locals.back().vertex = vertex;
     return std::pair{local, true};
   };
 
@@ -2289,7 +2372,7 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
           "maintained insertion tree repeats a vertex");
     }
     original_local[index] = local;
-    original_node[local] = index;
+    locals[local].original_node = index;
   }
 
   std::vector<EdgeOutcome> outcome(tree.nodes.size());
@@ -2306,7 +2389,7 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
         outcome[child].kind = EdgeOutcomeKind::discard;
       } else {
         ++stats.maintenance_tree_arc_splices;
-        launches[original_local[node.parent]].push_back(
+        locals[original_local[node.parent]].launches.push_back(
             LazyUse{replacement, child});
       }
       continue;
@@ -2317,74 +2400,69 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
       throw std::logic_error(
           "a replaceable insertion-tree arc became negative");
     }
-    adjacency[original_local[node.parent]].push_back(TraversalArc{
+    locals[original_local[node.parent]].adjacency.push_back(TraversalArc{
         original_local[child], physical.weight,
         physical.managed_owner, physical.role,
         physical.from, physical.to, physical.tag});
   }
 
-  for (std::vector<TraversalArc> &bucket : adjacency) {
-    std::sort(bucket.begin(), bucket.end(),
-              [&](const TraversalArc &left,
-                  const TraversalArc &right) {
-                return std::tie(vertices[left.to], left.weight,
-                                left.tag,
+  // A deterministic arc order keeps the canonical tie-break reproducible.
+  for (Local &entry : locals) {
+    std::sort(entry.adjacency.begin(), entry.adjacency.end(),
+              [&](const TraversalArc &left, const TraversalArc &right) {
+                return std::tie(locals[left.to].vertex, left.weight, left.tag,
                                 left.managed_owner, left.role,
                                 left.physical_from, left.physical_to) <
-                       std::tie(vertices[right.to], right.weight,
-                                right.tag,
-                                right.managed_owner, right.role,
+                       std::tie(locals[right.to].vertex, right.weight,
+                                right.tag, right.managed_owner, right.role,
                                 right.physical_from, right.physical_to);
               });
   }
 
-  using HeapEntry =
-      std::tuple<Weight, IsolationTag, std::size_t>;
-  std::priority_queue<HeapEntry, std::vector<HeapEntry>,
-                      std::greater<HeapEntry>>
+  using SpliceHeapEntry = std::tuple<Weight, IsolationTag, std::size_t>;
+  std::priority_queue<SpliceHeapEntry, std::vector<SpliceHeapEntry>,
+                      std::greater<SpliceHeapEntry>>
       queue;
   for (std::size_t index = 0; index < tree.protected_prefix; ++index) {
     const std::size_t local = original_local[index];
-    fixed[local] = true;
-    finite[local] = true;
-    distance[local] = tree.nodes[index].distance;
-    tag[local] = tree.nodes[index].tag;
+    locals[local].fixed = true;
+    locals[local].finite = true;
+    locals[local].distance = tree.nodes[index].distance;
+    locals[local].tag = tree.nodes[index].tag;
   }
   const std::size_t anchor =
       original_local[tree.protected_prefix - 1];
-  queue.emplace(distance[anchor], tag[anchor], anchor);
+  queue.emplace(locals[anchor].distance, locals[anchor].tag, anchor);
 
   const auto relax = [&](std::size_t from,
                          const TraversalArc &arc) {
-    if (arc.to >= vertices.size() || arc.weight < 0 ||
-        fixed[arc.to] || settled[arc.to]) {
+    if (arc.to >= locals.size() || arc.weight < 0 ||
+        locals[arc.to].fixed || locals[arc.to].settled) {
       return;
     }
     const Weight candidate =
-        checked_weight_add(distance[from], arc.weight);
-    const IsolationTag candidate_tag = tag[from] + arc.tag;
+        checked_weight_add(locals[from].distance, arc.weight);
+    const IsolationTag candidate_tag = locals[from].tag + arc.tag;
     const CanonicalArcKey candidate_parent =
         canonical_arc_key(arc.physical_from, arc.physical_to, arc.tag,
                           arc.role, arc.managed_owner);
-    if (finite[arc.to] && candidate == distance[arc.to] &&
-        candidate_tag == tag[arc.to] &&
-        candidate_parent != parent_arc_key[arc.to]) {
+    if (locals[arc.to].finite && candidate == locals[arc.to].distance &&
+        candidate_tag == locals[arc.to].tag &&
+        candidate_parent != locals[arc.to].parent_arc_key) {
       throw IsolationCollision();
     }
-    if (!finite[arc.to] || candidate < distance[arc.to] ||
-        (candidate == distance[arc.to] &&
-         (candidate_tag < tag[arc.to] ||
-          (candidate_tag == tag[arc.to] &&
-           candidate_parent < parent_arc_key[arc.to])))) {
-      finite[arc.to] = true;
-      distance[arc.to] = candidate;
-      tag[arc.to] = candidate_tag;
-      parent[arc.to] = from;
-      parent_owner[arc.to] = arc.managed_owner;
-      parent_role[arc.to] = arc.role;
-      parent_physical_from[arc.to] = arc.physical_from;
-      parent_physical_to[arc.to] = arc.physical_to;
-      parent_arc_key[arc.to] = candidate_parent;
+    if (!locals[arc.to].finite || candidate < locals[arc.to].distance ||
+        (candidate == locals[arc.to].distance &&
+         (candidate_tag < locals[arc.to].tag ||
+          (candidate_tag == locals[arc.to].tag &&
+           candidate_parent < locals[arc.to].parent_arc_key)))) {
+      locals[arc.to].finite = true;
+      locals[arc.to].distance = candidate;
+      locals[arc.to].tag = candidate_tag;
+      locals[arc.to].parent = from;
+      locals[arc.to].parent_owner = arc.managed_owner;
+      locals[arc.to].parent_role = arc.role;
+      locals[arc.to].parent_arc_key = candidate_parent;
       queue.emplace(candidate, candidate_tag, arc.to);
     }
   };
@@ -2401,7 +2479,7 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
         outgoing ? popped.arc.from : popped.arc.to;
     const Vertex traversal_to =
         outgoing ? popped.arc.to : popped.arc.from;
-    if (traversal_from != vertices[from] ||
+    if (traversal_from != locals[from].vertex ||
         popped.arc.weight < 0) {
       throw std::logic_error(
           "lazy replacement is not a nonnegative tree path");
@@ -2411,8 +2489,8 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
     const auto [to, inserted] = ensure_local(traversal_to);
     (void)inserted;
     const Weight candidate =
-        checked_weight_add(distance[from], popped.arc.weight);
-    const IsolationTag candidate_tag = tag[from] + popped.arc.tag;
+        checked_weight_add(locals[from].distance, popped.arc.weight);
+    const IsolationTag candidate_tag = locals[from].tag + popped.arc.tag;
     relax(from, TraversalArc{
                     to, popped.arc.weight,
                     popped.arc.managed_owner, popped.arc.role,
@@ -2428,9 +2506,9 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
       edge_outcome.kind = EdgeOutcomeKind::reached_child;
       return;
     }
-    if (intersects && settled[to]) {
-      if (candidate < distance[to] ||
-          (candidate == distance[to] && candidate_tag < tag[to])) {
+    if (intersects && locals[to].settled) {
+      if (candidate < locals[to].distance ||
+          (candidate == locals[to].distance && candidate_tag < locals[to].tag)) {
         throw std::logic_error(
             "lazy edge improved an already settled label");
       }
@@ -2441,7 +2519,7 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
           to, LazyUse{popped.remaining, use.changed_child});
       return;
     }
-    continuations[to].push_back(
+    locals[to].continuations.push_back(
         LazyUse{popped.remaining, use.changed_child});
   };
 
@@ -2512,7 +2590,7 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
             outgoing ? popped.arc.from : popped.arc.to;
         const Vertex traversal_to =
             outgoing ? popped.arc.to : popped.arc.from;
-        if (traversal_from != vertices[from] ||
+        if (traversal_from != locals[from].vertex ||
             popped.arc.weight < 0) {
           throw std::logic_error(
               "shared replacement is not a nonnegative path");
@@ -2522,8 +2600,8 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
         const auto [to, inserted] = ensure_local(traversal_to);
         (void)inserted;
         const Weight candidate =
-            checked_weight_add(distance[from], popped.arc.weight);
-        const IsolationTag candidate_tag = tag[from] + popped.arc.tag;
+            checked_weight_add(locals[from].distance, popped.arc.weight);
+        const IsolationTag candidate_tag = locals[from].tag + popped.arc.tag;
         relax(from, TraversalArc{
                         to, popped.arc.weight,
                         popped.arc.managed_owner, popped.arc.role,
@@ -2536,21 +2614,21 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
             throw std::logic_error(
                 "shared replacement changed its endpoint");
           }
-          if (intersects && settled[to]) {
-            if (candidate < distance[to] ||
-                (candidate == distance[to] && candidate_tag < tag[to])) {
+          if (intersects && locals[to].settled) {
+            if (candidate < locals[to].distance ||
+                (candidate == locals[to].distance && candidate_tag < locals[to].tag)) {
               throw std::logic_error(
                   "shared edge improved a settled label");
             }
             late_ranges.emplace_back(to, use.tail);
           } else {
-            range_batches[to].push_back(use.tail);
+            locals[to].range_batches.push_back(use.tail);
           }
           return;
         }
-        if (intersects && settled[to]) {
-          if (candidate < distance[to] ||
-              (candidate == distance[to] && candidate_tag < tag[to])) {
+        if (intersects && locals[to].settled) {
+          if (candidate < locals[to].distance ||
+              (candidate == locals[to].distance && candidate_tag < locals[to].tag)) {
             throw std::logic_error(
                 "shared edge improved a settled label");
           }
@@ -2558,16 +2636,16 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
               to, CommonUse{popped.remaining, use.tail});
           return;
         }
-        common_continuations[to].push_back(
+        locals[to].common_continuations.push_back(
             CommonUse{popped.remaining, use.tail});
       };
 
   const auto crosses_boundary = [&](std::size_t local) {
-    return !fixed[local] &&
+    return !locals[local].fixed &&
            (outgoing
-                ? distance[local] >=
+                ? locals[local].distance >=
                       checked_weight_sub(0, owner.delta)
-                : distance[local] >= owner.delta);
+                : locals[local].distance >= owner.delta);
   };
   const auto expand_range_batch =
       [&](std::size_t local, const RangeBatch &batch) {
@@ -2583,7 +2661,7 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
             batch.end > entries.size() ||
             batch.begin > batch.end ||
             range_snapshot.tree.nodes[batch.current].vertex !=
-                vertices[local]) {
+                locals[local].vertex) {
           throw std::logic_error(
               "shared range batch is at the wrong vertex");
         }
@@ -2632,7 +2710,7 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
                 tail, EdgeOutcomeKind::discard,
                 kNoTreeNode, kInvalidPath);
           } else {
-            common_continuations[local].push_back(
+            locals[local].common_continuations.push_back(
                 CommonUse{prefix, tail});
           }
           begin = end;
@@ -2652,7 +2730,7 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
                   arena.snapshots[node.snapshot];
               if (range_snapshot.outgoing == outgoing &&
                   range_snapshot.tree.nodes[node.ancestor].vertex ==
-                      vertices[local]) {
+                      locals[local].vertex) {
                 grouped[{node.snapshot, node.ancestor}]
                     .push_back(RangeEntry{
                         node.leaf, kNoTreeNode, true, use.tail});
@@ -2677,8 +2755,8 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
                 RangeBatch{key.first, key.second, group, 0,
                            range_groups[group].size()});
           }
-          work = std::move(common_continuations[local]);
-          common_continuations[local].clear();
+          work = std::move(locals[local].common_continuations);
+          locals[local].common_continuations.clear();
         }
       };
   const auto drain_late_work = [&]() {
@@ -2691,7 +2769,7 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
       if (individual_index < late_individual.size()) {
         const auto [local, use] =
             late_individual[individual_index++];
-        if (boundary[local]) {
+        if (locals[local].boundary) {
           EdgeOutcome &edge_outcome =
               outcome[use.changed_child];
           edge_outcome.kind = EdgeOutcomeKind::threshold;
@@ -2705,14 +2783,14 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
       if (range_index < late_ranges.size()) {
         const auto [local, batch] =
             late_ranges[range_index++];
-        if (boundary[local]) {
+        if (locals[local].boundary) {
           set_batch_outcome(
               batch, EdgeOutcomeKind::threshold,
               local, kEmptyPath);
         } else {
           expand_range_batch(local, batch);
           std::vector<CommonUse> generated =
-              std::move(common_continuations[local]);
+              std::move(locals[local].common_continuations);
           for (const CommonUse &use : generated) {
             late_common.emplace_back(local, use);
           }
@@ -2726,7 +2804,7 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
         grouped_common[local].push_back(std::move(use));
       }
       for (auto &[local, uses] : grouped_common) {
-        if (boundary[local]) {
+        if (locals[local].boundary) {
           for (const CommonUse &use : uses) {
             set_batch_outcome(
                 use.tail, EdgeOutcomeKind::threshold,
@@ -2747,28 +2825,28 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
   while (!queue.empty()) {
     const auto [key, key_tag, local] = queue.top();
     queue.pop();
-    if (settled[local] || !finite[local] ||
-        distance[local] != key || tag[local] != key_tag) {
+    if (locals[local].settled || !locals[local].finite ||
+        locals[local].distance != key || locals[local].tag != key_tag) {
       continue;
     }
-    settled[local] = true;
+    locals[local].settled = true;
     settlement_order.push_back(local);
 
     if (crosses_boundary(local)) {
-      boundary[local] = true;
-      for (const LazyUse &use : continuations[local]) {
+      locals[local].boundary = true;
+      for (const LazyUse &use : locals[local].continuations) {
         EdgeOutcome &edge_outcome =
             outcome[use.changed_child];
         edge_outcome.kind = EdgeOutcomeKind::threshold;
         edge_outcome.boundary_local = local;
         edge_outcome.tail = use.remaining;
       }
-      for (const RangeBatch &batch : range_batches[local]) {
+      for (const RangeBatch &batch : locals[local].range_batches) {
         set_batch_outcome(
             batch, EdgeOutcomeKind::threshold, local, kEmptyPath);
       }
       for (const CommonUse &use :
-           common_continuations[local]) {
+           locals[local].common_continuations) {
         set_batch_outcome(
             use.tail, EdgeOutcomeKind::threshold,
             local, use.remaining);
@@ -2776,14 +2854,14 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
       continue;
     }
 
-    for (const TraversalArc &arc : adjacency[local]) {
+    for (const TraversalArc &arc : locals[local].adjacency) {
       relax(local, arc);
     }
-    for (const LazyUse &use : launches[local]) {
+    for (const LazyUse &use : locals[local].launches) {
       advance(local, use);
     }
     std::vector<LazyUse> pending =
-        std::move(continuations[local]);
+        std::move(locals[local].continuations);
     std::map<std::pair<std::size_t, std::size_t>,
              std::vector<RangeEntry>>
         grouped_ranges;
@@ -2795,7 +2873,7 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
             arena.snapshots[node.snapshot];
         if (range_snapshot.outgoing == outgoing &&
             range_snapshot.tree.nodes[node.ancestor].vertex ==
-                vertices[local]) {
+                locals[local].vertex) {
           grouped_ranges[{node.snapshot, node.ancestor}]
               .push_back(RangeEntry{
                   node.leaf, use.changed_child, false, {}});
@@ -2804,35 +2882,34 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
       }
       advance(local, use);
     }
-    for (auto &[key, entries] : grouped_ranges) {
+    for (auto &[range_key, entries] : grouped_ranges) {
       const ReplacementSnapshot &range_snapshot =
-          arena.snapshots[key.first];
+          arena.snapshots[range_key.first];
       std::sort(entries.begin(), entries.end(),
-                [&](const RangeEntry &left,
-                    const RangeEntry &right) {
+                [&](const RangeEntry &left, const RangeEntry &right) {
                   return range_snapshot.tin[left.leaf] <
                          range_snapshot.tin[right.leaf];
                 });
       const std::size_t group = range_groups.size();
       range_groups.push_back(std::move(entries));
-      range_batches[local].push_back(
-          RangeBatch{key.first, key.second, group, 0,
+      locals[local].range_batches.push_back(
+          RangeBatch{range_key.first, range_key.second, group, 0,
                      range_groups[group].size()});
     }
     std::vector<RangeBatch> pending_ranges =
-        std::move(range_batches[local]);
+        std::move(locals[local].range_batches);
     for (const RangeBatch &batch : pending_ranges) {
       expand_range_batch(local, batch);
     }
     std::vector<CommonUse> pending_common =
-        std::move(common_continuations[local]);
+        std::move(locals[local].common_continuations);
     process_common_uses(local, std::move(pending_common));
     drain_late_work();
   }
 
-  std::vector<bool> needed(vertices.size(), false);
-  for (std::size_t local = 0; local < vertices.size(); ++local) {
-    if (settled[local] && boundary[local]) {
+  std::vector<bool> needed(locals.size(), false);
+  for (std::size_t local = 0; local < locals.size(); ++local) {
+    if (locals[local].settled && locals[local].boundary) {
       needed[local] = true;
     }
   }
@@ -2841,27 +2918,27 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
         old.vertex < vertex_count
             ? vertex_to_local[old.vertex]
             : kNoTreeNode;
-    if (local != kNoTreeNode && settled[local]) {
+    if (local != kNoTreeNode && locals[local].settled) {
       needed[local] = true;
     }
   }
   for (std::size_t position = settlement_order.size();
        position-- > 0;) {
     const std::size_t local = settlement_order[position];
-    if (!needed[local] || fixed[local]) {
+    if (!needed[local] || locals[local].fixed) {
       continue;
     }
-    if (parent[local] == kNoTreeNode) {
+    if (locals[local].parent == kNoTreeNode) {
       throw std::logic_error(
           "lazy canonical parents do not reach the prefix");
     }
-    needed[parent[local]] = true;
+    needed[locals[local].parent] = true;
   }
 
   std::vector<MaintainedTreeNode> rebuilt;
   rebuilt.reserve(tree.nodes.size());
   std::vector<std::size_t> rebuilt_index(
-      vertices.size(), kNoTreeNode);
+      locals.size(), kNoTreeNode);
   for (std::size_t index = 0; index < tree.protected_prefix; ++index) {
     MaintainedTreeNode node = tree.nodes[index];
     node.boundary = false;
@@ -2869,19 +2946,19 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
     rebuilt.push_back(node);
   }
   for (const std::size_t local : settlement_order) {
-    if (fixed[local] || !needed[local]) {
+    if (locals[local].fixed || !needed[local]) {
       continue;
     }
-    if (parent[local] == kNoTreeNode ||
-        rebuilt_index[parent[local]] == kNoTreeNode) {
+    if (locals[local].parent == kNoTreeNode ||
+        rebuilt_index[locals[local].parent] == kNoTreeNode) {
       throw std::logic_error(
           "lazy canonical tree is not parent-before-child");
     }
     rebuilt_index[local] = rebuilt.size();
     rebuilt.push_back(MaintainedTreeNode{
-        vertices[local], distance[local],
-        rebuilt_index[parent[local]], boundary[local],
-        parent_owner[local], parent_role[local], tag[local]});
+        locals[local].vertex, locals[local].distance,
+        rebuilt_index[locals[local].parent], locals[local].boundary,
+        locals[local].parent_owner, locals[local].parent_role, locals[local].tag});
   }
 
   enum class BarrierKind : std::uint8_t {
@@ -2905,7 +2982,7 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
     }
     const std::size_t parent_local =
         original_local[old_parent];
-    if (settled[parent_local] && boundary[parent_local]) {
+    if (locals[parent_local].settled && locals[parent_local].boundary) {
       barriers[child] = Barrier{
           BarrierKind::threshold, parent_local,
           kEmptyPath, old_parent};
@@ -2931,11 +3008,11 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
         old.vertex < vertex_count
             ? vertex_to_local[old.vertex]
             : kNoTreeNode;
-    if (old_local != kNoTreeNode && settled[old_local]) {
+    if (old_local != kNoTreeNode && locals[old_local].settled) {
       const Weight canonical_weight =
           outgoing
-              ? checked_weight_add(distance[old_local], owner.delta)
-              : checked_weight_sub(distance[old_local], owner.delta);
+              ? checked_weight_add(locals[old_local].distance, owner.delta)
+              : checked_weight_sub(locals[old_local].distance, owner.delta);
       if (canonical_weight <= old.weight) {
         old.alive = true;
         continue;
@@ -2949,14 +3026,14 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
     old.replacement_ready = true;
     old.replacement = kInvalidPath;
     if (old_local == kNoTreeNode ||
-        original_node[old_local] == kNoTreeNode) {
+        locals[old_local].original_node == kNoTreeNode) {
       throw std::logic_error(
           "old boundary left its insertion snapshot");
     }
-    const std::size_t leaf = original_node[old_local];
+    const std::size_t leaf = locals[old_local].original_node;
     const Barrier &barrier = barriers[leaf];
     if (barrier.kind != BarrierKind::threshold ||
-        barrier.boundary_local >= vertices.size() ||
+        barrier.boundary_local >= locals.size() ||
         barrier.attach == kNoTreeNode) {
       continue;
     }
@@ -2970,33 +3047,12 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
     if (!valid_path(suffix)) {
       continue;
     }
-    const Weight boundary_weight =
-        outgoing
-            ? checked_weight_add(
-                  distance[barrier.boundary_local], owner.delta)
-            : checked_weight_sub(
-                  distance[barrier.boundary_local], owner.delta);
-    if (boundary_weight < 0) {
-      throw std::logic_error(
-          "lazy splice produced a negative managed boundary");
-    }
-    const Vertex boundary_vertex =
-        vertices[barrier.boundary_local];
-    const IsolationTag boundary_tag = managed_boundary_tag(
-        arena, tag_generator, owner_id, outgoing, boundary_vertex,
-        boundary_weight);
-    const PhysicalTreeArc boundary_arc =
-        outgoing
-            ? PhysicalTreeArc{owner.steiner, boundary_vertex,
-                              boundary_weight, owner_id,
-                              EdgeRole::real, boundary_tag}
-            : PhysicalTreeArc{boundary_vertex, owner.steiner,
-                              boundary_weight, owner_id,
-                              EdgeRole::real, boundary_tag};
-    const PathId edge = make_arc_path(arena, boundary_arc);
-    const PathId replacement =
-        outgoing ? make_concat_path(arena, edge, suffix)
-                 : make_concat_path(arena, suffix, edge);
+    const Weight boundary_weight = managed_boundary_weight(
+        locals[barrier.boundary_local].distance, owner.delta, outgoing,
+        "lazy splice produced a negative managed boundary");
+    const PathId replacement = managed_boundary_replacement(
+        arena, tag_generator, owner, owner_id, outgoing,
+        locals[barrier.boundary_local].vertex, boundary_weight, suffix);
     if (!valid_path(replacement) ||
         replacement == kEmptyPath) {
       continue;
@@ -3017,8 +3073,8 @@ void splice_tree(MaintainedTree &tree, const MaintainedOwner &owner,
   }
 
   tree.nodes = std::move(rebuilt);
-  for (const Vertex vertex : vertices) {
-    vertex_to_local[vertex] = kNoTreeNode;
+  for (const Local &entry : locals) {
+    vertex_to_local[entry.vertex] = kNoTreeNode;
   }
 }
 
@@ -3166,33 +3222,12 @@ void prune_tree(MaintainedTree &tree, const MaintainedOwner &owner,
     const std::size_t replacement_snapshot = ensure_snapshot();
     PathId range = make_range_path(
         replacements, replacement_snapshot, ancestor, leaf);
-    const Weight boundary_weight =
-        outgoing
-            ? checked_weight_add(
-                  tree.nodes[ancestor].distance, owner.delta)
-            : checked_weight_sub(
-                  tree.nodes[ancestor].distance, owner.delta);
-    if (boundary_weight < 0) {
-      throw std::logic_error(
-          "replacement boundary edge became negative");
-    }
-    const Vertex boundary_vertex = tree.nodes[ancestor].vertex;
-    const IsolationTag boundary_tag = managed_boundary_tag(
-        replacements, tag_generator, owner_id, outgoing, boundary_vertex,
-        boundary_weight);
-    const PhysicalTreeArc boundary_arc =
-        outgoing
-            ? PhysicalTreeArc{owner.steiner, boundary_vertex,
-                              boundary_weight, owner_id,
-                              EdgeRole::real, boundary_tag}
-            : PhysicalTreeArc{boundary_vertex, owner.steiner,
-                              boundary_weight, owner_id,
-                              EdgeRole::real, boundary_tag};
-    const PathId edge =
-        make_arc_path(replacements, boundary_arc);
-    const PathId replacement =
-        outgoing ? make_concat_path(replacements, edge, range)
-                 : make_concat_path(replacements, range, edge);
+    const Weight boundary_weight = managed_boundary_weight(
+        tree.nodes[ancestor].distance, owner.delta, outgoing,
+        "replacement boundary edge became negative");
+    const PathId replacement = managed_boundary_replacement(
+        replacements, tag_generator, owner, owner_id, outgoing,
+        tree.nodes[ancestor].vertex, boundary_weight, range);
     if (!valid_path(replacement) ||
         replacement == kEmptyPath) {
       throw std::logic_error(
@@ -3208,48 +3243,22 @@ void prune_tree(MaintainedTree &tree, const MaintainedOwner &owner,
         key, ManagedReplacement{old.weight, old.tag, replacement});
   }
 
-  std::vector<bool> needed(tree.nodes.size(), false);
-  for (std::size_t index = 0; index < protected_prefix; ++index) {
-    needed[index] = true;
-  }
+  // A threshold-cut node keeps its boundary flag only if it survived the cut,
+  // so clear the flag on cut nodes before asking for the retain mask.
+  std::vector<bool> dropped(tree.nodes.size(), false);
   for (std::size_t index = protected_prefix; index < tree.nodes.size();
        ++index) {
-    if (keep[index] && tree.nodes[index].boundary) {
-      needed[index] = true;
-    }
+    dropped[index] = !keep[index];
   }
-  for (std::size_t index = tree.nodes.size(); index-- > protected_prefix;) {
-    if (needed[index]) {
-      needed[tree.nodes[index].parent] = true;
-    }
-  }
-  std::vector<bool> retained(tree.nodes.size(), false);
-  for (std::size_t index = 0; index < tree.nodes.size(); ++index) {
-    retained[index] = keep[index] && needed[index];
-  }
-  for (const bool is_retained : retained) {
-    if (!is_retained) {
-      ++stats.maintenance_tree_nodes_pruned;
-    }
-  }
-  compact_tree(tree, retained);
+  retain_boundary_ancestors(tree, &dropped,
+                            &stats.maintenance_tree_nodes_pruned);
   for (const MaintainedTreeNode &leaf : tree.nodes) {
     if (!leaf.boundary) {
       continue;
     }
-    const Weight weight =
-        outgoing ? checked_weight_add(leaf.distance, owner.delta)
-                 : checked_weight_sub(leaf.distance, owner.delta);
-    if (weight < 0) {
-      throw std::logic_error(
-          "maintained tree boundary became negative: owner=" +
-          std::to_string(owner_id) +
-          (outgoing ? " outgoing" : " incoming") +
-          " vertex=" + std::to_string(leaf.vertex) +
-          " distance=" + std::to_string(leaf.distance) +
-          " delta=" + std::to_string(owner.delta) +
-          " weight=" + std::to_string(weight));
-    }
+    const Weight weight = managed_boundary_weight(
+        leaf.distance, owner.delta, outgoing,
+        "maintained tree boundary became negative");
     const IsolationTag boundary_tag = managed_boundary_tag(
         replacements, tag_generator, owner_id, outgoing, leaf.vertex, weight);
     edges.push_back(outgoing
@@ -3270,13 +3279,9 @@ collect_old_boundaries(const MaintainedTree &tree,
     if (!node.boundary) {
       continue;
     }
-    const Weight weight =
-        outgoing ? checked_weight_add(node.distance, owner.delta)
-                 : checked_weight_sub(node.distance, owner.delta);
-    if (weight < 0) {
-      throw std::logic_error(
-          "maintained input boundary became negative");
-    }
+    const Weight weight = managed_boundary_weight(
+        node.distance, owner.delta, outgoing,
+        "maintained input boundary became negative");
     const auto [position, inserted] =
         unique.emplace(node.vertex, weight);
     if (!inserted) {
@@ -3841,84 +3846,50 @@ void canonicalize_boundary_witnesses(
   witnesses.resize(output);
 }
 
-void append_boundary_nodes(MaintainedTree &tree,
-                           const std::vector<BoundaryWitness> &witnesses,
-                           const SparseDistanceWorkspace &workspace,
-                           std::size_t protected_prefix) {
+// One insertion tree: the protected root path, then the settled search
+// vertices in settlement order, then the boundary leaves. The outgoing tree
+// hangs off the center edge (root, negative target) and so protects two
+// nodes; the incoming tree is rooted at the center tail and protects one.
+[[nodiscard]] MaintainedTree
+make_insertion_tree(Vertex root, const std::optional<WorkEdge> &center,
+                    const ThresholdSearch &settled,
+                    CanonicalSearchWorkspace &workspace,
+                    const std::vector<BoundaryWitness> &witnesses) {
+  MaintainedTree tree;
+  tree.nodes.push_back(MaintainedTreeNode{root, 0, kNoTreeNode, false, kNoOwner,
+                                          EdgeRole::real, IsolationTag{}});
+  workspace.set_tree_index(root, 0);
+  Weight anchor_distance = 0;
+  IsolationTag anchor_tag;
+  if (center.has_value()) {
+    tree.nodes.push_back(MaintainedTreeNode{center->to, center->weight, 0,
+                                            false, center->managed_owner,
+                                            center->role, center->tag});
+    workspace.set_tree_index(center->to, 1);
+    anchor_distance = center->weight;
+    anchor_tag = center->tag;
+  }
+  tree.protected_prefix = tree.nodes.size();
+
+  for (const Vertex vertex : settled) {
+    if (vertex == root || (center.has_value() && vertex == center->to)) {
+      continue;
+    }
+    tree.nodes.push_back(MaintainedTreeNode{
+        vertex,
+        checked_weight_add(anchor_distance, workspace.distance(vertex)),
+        workspace.tree_index(workspace.parent(vertex)), false,
+        workspace.parent_owner(vertex), workspace.parent_role(vertex),
+        anchor_tag + workspace.tag(vertex)});
+    workspace.set_tree_index(vertex, tree.nodes.size() - 1);
+  }
   for (const BoundaryWitness &witness : witnesses) {
     tree.nodes.push_back(MaintainedTreeNode{
         witness.endpoint, witness.distance,
         workspace.tree_index(witness.parent), true,
-        witness.parent_managed_owner,
-        witness.parent_role, witness.path_tag});
+        witness.parent_managed_owner, witness.parent_role, witness.path_tag});
   }
-
-  std::vector<bool> needed(tree.nodes.size(), false);
-  for (std::size_t index = 0; index < protected_prefix; ++index) {
-    needed[index] = true;
-  }
-  for (std::size_t index = protected_prefix; index < tree.nodes.size();
-       ++index) {
-    needed[index] = tree.nodes[index].boundary;
-  }
-  for (std::size_t index = tree.nodes.size(); index-- > protected_prefix;) {
-    if (needed[index]) {
-      needed[tree.nodes[index].parent] = true;
-    }
-  }
-  compact_tree(tree, needed);
-}
-
-[[nodiscard]] MaintainedTree make_outgoing_tree(
-    const WorkEdge &center, const ThresholdSearch &settled,
-    SparseDistanceWorkspace &workspace,
-    const std::vector<BoundaryWitness> &witnesses) {
-  MaintainedTree tree;
-  tree.protected_prefix = 2;
-  tree.nodes.push_back(
-      MaintainedTreeNode{center.from, 0, kNoTreeNode, false, kNoOwner,
-                         EdgeRole::real, IsolationTag{}});
-  tree.nodes.push_back(
-      MaintainedTreeNode{center.to, center.weight, 0, false,
-                         center.managed_owner, center.role, center.tag});
-  workspace.set_tree_index(center.from, 0);
-  workspace.set_tree_index(center.to, 1);
-  for (const Vertex vertex : settled) {
-    if (vertex == center.from || vertex == center.to) {
-      continue;
-    }
-    const std::size_t parent = workspace.tree_index(workspace.parent(vertex));
-    tree.nodes.push_back(MaintainedTreeNode{
-        vertex, checked_weight_add(center.weight, workspace.distance(vertex)),
-        parent, false, workspace.parent_owner(vertex),
-        workspace.parent_role(vertex), center.tag + workspace.tag(vertex)});
-    workspace.set_tree_index(vertex, tree.nodes.size() - 1);
-  }
-  append_boundary_nodes(tree, witnesses, workspace, 2);
-  return tree;
-}
-
-[[nodiscard]] MaintainedTree make_incoming_tree(
-    Vertex root, const ThresholdSearch &settled,
-    SparseDistanceWorkspace &workspace,
-    const std::vector<BoundaryWitness> &witnesses) {
-  MaintainedTree tree;
-  tree.protected_prefix = 1;
-  tree.nodes.push_back(MaintainedTreeNode{
-      root, 0, kNoTreeNode, false, kNoOwner, EdgeRole::real, IsolationTag{}});
-  workspace.set_tree_index(root, 0);
-  for (const Vertex vertex : settled) {
-    if (vertex == root) {
-      continue;
-    }
-    const std::size_t parent = workspace.tree_index(workspace.parent(vertex));
-    tree.nodes.push_back(MaintainedTreeNode{
-        vertex, workspace.distance(vertex), parent, false,
-        workspace.parent_owner(vertex), workspace.parent_role(vertex),
-        workspace.tag(vertex)});
-    workspace.set_tree_index(vertex, tree.nodes.size() - 1);
-  }
-  append_boundary_nodes(tree, witnesses, workspace, 1);
+  retain_boundary_ancestors(tree, nullptr, nullptr);
   return tree;
 }
 
@@ -3988,8 +3959,8 @@ void record_shortcut(EdgeMinima &pending, const EdgeMinima &existing,
   }
   const std::vector<CenterSearch> search =
       strong_searches(graph, centers, original, parameters, stats);
-  SparseDistanceWorkspace outward_distance(graph.vertex_count());
-  SparseDistanceWorkspace inward_distance(graph.vertex_count());
+  CanonicalSearchWorkspace outward_distance(graph.vertex_count());
+  CanonicalSearchWorkspace inward_distance(graph.vertex_count());
 
   std::vector<std::optional<EdgeId>> negative_out(graph.vertex_count());
   std::vector<std::optional<EdgeId>> negative_in(graph.vertex_count());
@@ -4137,10 +4108,12 @@ void record_shortcut(EdgeMinima &pending, const EdgeMinima &existing,
     canonicalize_boundary_witnesses(
         incoming_boundary, std::move(incoming_tree_vertices), tag_generator);
     if (!outgoing_boundary.empty() || !incoming_boundary.empty()) {
-      MaintainedTree outgoing_tree = make_outgoing_tree(
-          center, out, outward_distance, outgoing_boundary);
-      MaintainedTree incoming_tree = make_incoming_tree(
-          center.from, in_reverse, inward_distance, incoming_boundary);
+      MaintainedTree outgoing_tree =
+          make_insertion_tree(center.from, center, out, outward_distance,
+                              outgoing_boundary);
+      MaintainedTree incoming_tree =
+          make_insertion_tree(center.from, std::nullopt, in_reverse,
+                              inward_distance, incoming_boundary);
       const OwnerId owner_id = graph.add_owner(MaintainedOwner{
           new_level, center.from, center.to, steiner[index], center.weight,
           delta, std::move(incoming_tree), std::move(outgoing_tree)});
@@ -4276,48 +4249,37 @@ struct InternedAnalysisWeights {
 build_strong_graph(const WorkGraph &graph, const std::vector<EdgeId> &centers,
                    std::size_t hop_bound, AlmostLinearStats &stats) {
   const std::size_t n = graph.vertex_count();
-  const std::vector<Seed> all = universal_seeds(n);
   const HopTable from_any =
-      hop_tables(graph, all, hop_bound, EdgeView::all, stats);
+      universal_hop_tables(graph, hop_bound, EdgeView::all, stats);
   const HopTable to_any =
-      hop_tables(graph, all, hop_bound + 1, EdgeView::all, stats, true);
+      universal_hop_tables(graph, hop_bound + 1, EdgeView::all, stats, true);
 
   StrongGraph result;
-  const std::size_t total_layers =
-      checked_size_add(checked_size_mul(2, hop_bound,
-                                        "strong layer count overflow"),
-                       3, "strong layer count overflow");
-  const std::size_t transition_layers = total_layers - 2;
+  // h+1 incoming copies, h+2 outgoing copies. Every copy carries the
+  // nonnegative edges; the h+1 outgoing plus h incoming hop transitions and
+  // the matching vertical zero arcs account for the rest.
+  constexpr const char *kOverflow = "strong instance size overflow";
+  const std::size_t layers =
+      checked_size_add(checked_size_mul(2, hop_bound, kOverflow), 3, kOverflow);
+  const std::size_t transitions = layers - 2;
   std::size_t negative_hops = 0;
   for (const WorkEdge &edge : graph.edges()) {
     if (edge.negative_hop) {
       ++negative_hops;
     }
   }
-  const std::size_t nonnegative_edges = graph.edge_count() - negative_hops;
-  const std::size_t copied_vertices =
-      checked_size_mul(n, total_layers, "strong vertex count overflow");
-  const std::size_t bridge_vertices =
-      checked_size_mul(2, centers.size(), "strong vertex count overflow");
   const std::size_t strong_vertices =
-      checked_size_add(copied_vertices, bridge_vertices,
-                       "strong vertex count overflow");
-  std::size_t strong_edges =
-      checked_size_mul(nonnegative_edges, total_layers,
-                       "strong edge count overflow");
-  strong_edges = checked_size_add(
-      strong_edges,
-      checked_size_mul(negative_hops, transition_layers,
-                       "strong edge count overflow"),
-      "strong edge count overflow");
-  strong_edges = checked_size_add(
-      strong_edges,
-      checked_size_mul(n, transition_layers, "strong edge count overflow"),
-      "strong edge count overflow");
-  strong_edges = checked_size_add(
-      strong_edges,
-      checked_size_mul(3, centers.size(), "strong edge count overflow"),
-      "strong edge count overflow");
+      checked_size_add(checked_size_mul(n, layers, kOverflow),
+                       checked_size_mul(2, centers.size(), kOverflow),
+                       kOverflow);
+  const std::size_t strong_edges = checked_size_add(
+      checked_size_add(
+          checked_size_mul(graph.edge_count() - negative_hops, layers,
+                           kOverflow),
+          checked_size_mul(checked_size_add(negative_hops, n, kOverflow),
+                           transitions, kOverflow),
+          kOverflow),
+      checked_size_mul(3, centers.size(), kOverflow), kOverflow);
   result.graph.reserve_vertices(strong_vertices);
   result.graph.reserve_edges(strong_edges);
   result.projection_kind.reserve(strong_vertices);
@@ -4359,60 +4321,6 @@ build_strong_graph(const WorkGraph &graph, const std::vector<EdgeId> &centers,
           append_vertex(ProjectionKind::outgoing, vertex,
                         checked_weight_sub(0, reach.distance[vertex]));
     }
-  }
-
-  {
-    std::vector<std::size_t> base_outgoing(n, 0);
-    std::vector<std::size_t> base_incoming(n, 0);
-    for (const WorkEdge &edge : graph.edges()) {
-      if (!edge.negative_hop) {
-        ++base_outgoing[edge.from];
-        ++base_incoming[edge.to];
-      }
-    }
-    std::vector<std::size_t> outgoing_capacity(result.graph.vertex_count(), 0);
-    std::vector<std::size_t> incoming_capacity(result.graph.vertex_count(), 0);
-    for (std::size_t layer = 0; layer <= hop_bound; ++layer) {
-      for (Vertex vertex = 0; vertex < n; ++vertex) {
-        outgoing_capacity[incoming[layer][vertex]] = base_outgoing[vertex];
-        incoming_capacity[incoming[layer][vertex]] = base_incoming[vertex];
-      }
-    }
-    for (std::size_t layer = 0; layer <= hop_bound + 1; ++layer) {
-      for (Vertex vertex = 0; vertex < n; ++vertex) {
-        outgoing_capacity[outgoing[layer][vertex]] = base_outgoing[vertex];
-        incoming_capacity[outgoing[layer][vertex]] = base_incoming[vertex];
-      }
-    }
-    for (const WorkEdge &edge : graph.edges()) {
-      if (!edge.negative_hop) {
-        continue;
-      }
-      for (std::size_t layer = 0; layer <= hop_bound; ++layer) {
-        ++outgoing_capacity[outgoing[layer][edge.from]];
-        ++incoming_capacity[outgoing[layer + 1][edge.to]];
-      }
-      for (std::size_t layer = 0; layer < hop_bound; ++layer) {
-        ++outgoing_capacity[incoming[layer + 1][edge.from]];
-        ++incoming_capacity[incoming[layer][edge.to]];
-      }
-    }
-    for (Vertex vertex = 0; vertex < n; ++vertex) {
-      for (std::size_t layer = 0; layer <= hop_bound; ++layer) {
-        ++outgoing_capacity[outgoing[layer][vertex]];
-        ++incoming_capacity[outgoing[layer + 1][vertex]];
-      }
-      for (std::size_t layer = 0; layer < hop_bound; ++layer) {
-        ++outgoing_capacity[incoming[layer + 1][vertex]];
-        ++incoming_capacity[incoming[layer][vertex]];
-      }
-    }
-    for (const EdgeId center_id : centers) {
-      const WorkEdge &center = graph.edge(center_id);
-      ++outgoing_capacity[incoming[0][center.from]];
-      ++incoming_capacity[outgoing[0][center.from]];
-    }
-    result.graph.reserve_adjacency(outgoing_capacity, incoming_capacity);
   }
 
   const auto add_reduced_edge = [&](Vertex from, Vertex to, Weight raw_weight,
@@ -4496,60 +4404,11 @@ build_strong_graph(const WorkGraph &graph, const std::vector<EdgeId> &centers,
   return result;
 }
 
-// The balanced layered searches only need distance and two epoch bits.  Using
-// SparseDistanceWorkspace here would also allocate path tags, parents, owner
-// IDs, roles, arc keys, and tree indices for every layered vertex even though
-// IncrementalDijkstra never reads any of them.
-class SearchDistanceWorkspace {
-public:
-  explicit SearchDistanceWorkspace(std::size_t vertex_count)
-      : distance_(vertex_count, 0), seen_epoch_(vertex_count, 0),
-        settled_epoch_(vertex_count, 0) {}
-
-  void begin_search() {
-    if (epoch_ == std::numeric_limits<std::uint64_t>::max()) {
-      std::fill(seen_epoch_.begin(), seen_epoch_.end(), 0);
-      std::fill(settled_epoch_.begin(), settled_epoch_.end(), 0);
-      epoch_ = 1;
-    } else {
-      ++epoch_;
-    }
-  }
-
-  [[nodiscard]] bool seen(Vertex vertex) const noexcept {
-    return seen_epoch_[vertex] == epoch_;
-  }
-
-  [[nodiscard]] bool settled(Vertex vertex) const noexcept {
-    return settled_epoch_[vertex] == epoch_;
-  }
-
-  [[nodiscard]] Weight distance(Vertex vertex) const {
-    if (!seen(vertex)) {
-      throw std::logic_error("requested an unseen search distance");
-    }
-    return distance_[vertex];
-  }
-
-  void set_distance(Vertex vertex, Weight distance) noexcept {
-    seen_epoch_[vertex] = epoch_;
-    distance_[vertex] = distance;
-  }
-
-  void mark_settled(Vertex vertex) noexcept { settled_epoch_[vertex] = epoch_; }
-
-private:
-  std::vector<Weight> distance_;
-  std::vector<std::uint64_t> seen_epoch_;
-  std::vector<std::uint64_t> settled_epoch_;
-  std::uint64_t epoch_ = 0;
-};
-
 class IncrementalDijkstra {
 public:
   IncrementalDijkstra(const WorkGraph &graph, Vertex source,
                       const InternedAnalysisWeights &vertex_weight,
-                      SearchDistanceWorkspace &workspace,
+                      EpochDistances &workspace,
                       AlmostLinearStats &stats, bool reverse = false)
       : graph_(graph), vertex_weight_(vertex_weight), workspace_(workspace),
         stats_(stats), reverse_(reverse) {
@@ -4581,7 +4440,7 @@ public:
     settled_vertices_.push_back(vertex);
     processed_weight_ += vertex_weight_[vertex];
 
-    const std::vector<EdgeId> &adjacent =
+    const EdgeSlice adjacent =
         reverse_ ? graph_.incoming_edges(vertex)
                  : graph_.outgoing_edges(vertex);
     for (const EdgeId id : adjacent) {
@@ -4637,7 +4496,7 @@ private:
 
   const WorkGraph &graph_;
   const InternedAnalysisWeights &vertex_weight_;
-  SearchDistanceWorkspace &workspace_;
+  EpochDistances &workspace_;
   AlmostLinearStats &stats_;
   bool reverse_ = false;
   std::vector<Vertex> settled_vertices_;
@@ -4658,8 +4517,8 @@ private:
 paired_strong_search(const WorkEdge &center, const StrongGraph &strong,
                      std::size_t center_index,
                      const InternedAnalysisWeights &prime_weight,
-                     SearchDistanceWorkspace &incoming_workspace,
-                     SearchDistanceWorkspace &outgoing_workspace,
+                     EpochDistances &incoming_workspace,
+                     EpochDistances &outgoing_workspace,
                      AlmostLinearStats &stats) {
   IncrementalDijkstra incoming(strong.graph, strong.bridge_tail[center_index],
                                prime_weight, incoming_workspace, stats, true);
@@ -4777,10 +4636,10 @@ strong_searches(WorkGraph &graph, const std::vector<EdgeId> &centers,
   std::vector<std::vector<std::pair<std::size_t, std::size_t>>>
       value_by_degree(lambda.size());
   for (Vertex vertex = 0; vertex < strong.graph.vertex_count(); ++vertex) {
-    const Vertex original = strong.projected_vertex[vertex];
+    const Vertex projected = strong.projected_vertex[vertex];
     const std::size_t degree = strong.graph.outgoing_edges(vertex).size() +
                                strong.graph.incoming_edges(vertex).size();
-    auto &variants = value_by_degree[original];
+    auto &variants = value_by_degree[projected];
     const auto found = std::find_if(
         variants.begin(), variants.end(),
         [&](const auto &entry) { return entry.first == degree; });
@@ -4789,7 +4648,7 @@ strong_searches(WorkGraph &graph, const std::vector<EdgeId> &centers,
       continue;
     }
     const std::size_t value_index = prime_weight.values.size();
-    prime_weight.values.push_back(twice_edges * lambda[original] +
+    prime_weight.values.push_back(twice_edges * lambda[projected] +
                                   AnalysisWeight(degree) * total_weight);
     variants.emplace_back(degree, value_index);
     prime_weight.index[vertex] = value_index;
@@ -4797,8 +4656,8 @@ strong_searches(WorkGraph &graph, const std::vector<EdgeId> &centers,
 
   std::vector<CenterSearch> searches;
   searches.reserve(centers.size());
-  SearchDistanceWorkspace incoming_workspace(strong.graph.vertex_count());
-  SearchDistanceWorkspace outgoing_workspace(strong.graph.vertex_count());
+  EpochDistances incoming_workspace(strong.graph.vertex_count());
+  EpochDistances outgoing_workspace(strong.graph.vertex_count());
   for (std::size_t index = 0; index < centers.size(); ++index) {
     CenterSearch current = paired_strong_search(
         graph.edge(centers[index]), strong, index, prime_weight,
@@ -4844,6 +4703,7 @@ build_fixing_instance(const WorkGraph &graph, const std::vector<EdgeId> &sample,
   }
 
   FixingInstance result;
+  constexpr const char *kOverflow = "fixing instance size overflow";
   std::size_t frozen_hops = 0;
   std::size_t level_zero_vertices = 0;
   for (const WorkEdge &edge : graph.edges()) {
@@ -4856,37 +4716,25 @@ build_fixing_instance(const WorkGraph &graph, const std::vector<EdgeId> &sample,
       ++level_zero_vertices;
     }
   }
-  const std::size_t copied_vertices =
-      checked_size_mul(copy_count, n, "fixing vertex count overflow");
-  const std::size_t bridge_vertices =
-      checked_size_mul(2, sample.size(), "fixing vertex count overflow");
+  // Every copy carries all of G. Each frozen hop and each level-zero vertex
+  // additionally gets one arc per forward and backward transition layer.
   const std::size_t fixing_vertices =
-      checked_size_add(copied_vertices, bridge_vertices,
-                       "fixing vertex count overflow");
-  std::size_t fixing_edges =
-      checked_size_mul(copy_count, graph.edge_count(),
-                       "fixing edge count overflow");
-  const std::size_t transition_count =
-      checked_size_mul(2, hop_bound, "fixing edge count overflow");
-  fixing_edges = checked_size_add(
-      fixing_edges,
-      checked_size_mul(transition_count, frozen_hops,
-                       "fixing edge count overflow"),
-      "fixing edge count overflow");
-  fixing_edges = checked_size_add(
-      fixing_edges,
-      checked_size_mul(transition_count, level_zero_vertices,
-                       "fixing edge count overflow"),
-      "fixing edge count overflow");
-  fixing_edges = checked_size_add(
-      fixing_edges,
-      checked_size_mul(3, sample.size(), "fixing edge count overflow"),
-      "fixing edge count overflow");
+      checked_size_add(checked_size_mul(copy_count, n, kOverflow),
+                       checked_size_mul(2, sample.size(), kOverflow),
+                       kOverflow);
+  const std::size_t fixing_edges = checked_size_add(
+      checked_size_add(
+          checked_size_mul(copy_count, graph.edge_count(), kOverflow),
+          checked_size_mul(
+              checked_size_mul(2, hop_bound, kOverflow),
+              checked_size_add(frozen_hops, level_zero_vertices, kOverflow),
+              kOverflow),
+          kOverflow),
+      checked_size_mul(3, sample.size(), kOverflow), kOverflow);
   result.graph.reserve_vertices(fixing_vertices);
   result.graph.reserve_edges(fixing_edges);
   result.graph.reserve_owners(
-      checked_size_mul(copy_count, graph.owner_count(),
-                       "fixing owner count overflow"));
+      checked_size_mul(copy_count, graph.owner_count(), kOverflow));
   std::vector<std::vector<Vertex>> copies(copy_count, std::vector<Vertex>(n));
   for (std::size_t copy = 0; copy < copy_count; ++copy) {
     for (Vertex vertex = 0; vertex < n; ++vertex) {
@@ -4946,55 +4794,6 @@ build_fixing_instance(const WorkGraph &graph, const std::vector<EdgeId> &sample,
     }
     return hop_bound + layer;
   };
-
-  {
-    std::vector<std::size_t> outgoing_capacity(result.graph.vertex_count(), 0);
-    std::vector<std::size_t> incoming_capacity(result.graph.vertex_count(), 0);
-    for (std::size_t copy = 0; copy < copy_count; ++copy) {
-      for (Vertex vertex = 0; vertex < n; ++vertex) {
-        outgoing_capacity[copies[copy][vertex]] =
-            graph.outgoing_edges(vertex).size();
-        incoming_capacity[copies[copy][vertex]] =
-            graph.incoming_edges(vertex).size();
-      }
-    }
-    for (const WorkEdge &edge : graph.edges()) {
-      if (!edge.negative_hop) {
-        continue;
-      }
-      ++outgoing_capacity[copies[0][edge.from]];
-      ++incoming_capacity[copies[forward_copy(1)][edge.to]];
-      for (std::size_t layer = 1; layer < hop_bound; ++layer) {
-        ++outgoing_capacity[copies[forward_copy(layer)][edge.from]];
-        ++incoming_capacity[copies[forward_copy(layer + 1)][edge.to]];
-        ++outgoing_capacity[copies[backward_copy(layer + 1)][edge.from]];
-        ++incoming_capacity[copies[backward_copy(layer)][edge.to]];
-      }
-      ++outgoing_capacity[copies[backward_copy(1)][edge.from]];
-      ++incoming_capacity[copies[0][edge.to]];
-    }
-    for (Vertex vertex = 0; vertex < n; ++vertex) {
-      if (graph.level(vertex) != 0) {
-        continue;
-      }
-      ++outgoing_capacity[copies[0][vertex]];
-      ++incoming_capacity[copies[forward_copy(1)][vertex]];
-      for (std::size_t layer = 1; layer < hop_bound; ++layer) {
-        ++outgoing_capacity[copies[forward_copy(layer)][vertex]];
-        ++incoming_capacity[copies[forward_copy(layer + 1)][vertex]];
-        ++outgoing_capacity[copies[backward_copy(layer + 1)][vertex]];
-        ++incoming_capacity[copies[backward_copy(layer)][vertex]];
-      }
-      ++outgoing_capacity[copies[backward_copy(1)][vertex]];
-      ++incoming_capacity[copies[0][vertex]];
-    }
-    for (const EdgeId edge_id : sample) {
-      const WorkEdge &center = graph.edge(edge_id);
-      ++outgoing_capacity[copies[forward_copy(hop_bound)][center.from]];
-      ++incoming_capacity[copies[backward_copy(hop_bound)][center.from]];
-    }
-    result.graph.reserve_adjacency(outgoing_capacity, incoming_capacity);
-  }
 
   for (std::size_t copy = 0; copy < copy_count; ++copy) {
     for (const WorkEdge &edge : graph.edges()) {
