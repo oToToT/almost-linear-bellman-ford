@@ -9,6 +9,21 @@
 #include <string>
 #include <vector>
 
+namespace albf {
+std::uint64_t count_preserved_boundaries_for_testing(
+    const DirectedGraph &graph, Vertex source,
+    const AlmostLinearOptions &options);
+
+void verify_directional_history_birth_transfer_for_testing();
+
+void verify_noncanonical_lazy_splice_for_testing();
+
+void verify_implicit_fixing_leaf_for_testing(
+    const DirectedGraph &graph, const std::vector<EdgeId> &sample,
+    std::size_t hop_bound, std::size_t base_negative_vertices,
+    std::uint64_t seed);
+}
+
 namespace {
 
 void require(bool condition, const std::string &message) {
@@ -137,6 +152,46 @@ void test_managed_frontier_rebuilds() {
           "managed-frontier fixture did not rebuild after reweighting");
   require(result.stats.shortcut_edges_added > 0,
           "managed-frontier fixture did not add shortcuts");
+}
+
+void test_owner_offset_is_part_of_boundary_tag() {
+  // Maintenance reaches an old boundary through its unchanged canonical
+  // tree path.  Its stored tag contains the outgoing owner's nonzero offset,
+  // while the tree path itself does not.
+  albf::DirectedGraph graph(18);
+  graph.add_edge(0, 1, -507);
+  graph.add_edge(3, 4, 489);
+  graph.add_edge(4, 5, -391);
+  graph.add_edge(13, 14, 290);
+  graph.add_edge(10, 2, -490);
+  graph.add_edge(11, 13, -603);
+  graph.add_edge(10, 11, 222);
+  graph.add_edge(2, 9, 258);
+  graph.add_edge(6, 15, -167);
+  graph.add_edge(13, 7, -1);
+  graph.add_edge(6, 8, 536);
+  graph.add_edge(9, 13, -62);
+  graph.add_edge(0, 10, -160);
+  graph.add_edge(8, 5, -490);
+  graph.add_edge(7, 6, 132);
+  graph.add_edge(5, 2, -168);
+  graph.add_edge(14, 13, -250);
+  graph.add_edge(0, 8, 30);
+  graph.add_edge(15, 0, 716);
+  graph.add_edge(14, 3, -256);
+  graph.add_edge(6, 13, -49);
+  albf::AlmostLinearOptions options;
+  options.random_seed = UINT64_C(776112876258772843);
+  options.branching_factor = 4;
+  options.hop_bound = 1;
+  options.base_negative_vertices = 1;
+  const albf::AlmostLinearResult result = require_matches_bellman_ford(
+      graph, 0, options, "managed boundary owner-tag offset");
+  require(result.stats.maintenance_rebuilds > 0,
+          "owner-tag fixture skipped maintenance");
+  require(albf::count_preserved_boundaries_for_testing(
+              graph, 0, options) > 0,
+          "an unchanged boundary was not recognized with its owner offset");
 }
 
 void test_boundary_witness_tree_intersection() {
@@ -271,6 +326,47 @@ void test_equal_weight_diamond_isolation() {
           "a fixed nonzero seed did not replay deterministically");
 }
 
+void test_boundary_edge_generations_are_distinct() {
+  // A maintained level-2 owner first has an outgoing boundary edge with one
+  // canonical label, then rebuilds the same endpoint with a different label
+  // while replacing another old boundary through it.  Exactness belongs to
+  // each removed edge generation, not merely to (owner, endpoint).
+  albf::DirectedGraph graph(12);
+  graph.add_edge(1, 8, 545);
+  graph.add_edge(7, 5, -177);
+  graph.add_edge(10, 4, 148);
+  graph.add_edge(8, 11, -535);
+  graph.add_edge(5, 6, -406);
+  graph.add_edge(6, 5, 437);
+  graph.add_edge(5, 10, 147);
+  graph.add_edge(10, 2, 29);
+  graph.add_edge(2, 3, -445);
+  graph.add_edge(6, 4, 611);
+  graph.add_edge(5, 9, 138);
+  graph.add_edge(9, 10, -13);
+  graph.add_edge(11, 6, 10);
+  graph.add_edge(7, 8, 5);
+  graph.add_edge(3, 5, 394);
+  graph.add_edge(0, 2, -38);
+  graph.add_edge(10, 1, -356);
+  graph.add_edge(4, 11, -555);
+  graph.add_edge(9, 7, 111);
+
+  albf::AlmostLinearOptions options;
+  options.random_seed = UINT64_C(6373616912399516135);
+  options.branching_factor = 5;
+  options.hop_bound = 1;
+  options.base_negative_vertices = 1;
+  const albf::AlmostLinearResult result = require_matches_bellman_ford(
+      graph, 0, options, "distinct boundary-edge generations");
+  require(result.stats.max_recursion_depth >= 2,
+          "boundary-generation fixture did not reach its level-2 owner");
+  require(result.stats.maintenance_rebuilds > 0 &&
+              result.stats.maintenance_tree_nodes_pruned > 0 &&
+              result.stats.maintenance_tree_arc_splices > 0,
+          "boundary-generation fixture skipped maintained-tree replacement");
+}
+
 void test_all_nonnegative() {
   albf::DirectedGraph graph(7);
   graph.add_edge(0, 1, 9);
@@ -293,6 +389,55 @@ void test_all_nonnegative() {
           "normalization discarded a nonnegative parallel occurrence");
   require(result.sssp.distance[6].kind == albf::DistanceKind::unreachable,
           "isolated vertex must be unreachable");
+}
+
+void test_edgeless_reachable_instance() {
+  albf::DirectedGraph graph(64);
+  constexpr albf::Vertex source = 17;
+  const albf::AlmostLinearOptions options =
+      practical_options(UINT64_C(0xed6e1e55), 2);
+
+  const albf::AlmostLinearResult result =
+      albf::almost_linear_bellman_ford(graph, source, options);
+  require_same_result(result.sssp, albf::bellman_ford(graph, source),
+                      "edgeless reachable instance");
+  require(result.stats.recursion_tree_input_edges == 0,
+          "edgeless instance materialized an internal edge");
+  require(result.sssp.distance[source].kind == albf::DistanceKind::finite &&
+              result.sssp.distance[source].value == 0,
+          "edgeless source label");
+}
+
+void test_billion_vertex_sparse_api() {
+  constexpr std::size_t vertex_count = 1000000000;
+  constexpr albf::Vertex source = vertex_count - 10;
+  constexpr albf::Vertex middle = 17;
+  constexpr albf::Vertex target = vertex_count / 2;
+  albf::DirectedGraph graph(vertex_count);
+  graph.add_edge(source, middle, -2);
+  graph.add_edge(middle, target, 5);
+  // This unreachable component must not enter the compact recursive instance.
+  graph.add_edge(100, 101, -4);
+  graph.add_edge(101, 100, 1);
+
+  const albf::SparseAlmostLinearResult result =
+      albf::almost_linear_bellman_ford_sparse(
+          graph, source, practical_options(UINT64_C(0xb11110), 2));
+  require(result.sssp.status == albf::SsspStatus::success,
+          "billion-vertex sparse status");
+  require(result.sssp.distance.size() == 3,
+          "billion-vertex sparse label count");
+  require(result.sssp.distance[0].vertex == middle &&
+              result.sssp.distance[0].distance == -2 &&
+              result.sssp.distance[1].vertex == target &&
+              result.sssp.distance[1].distance == 3 &&
+              result.sssp.distance[2].vertex == source &&
+              result.sssp.distance[2].distance == 0,
+          "billion-vertex sparse labels");
+  require(result.stats.peak_vertices < 100,
+          "sparse API allocated by declared vertex universe");
+  require(result.stats.recursion_tree_input_edges == 2,
+          "sparse API retained unreachable edges");
 }
 
 void test_default_parameter_schedule() {
@@ -495,6 +640,35 @@ albf::DirectedGraph random_potential_graph(std::mt19937_64 &random,
   return graph;
 }
 
+void test_implicit_fixing_leaf_matches_explicit() {
+  std::mt19937_64 random(UINT64_C(0x1f1c17eaf));
+  for (std::size_t trial = 0; trial < 64; ++trial) {
+    const std::size_t vertex_count = 4 + random() % 7;
+    const albf::DirectedGraph graph =
+        random_potential_graph(random, vertex_count);
+    std::vector<albf::EdgeId> negative;
+    for (albf::EdgeId id = 0; id < graph.edge_count(); ++id) {
+      if (graph.edge(id).weight < 0) {
+        negative.push_back(id);
+      }
+    }
+    require(!negative.empty(),
+            "fixing-leaf differential fixture has no negative edge");
+    negative.resize(std::min<std::size_t>(negative.size(), 4));
+    albf::verify_implicit_fixing_leaf_for_testing(
+        graph, negative, 2 + trial % 3, negative.size(),
+        UINT64_C(0x1f1c00000) + trial);
+  }
+
+  albf::DirectedGraph negative_cycle(4);
+  const albf::EdgeId first = negative_cycle.add_edge(0, 1, -3);
+  const albf::EdgeId second = negative_cycle.add_edge(1, 0, -2);
+  negative_cycle.add_edge(1, 2, 1);
+  negative_cycle.add_edge(2, 3, 0);
+  albf::verify_implicit_fixing_leaf_for_testing(
+      negative_cycle, {first, second}, 3, 2, UINT64_C(0xc1c1ef));
+}
+
 void test_random_potential_graphs() {
   std::mt19937_64 random(UINT64_C(0x5eed1234));
   std::size_t recursive_cases = 0;
@@ -624,16 +798,23 @@ int main() {
   try {
     test_recursive_potential_graph();
     test_managed_frontier_rebuilds();
+    test_owner_offset_is_part_of_boundary_tag();
     test_boundary_witness_tree_intersection();
     test_higher_tree_path_splicing();
+    albf::verify_directional_history_birth_transfer_for_testing();
+    albf::verify_noncanonical_lazy_splice_for_testing();
     test_equal_weight_diamond_isolation();
+    test_boundary_edge_generations_are_distinct();
     test_all_nonnegative();
+    test_edgeless_reachable_instance();
+    test_billion_vertex_sparse_api();
     test_default_parameter_schedule();
     test_default_schedule_stays_in_base_case();
     test_iterative_shortcutting_regime();
     test_unreachable_negative_cycle();
     test_reachable_negative_cycle();
     test_parallel_and_zero_self_edges();
+    test_implicit_fixing_leaf_matches_explicit();
     test_random_potential_graphs();
     test_random_integer_graphs();
     test_random_reachable_negative_cycles();

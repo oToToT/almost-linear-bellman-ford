@@ -2,6 +2,7 @@
 
 #include "albf/graph.hpp"
 
+#include <cstdint>
 #include <limits>
 #include <stdexcept>
 #include <vector>
@@ -30,6 +31,27 @@ struct SsspResult {
   // negative cycle may leave this empty; Bellman-Ford additionally returns
   // the exact downstream negative-infinity closure.
   std::vector<DistanceLabel> distance;
+};
+
+struct VertexDistance {
+  Vertex vertex = 0;
+  Weight distance = 0;
+};
+
+// Source-reachable finite labels in increasing vertex order. On success every
+// omitted vertex is unreachable. A negative-cycle result has no labels.
+struct SparseSsspResult {
+  SsspStatus status = SsspStatus::success;
+  std::vector<VertexDistance> distance;
+};
+
+struct BellmanFordStats {
+  // Number of complete relaxation sweeps over graph.edges(). A terminating
+  // sweep that makes no change is included.
+  std::uint64_t relaxation_passes = 0;
+  // Every edge inspected by a relaxation sweep, the negative-cycle witness
+  // scan, or the downstream-closure traversal.
+  std::uint64_t edge_scans = 0;
 };
 
 [[nodiscard]] inline Weight checked_weight_add(Weight left, Weight right) {
@@ -73,5 +95,8 @@ struct SsspResult {
 // std::overflow_error if a path-weight calculation exceeds Weight's range.
 [[nodiscard]] SsspResult bellman_ford(const DirectedGraph &graph,
                                       Vertex source);
+// Resets stats on entry and returns the same result as the two-argument API.
+[[nodiscard]] SsspResult bellman_ford(const DirectedGraph &graph, Vertex source,
+                                      BellmanFordStats &stats);
 
 } // namespace albf

@@ -26,6 +26,8 @@ target_link_libraries(albf_benchmark PRIVATE albf)
 albf_enable_warnings(albf_benchmark)
 
 if(BUILD_TESTING)
+    target_compile_definitions(albf PRIVATE ALBF_TESTING=1)
+
     add_executable(bellman_ford_test tests/bellman_ford_test.cpp)
     target_link_libraries(bellman_ford_test PRIVATE albf)
     albf_enable_warnings(bellman_ford_test)

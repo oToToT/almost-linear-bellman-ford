@@ -19,14 +19,19 @@ namespace albf {
 // h=Theta(log^10 n). It eventually dominates every fixed polylogarithm, while
 // its product over O(sqrt(log n)) recursion levels is
 //   h^O(sqrt(log n)) = 2^O(log^(3/4) n) = n^o(1).
-// Thus the explicit layered factors preserve the m^{1+o(1)} recurrence.
+// The implementation's core/history potential and ghost insertion-capacity
+// accounting keeps copied shortcut/tree state within that root-input bound
+// under the explicit proof assumptions in docs/implementation-notes.md.
 //
-// A recursive instance with k frozen negative-hop arcs materializes only
-// min(h,max(k,1)) strong layers; the fixing construction uses one additional
-// layer for its asymmetric h/h+1 sides. This is an exact finite-hop clamp on
-// instances without reachable negative cycles, not a hybrid fallback.
-// The wider exact base is still 2^O(sqrt(log n)) and avoids costly recursive
-// layered instances without changing the m^{1+o(1)} bound.
+// Let h_effective=min(h,max(k,1)) for k frozen negative-hop arcs. StrongGraph
+// physically materializes 2*h_effective+3 copies. Fixing uses h_effective+1
+// on each asymmetric side and has the same logical copy count; an
+// already-terminal fixing child is evaluated implicitly, while a nonterminal
+// child remains materialized. This is an exact finite-hop clamp on instances
+// without reachable negative cycles, not a hybrid fallback.
+// The wider exact base is still 2^O(sqrt(log n)); it trades more leaf work for
+// fewer recursive layered instances while keeping the leaf routine within a
+// subpolynomial factor of its local logical input.
 //
 // Explicit values are useful for structural tests. They are reported as
 // overrides because the library cannot infer how one value scales with n.
@@ -47,13 +52,17 @@ struct AlmostLinearStats {
   std::uint64_t recursion_calls = 0;
   std::uint64_t max_recursion_depth = 0;
   std::uint64_t shortcut_rounds = 0;
-  // Maxima for any one WorkGraph observed by the solver, not aggregate live
-  // memory across temporary graphs.
+  // Maxima for any one logical graph-shaped state, not aggregate live memory.
+  // A streamed terminal fixing product contributes the size of the equivalent
+  // explicit product even though that product is never allocated. The dense
+  // overload includes its declared public graph/output universe here.
   std::size_t peak_vertices = 0;
   std::size_t peak_edges = 0;
   std::size_t peak_maintenance_tree_nodes = 0;
 
-  // Search volume; wall time remains the total-work measurement.
+  // Search examinations actually performed by explicit or synthesized search
+  // routines. This excludes construction, normalization, copying, indexing,
+  // and owner/tree maintenance; wall time remains the total-work measurement.
   std::uint64_t edge_scans = 0;
   std::uint64_t shortcut_edges_added = 0;
   std::uint64_t auxiliary_shortcut_edges_added = 0;
@@ -77,14 +86,28 @@ struct AlmostLinearResult {
   AlmostLinearStats stats;
 };
 
+struct SparseAlmostLinearResult {
+  SparseSsspResult sssp;
+  AlmostLinearStats stats;
+};
+
 // Integer-only implementation of the recursive shortcutting algorithm in
-// arXiv:2607.19346v1. The default H schedule above preserves the paper's
-// m^{1+o(1)} recurrence under its fixed-E_0 accounting and canonical-path
-// event, for the proved operation-bound scope of inputs without a reachable
-// negative cycle. The fixed-width isolation tags are a finite-machine
-// instantiation rather than the paper's arbitrary-constant high-probability
-// parameter. Explicit nonzero tuning parameters are intended for tests and
-// finite-size engineering runs.
+// arXiv:2607.19346v1. The cross-recursion algebra gives m^{1+o(1)} work and
+// space on a source-reachable instance without a negative cycle conditional
+// on the uniform local core-potential and current-owner ghost-capacity bounds
+// stated in docs/complexity-audit.md. Neither local bound is completely proved
+// by the v1 text or this repository; this is not an unconditional or
+// machine-checked complexity theorem. Managed replacements preserve their
+// complete (weight,tag) labels through per-owner direction offsets.
+//
+// The dense overload necessarily takes Omega(n) time and space to return n
+// labels; the sparse overload below omits unreachable labels. Isolation tags
+// contain 192 random bits in a checked 256-bit accumulator. Detected
+// collisions restart, but this fixed-width finite-machine mechanism is not the
+// paper's arbitrary-constant asymptotic failure parameter. Reachable
+// negative-cycle reporting is a tested extension whose completeness is
+// outside the proof scope. Explicit nonzero tuning parameters are intended
+// for structural tests and finite-size engineering runs.
 //
 // Exact arithmetic is checked in Weight, and the internal isolation-label
 // accumulator is checked separately. The function throws overflow_error if a
@@ -94,5 +117,13 @@ struct AlmostLinearResult {
 [[nodiscard]] AlmostLinearResult
 almost_linear_bellman_ford(const DirectedGraph &graph, Vertex source,
                            const AlmostLinearOptions &options = {});
+
+// Runs the same shortcutting algorithm but returns only finite
+// source-reachable labels. Unlike the dense overload, its graph-indexing and
+// result storage do not depend on the declared vertex universe. This is the
+// appropriate API when vertex IDs are sparse or vertex_count() is enormous.
+[[nodiscard]] SparseAlmostLinearResult
+almost_linear_bellman_ford_sparse(const DirectedGraph &graph, Vertex source,
+                                  const AlmostLinearOptions &options = {});
 
 } // namespace albf

@@ -64,11 +64,14 @@ struct RawRun {
   std::size_t edges = 0;
   std::size_t negative_edges = 0;
   std::size_t negative_vertices = 0;
+  bool almost_linear_used_recursion = false;
   std::size_t sample = 0;
   std::uint64_t graph_seed = 0;
   std::uint64_t algorithm_seed = 0;
   double seconds = 0.0;
   double bellman_ford_seconds = 0.0;
+  std::uint64_t bellman_ford_passes = 0;
+  std::uint64_t bellman_ford_edge_scans = 0;
   std::uint64_t edge_scans = 0;
   std::uint64_t recursion_input_edges = 0;
   std::uint64_t recursion_input_tree_nodes = 0;
@@ -122,6 +125,9 @@ void print_usage(std::ostream &output) {
       << "Reproducible integer-only scaling benchmark. Every timed result is\n"
       << "checked against Bellman-Ford before it is emitted. CSV is written\n"
       << "to stdout; min/median/max measurements and log slopes go to stderr.\n"
+      << "The shared public adjacency index is built before timing. ALBF's\n"
+      << "edge_scans field counts search adjacency, not normalization/tree\n"
+      << "passes; Bellman-Ford's counter covers all of its edge inspections.\n"
       << "\n"
       << "Options:\n"
       << "  --family chain|random|both  graph families (default: both)\n"
@@ -446,6 +452,7 @@ void warm_up(const Configuration &configuration) {
       configuration.master_seed, UINT64_C(0x5741524d414c474f), 0);
   const GeneratedGraph generated =
       generate_graph(vertices, edges, graph_seed, GraphFamily::negative_chain);
+  generated.graph.prepare_adjacency();
   const albf::SsspResult reference = albf::bellman_ford(generated.graph, 0);
   albf::AlmostLinearOptions options =
       benchmark_options(algorithm_seed, configuration);
@@ -550,8 +557,9 @@ void print_sample_summary(std::string_view metric,
 
 void print_csv_header() {
   std::cout << "mode,b,h,base,family,n,m,negative_edges,negative_vertices,"
-               "sample,graph_seed,algorithm_seed,"
-               "seconds,bellman_ford_seconds,edge_scans,"
+               "almost_linear_used_recursion,sample,graph_seed,algorithm_seed,"
+               "seconds,bellman_ford_seconds,bellman_ford_passes,"
+               "bellman_ford_edge_scans,edge_scans,"
                "recursion_input_edges,recursion_input_tree_nodes,"
                "peak_edges,peak_tree_nodes,recursion_calls,shortcut_rounds,"
                "uniform_closures_skipped,max_recursion_depth,"
@@ -568,10 +576,13 @@ void print_csv_row(const RawRun &run) {
             << run.base_negative_vertices << ',' << family_name(run.family)
             << ',' << run.vertices << ',' << run.edges << ','
             << run.negative_edges << ',' << run.negative_vertices << ','
+            << (run.almost_linear_used_recursion ? "true" : "false") << ','
             << run.sample << ',' << run.graph_seed << ','
             << run.algorithm_seed << ','
             << std::setprecision(12) << run.seconds << ','
-            << run.bellman_ford_seconds << ',' << run.edge_scans << ','
+            << run.bellman_ford_seconds << ',' << run.bellman_ford_passes
+            << ',' << run.bellman_ford_edge_scans << ',' << run.edge_scans
+            << ','
             << run.recursion_input_edges << ','
             << run.recursion_input_tree_nodes << ',' << run.peak_edges << ','
             << run.peak_tree_nodes << ',' << run.recursion_calls << ','
@@ -589,11 +600,26 @@ void run_family(const Configuration &configuration, GraphFamily family) {
   std::vector<double> fitted_edges;
   std::vector<double> fitted_times;
   std::vector<double> fitted_bellman_ford_times;
+  std::vector<double> fitted_bellman_ford_passes;
+  std::vector<double> fitted_bellman_ford_scans;
   std::vector<double> fitted_scans;
   std::vector<double> fitted_recursion_edges;
   std::vector<double> fitted_recursion_tree_nodes;
   std::vector<double> fitted_peak_edges;
   std::vector<double> fitted_peak_tree_nodes;
+  // Global fits use per-size medians over only the samples that actually
+  // entered shortcut recursion. The vectors above remain all-sample medians
+  // for the adjacent-size diagnostics printed during the run.
+  std::vector<double> recursive_fitted_edges;
+  std::vector<double> recursive_fitted_times;
+  std::vector<double> recursive_fitted_bellman_ford_times;
+  std::vector<double> recursive_fitted_bellman_ford_passes;
+  std::vector<double> recursive_fitted_bellman_ford_scans;
+  std::vector<double> recursive_fitted_scans;
+  std::vector<double> recursive_fitted_recursion_edges;
+  std::vector<double> recursive_fitted_recursion_tree_nodes;
+  std::vector<double> recursive_fitted_peak_edges;
+  std::vector<double> recursive_fitted_peak_tree_nodes;
   const std::size_t family_parity =
       family == GraphFamily::negative_chain ? 0U : 1U;
   Coverage coverage;
@@ -604,11 +630,22 @@ void run_family(const Configuration &configuration, GraphFamily family) {
     const std::size_t edges = target_edge_count(configuration, vertices);
     std::vector<double> times;
     std::vector<double> bellman_ford_times;
+    std::vector<double> bellman_ford_passes;
+    std::vector<double> bellman_ford_scans;
     std::vector<double> scans;
     std::vector<double> recursion_edges;
     std::vector<double> recursion_tree_nodes;
     std::vector<double> peak_edges;
     std::vector<double> peak_tree_nodes;
+    std::vector<double> recursive_times;
+    std::vector<double> recursive_bellman_ford_times;
+    std::vector<double> recursive_bellman_ford_passes;
+    std::vector<double> recursive_bellman_ford_scans;
+    std::vector<double> recursive_scans;
+    std::vector<double> recursive_recursion_edges;
+    std::vector<double> recursive_recursion_tree_nodes;
+    std::vector<double> recursive_peak_edges;
+    std::vector<double> recursive_peak_tree_nodes;
 
     for (std::size_t sample = 0; sample < configuration.samples; ++sample) {
       const std::uint64_t key = sample_key(family, vertices, sample);
@@ -618,16 +655,19 @@ void run_family(const Configuration &configuration, GraphFamily family) {
           configuration.master_seed, UINT64_C(0x414c474f), key);
       const GeneratedGraph generated =
           generate_graph(vertices, edges, graph_seed, family);
+      generated.graph.prepare_adjacency();
 
       const albf::AlmostLinearOptions options =
           benchmark_options(algorithm_seed, configuration);
       albf::SsspResult reference;
+      albf::BellmanFordStats reference_stats;
       albf::AlmostLinearResult result;
       double reference_seconds = 0.0;
       double seconds = 0.0;
       const auto time_reference = [&] {
         const auto start = std::chrono::steady_clock::now();
-        reference = albf::bellman_ford(generated.graph, 0);
+        reference =
+            albf::bellman_ford(generated.graph, 0, reference_stats);
         const auto stop = std::chrono::steady_clock::now();
         reference_seconds =
             std::chrono::duration<double>(stop - start).count();
@@ -657,9 +697,14 @@ void run_family(const Configuration &configuration, GraphFamily family) {
       require_parameter_mode(result, asymptotic_schedule(configuration));
       verify_equal(result.sssp, reference);
       coverage.observe(result.stats);
+      const bool used_recursion = result.stats.max_recursion_depth != 0;
 
       times.push_back(seconds);
       bellman_ford_times.push_back(reference_seconds);
+      bellman_ford_passes.push_back(
+          static_cast<double>(reference_stats.relaxation_passes));
+      bellman_ford_scans.push_back(
+          static_cast<double>(reference_stats.edge_scans));
       scans.push_back(static_cast<double>(result.stats.edge_scans));
       recursion_edges.push_back(
           static_cast<double>(result.stats.recursion_tree_input_edges));
@@ -668,6 +713,24 @@ void run_family(const Configuration &configuration, GraphFamily family) {
       peak_edges.push_back(static_cast<double>(result.stats.peak_edges));
       peak_tree_nodes.push_back(
           static_cast<double>(result.stats.peak_maintenance_tree_nodes));
+      if (used_recursion) {
+        recursive_times.push_back(seconds);
+        recursive_bellman_ford_times.push_back(reference_seconds);
+        recursive_bellman_ford_passes.push_back(
+            static_cast<double>(reference_stats.relaxation_passes));
+        recursive_bellman_ford_scans.push_back(
+            static_cast<double>(reference_stats.edge_scans));
+        recursive_scans.push_back(
+            static_cast<double>(result.stats.edge_scans));
+        recursive_recursion_edges.push_back(
+            static_cast<double>(result.stats.recursion_tree_input_edges));
+        recursive_recursion_tree_nodes.push_back(static_cast<double>(
+            result.stats.recursion_tree_input_maintenance_nodes));
+        recursive_peak_edges.push_back(
+            static_cast<double>(result.stats.peak_edges));
+        recursive_peak_tree_nodes.push_back(
+            static_cast<double>(result.stats.peak_maintenance_tree_nodes));
+      }
       print_csv_row(RawRun{result.stats.asymptotic_parameters,
                            family,
                            result.stats.branching_factor,
@@ -677,11 +740,14 @@ void run_family(const Configuration &configuration, GraphFamily family) {
                            edges,
                            generated.negative_edges,
                            generated.negative_vertices,
+                           used_recursion,
                            sample,
                            graph_seed,
                            algorithm_seed,
                            seconds,
                            reference_seconds,
+                           reference_stats.relaxation_passes,
+                           reference_stats.edge_scans,
                            result.stats.edge_scans,
                            result.stats.recursion_tree_input_edges,
                            result.stats
@@ -701,6 +767,9 @@ void run_family(const Configuration &configuration, GraphFamily family) {
 
     const SampleSummary time_summary = summarize(times);
     const SampleSummary reference_summary = summarize(bellman_ford_times);
+    const SampleSummary reference_pass_summary =
+        summarize(bellman_ford_passes);
+    const SampleSummary reference_scan_summary = summarize(bellman_ford_scans);
     const SampleSummary scan_summary = summarize(scans);
     const SampleSummary recursion_edge_summary = summarize(recursion_edges);
     const SampleSummary recursion_tree_summary =
@@ -710,9 +779,12 @@ void run_family(const Configuration &configuration, GraphFamily family) {
     std::cerr << std::fixed << std::setprecision(6)
               << "summary family=" << family_name(family)
               << " n=" << vertices << " m=" << edges
-              << " samples=" << configuration.samples;
+              << " samples=" << configuration.samples
+              << " sample_scope=all_samples";
     print_sample_summary("seconds", time_summary);
     print_sample_summary("bellman_ford_seconds", reference_summary);
+    print_sample_summary("bellman_ford_passes", reference_pass_summary);
+    print_sample_summary("bellman_ford_edge_scans", reference_scan_summary);
     print_sample_summary("edge_scans", scan_summary);
     print_sample_summary("recursion_input_edges", recursion_edge_summary);
     print_sample_summary("recursion_input_tree_nodes", recursion_tree_summary);
@@ -720,10 +792,81 @@ void run_family(const Configuration &configuration, GraphFamily family) {
     print_sample_summary("peak_tree_nodes", peak_tree_summary);
     std::cerr << '\n';
 
+    if (recursive_times.empty()) {
+      std::cerr << "fit_subset family=" << family_name(family)
+                << " n=" << vertices << " m=" << edges
+                << " recursive_samples=0"
+                << " total_samples=" << configuration.samples
+                << " included=no"
+                << " reason=no_sample_used_shortcut_recursion\n";
+    } else {
+      const SampleSummary recursive_time_summary = summarize(recursive_times);
+      const SampleSummary recursive_reference_summary =
+          summarize(recursive_bellman_ford_times);
+      const SampleSummary recursive_reference_pass_summary =
+          summarize(recursive_bellman_ford_passes);
+      const SampleSummary recursive_reference_scan_summary =
+          summarize(recursive_bellman_ford_scans);
+      const SampleSummary recursive_scan_summary = summarize(recursive_scans);
+      const SampleSummary recursive_recursion_edge_summary =
+          summarize(recursive_recursion_edges);
+      const SampleSummary recursive_recursion_tree_summary =
+          summarize(recursive_recursion_tree_nodes);
+      const SampleSummary recursive_peak_edge_summary =
+          summarize(recursive_peak_edges);
+      const SampleSummary recursive_peak_tree_summary =
+          summarize(recursive_peak_tree_nodes);
+
+      std::cerr << std::fixed << std::setprecision(6)
+                << "fit_subset family=" << family_name(family)
+                << " n=" << vertices << " m=" << edges
+                << " recursive_samples=" << recursive_times.size()
+                << " total_samples=" << configuration.samples
+                << " included=yes"
+                << " mixed="
+                << (recursive_times.size() == configuration.samples ? "no"
+                                                                    : "yes");
+      print_sample_summary("seconds", recursive_time_summary);
+      print_sample_summary("bellman_ford_seconds",
+                           recursive_reference_summary);
+      print_sample_summary("bellman_ford_passes",
+                           recursive_reference_pass_summary);
+      print_sample_summary("bellman_ford_edge_scans",
+                           recursive_reference_scan_summary);
+      print_sample_summary("edge_scans", recursive_scan_summary);
+      print_sample_summary("recursion_input_edges",
+                           recursive_recursion_edge_summary);
+      print_sample_summary("recursion_input_tree_nodes",
+                           recursive_recursion_tree_summary);
+      print_sample_summary("peak_edges", recursive_peak_edge_summary);
+      print_sample_summary("peak_tree_nodes", recursive_peak_tree_summary);
+      std::cerr << '\n';
+
+      recursive_fitted_edges.push_back(static_cast<double>(edges));
+      recursive_fitted_times.push_back(recursive_time_summary.median);
+      recursive_fitted_bellman_ford_times.push_back(
+          recursive_reference_summary.median);
+      recursive_fitted_bellman_ford_passes.push_back(
+          recursive_reference_pass_summary.median);
+      recursive_fitted_bellman_ford_scans.push_back(
+          recursive_reference_scan_summary.median);
+      recursive_fitted_scans.push_back(recursive_scan_summary.median);
+      recursive_fitted_recursion_edges.push_back(
+          recursive_recursion_edge_summary.median);
+      recursive_fitted_recursion_tree_nodes.push_back(
+          recursive_recursion_tree_summary.median);
+      recursive_fitted_peak_edges.push_back(
+          recursive_peak_edge_summary.median);
+      recursive_fitted_peak_tree_nodes.push_back(
+          recursive_peak_tree_summary.median);
+    }
+
     fitted_vertices.push_back(vertices);
     fitted_edges.push_back(static_cast<double>(edges));
     fitted_times.push_back(time_summary.median);
     fitted_bellman_ford_times.push_back(reference_summary.median);
+    fitted_bellman_ford_passes.push_back(reference_pass_summary.median);
+    fitted_bellman_ford_scans.push_back(reference_scan_summary.median);
     fitted_scans.push_back(scan_summary.median);
     fitted_recursion_edges.push_back(recursion_edge_summary.median);
     fitted_recursion_tree_nodes.push_back(recursion_tree_summary.median);
@@ -739,6 +882,7 @@ void run_family(const Configuration &configuration, GraphFamily family) {
       };
       std::cerr << std::fixed << std::setprecision(6)
                 << "local_slope family=" << family_name(family)
+                << " sample_scope=all_samples"
                 << " from_n=" << fitted_vertices[previous]
                 << " to_n=" << fitted_vertices[current]
                 << " from_m="
@@ -747,6 +891,10 @@ void run_family(const Configuration &configuration, GraphFamily family) {
                 << " seconds=" << slope(fitted_times)
                 << " bellman_ford_seconds="
                 << slope(fitted_bellman_ford_times)
+                << " bellman_ford_passes="
+                << slope(fitted_bellman_ford_passes)
+                << " bellman_ford_edge_scans="
+                << slope(fitted_bellman_ford_scans)
                 << " edge_scans=" << slope(fitted_scans)
                 << " recursion_input_edges="
                 << slope(fitted_recursion_edges)
@@ -758,26 +906,39 @@ void run_family(const Configuration &configuration, GraphFamily family) {
     }
   }
 
-  if (fitted_edges.size() >= 2) {
-    const LogFit time = log_fit_if_positive(fitted_edges, fitted_times);
-    const LogFit bellman_ford =
-        log_fit_if_positive(fitted_edges, fitted_bellman_ford_times);
-    const LogFit scan = log_fit(fitted_edges, fitted_scans);
+  if (recursive_fitted_edges.size() >= 2) {
+    const LogFit time =
+        log_fit_if_positive(recursive_fitted_edges, recursive_fitted_times);
+    const LogFit bellman_ford = log_fit_if_positive(
+        recursive_fitted_edges, recursive_fitted_bellman_ford_times);
+    const LogFit bellman_ford_passes = log_fit_if_positive(
+        recursive_fitted_edges, recursive_fitted_bellman_ford_passes);
+    const LogFit bellman_ford_scans = log_fit_if_positive(
+        recursive_fitted_edges, recursive_fitted_bellman_ford_scans);
+    const LogFit scan =
+        log_fit(recursive_fitted_edges, recursive_fitted_scans);
     const LogFit recursion_edges =
-        log_fit_if_positive(fitted_edges, fitted_recursion_edges);
-    const LogFit recursion_tree_nodes =
-        log_fit_if_positive(fitted_edges, fitted_recursion_tree_nodes);
+        log_fit_if_positive(recursive_fitted_edges,
+                            recursive_fitted_recursion_edges);
+    const LogFit recursion_tree_nodes = log_fit_if_positive(
+        recursive_fitted_edges, recursive_fitted_recursion_tree_nodes);
     const LogFit peak_edges =
-        log_fit_if_positive(fitted_edges, fitted_peak_edges);
-    const LogFit peak_tree_nodes =
-        log_fit_if_positive(fitted_edges, fitted_peak_tree_nodes);
+        log_fit_if_positive(recursive_fitted_edges,
+                            recursive_fitted_peak_edges);
+    const LogFit peak_tree_nodes = log_fit_if_positive(
+        recursive_fitted_edges, recursive_fitted_peak_tree_nodes);
     std::cerr << std::fixed << std::setprecision(6)
               << "log_fit family=" << family_name(family)
-              << " points=" << fitted_edges.size()
+              << " sample_scope=recursive_only"
+              << " points=" << recursive_fitted_edges.size()
               << " time_slope=" << time.slope
               << " time_r2=" << time.r_squared
               << " bellman_ford_time_slope=" << bellman_ford.slope
               << " bellman_ford_time_r2=" << bellman_ford.r_squared
+              << " bellman_ford_pass_slope=" << bellman_ford_passes.slope
+              << " bellman_ford_pass_r2=" << bellman_ford_passes.r_squared
+              << " bellman_ford_scan_slope=" << bellman_ford_scans.slope
+              << " bellman_ford_scan_r2=" << bellman_ford_scans.r_squared
               << " scan_slope=" << scan.slope
               << " scan_r2=" << scan.r_squared
               << " recursion_input_edges_slope=" << recursion_edges.slope
@@ -790,6 +951,11 @@ void run_family(const Configuration &configuration, GraphFamily family) {
               << " peak_edges_r2=" << peak_edges.r_squared
               << " peak_tree_nodes_slope=" << peak_tree_nodes.slope
               << " peak_tree_nodes_r2=" << peak_tree_nodes.r_squared << '\n';
+  } else {
+    std::cerr << "log_fit_unavailable family=" << family_name(family)
+              << " sample_scope=recursive_only"
+              << " recursive_sizes=" << recursive_fitted_edges.size()
+              << " required_recursive_sizes=2\n";
   }
 
   // Say plainly which parts of the algorithm these numbers measured. Section
@@ -843,8 +1009,9 @@ int run(const Configuration &configuration) {
             << " (--hop-bound, --branching-factor, and --base are explicit "
                "parameter overrides); "
                "every row is verified against Bellman-Ford\n"
-            << "Slopes use m and are diagnostics, not complexity proofs; nan "
-               "means a zero median made the log undefined.\n";
+            << "Global fits use m and recursive samples only; adjacent-size "
+               "slopes use all samples. Both are diagnostics, not complexity "
+               "proofs; nan means a zero median made the log undefined.\n";
   print_csv_header();
   for (const GraphFamily family : selected_families(configuration.families)) {
     run_family(configuration, family);

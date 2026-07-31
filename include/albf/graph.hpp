@@ -1,7 +1,9 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <numeric>
 #include <stdexcept>
 #include <vector>
 
@@ -17,14 +19,49 @@ struct Edge {
     Weight weight;
 };
 
+// Non-owning contiguous edge-ID range. Empty ranges carry no pointer, avoiding
+// pointer arithmetic on a null data() value.
+class EdgeIdRange {
+public:
+    EdgeIdRange() = default;
+
+    EdgeIdRange(const EdgeId* first, std::size_t size)
+        : first_(first), size_(size) {}
+
+    [[nodiscard]] const EdgeId* begin() const noexcept {
+        return first_;
+    }
+
+    [[nodiscard]] const EdgeId* end() const noexcept {
+        return size_ == 0 ? first_ : first_ + size_;
+    }
+
+    [[nodiscard]] std::size_t size() const noexcept {
+        return size_;
+    }
+
+    [[nodiscard]] bool empty() const noexcept {
+        return size_ == 0;
+    }
+
+private:
+    const EdgeId* first_ = nullptr;
+    std::size_t size_ = 0;
+};
+
 // Directed multigraph with stable, zero-based edge IDs.
+//
+// The declared vertex universe can be much larger than the stored graph:
+// adjacency is indexed only for tails that actually have outgoing edges.
+// Building that immutable read index costs O(m log m), which is
+// m^(1+o(1)), and its storage is O(m), independent of vertex_count().
 class DirectedGraph {
 public:
     explicit DirectedGraph(std::size_t vertex_count)
-        : outgoing_(vertex_count) {}
+        : vertex_count_(vertex_count) {}
 
     [[nodiscard]] std::size_t vertex_count() const noexcept {
-        return outgoing_.size();
+        return vertex_count_;
     }
 
     [[nodiscard]] std::size_t edge_count() const noexcept {
@@ -37,7 +74,7 @@ public:
 
         const EdgeId id = edges_.size();
         edges_.push_back({from, to, weight});
-        outgoing_[from].push_back(id);
+        indexed_ = false;
         return id;
     }
 
@@ -52,21 +89,73 @@ public:
         return edges_;
     }
 
-    [[nodiscard]] const std::vector<EdgeId>& outgoing_edges(
-        Vertex vertex) const {
+    // Builds the sparse read index eagerly. Solvers call outgoing_edges()
+    // lazily, but benchmarks can use this to keep graph-index construction
+    // outside all timed regions. Lazy construction is not synchronized; call
+    // this once before concurrent const reads of the same graph.
+    void prepare_adjacency() const {
+        ensure_index();
+    }
+
+    [[nodiscard]] EdgeIdRange outgoing_edges(Vertex vertex) const {
         validate_vertex(vertex);
-        return outgoing_[vertex];
+        ensure_index();
+        const auto found = std::lower_bound(
+            outgoing_ranges_.begin(), outgoing_ranges_.end(), vertex,
+            [](const OutgoingRange& range, Vertex candidate) {
+                return range.vertex < candidate;
+            });
+        if (found == outgoing_ranges_.end() || found->vertex != vertex) {
+            return {};
+        }
+        return EdgeIdRange(outgoing_.data() + found->begin,
+                           found->end - found->begin);
     }
 
 private:
+    struct OutgoingRange {
+        Vertex vertex;
+        std::size_t begin;
+        std::size_t end;
+    };
+
     void validate_vertex(Vertex vertex) const {
         if (vertex >= vertex_count()) {
             throw std::out_of_range("vertex is outside the graph");
         }
     }
 
+    void ensure_index() const {
+        if (indexed_) {
+            return;
+        }
+        outgoing_.resize(edges_.size());
+        std::iota(outgoing_.begin(), outgoing_.end(), EdgeId{0});
+        std::stable_sort(
+            outgoing_.begin(), outgoing_.end(),
+            [&](EdgeId left, EdgeId right) {
+                return edges_[left].from < edges_[right].from;
+            });
+
+        outgoing_ranges_.clear();
+        for (std::size_t begin = 0; begin < outgoing_.size();) {
+            std::size_t end = begin + 1;
+            const Vertex vertex = edges_[outgoing_[begin]].from;
+            while (end < outgoing_.size() &&
+                   edges_[outgoing_[end]].from == vertex) {
+                ++end;
+            }
+            outgoing_ranges_.push_back({vertex, begin, end});
+            begin = end;
+        }
+        indexed_ = true;
+    }
+
+    std::size_t vertex_count_;
     std::vector<Edge> edges_;
-    std::vector<std::vector<EdgeId>> outgoing_;
+    mutable std::vector<EdgeId> outgoing_;
+    mutable std::vector<OutgoingRange> outgoing_ranges_;
+    mutable bool indexed_ = true;
 };
 
 }  // namespace albf

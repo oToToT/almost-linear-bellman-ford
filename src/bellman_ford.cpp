@@ -1,11 +1,42 @@
 #include "albf/sssp.hpp"
 
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
 namespace albf {
+namespace {
 
-SsspResult bellman_ford(const DirectedGraph& graph, Vertex source) {
+void add_counter(std::uint64_t &counter, std::size_t amount,
+                 const char *message) {
+    const std::uint64_t room =
+        std::numeric_limits<std::uint64_t>::max() - counter;
+    if (static_cast<std::uintmax_t>(amount) >
+        static_cast<std::uintmax_t>(room)) {
+        throw std::overflow_error(message);
+    }
+    counter += static_cast<std::uint64_t>(amount);
+}
+
+void record_pass(BellmanFordStats *stats, std::size_t edge_count) {
+    if (stats == nullptr) {
+        return;
+    }
+    add_counter(stats->relaxation_passes, 1,
+                "Bellman-Ford pass counter overflow");
+    add_counter(stats->edge_scans, edge_count,
+                "Bellman-Ford edge-scan counter overflow");
+}
+
+void record_scans(BellmanFordStats *stats, std::size_t edge_count) {
+    if (stats != nullptr) {
+        add_counter(stats->edge_scans, edge_count,
+                    "Bellman-Ford edge-scan counter overflow");
+    }
+}
+
+SsspResult bellman_ford_impl(const DirectedGraph& graph, Vertex source,
+                             BellmanFordStats *stats) {
     const std::size_t vertex_count = graph.vertex_count();
     if (source >= vertex_count) {
         throw std::out_of_range("source vertex is outside the graph");
@@ -35,6 +66,7 @@ SsspResult bellman_ford(const DirectedGraph& graph, Vertex source) {
                 changed = true;
             }
         }
+        record_pass(stats, graph.edge_count());
         if (!changed) {
             break;
         }
@@ -60,16 +92,19 @@ SsspResult bellman_ford(const DirectedGraph& graph, Vertex source) {
             work.push_back(edge.to);
         }
     }
+    record_scans(stats, graph.edge_count());
 
     for (std::size_t cursor = 0; cursor < work.size(); ++cursor) {
         const Vertex vertex = work[cursor];
-        for (const EdgeId id : graph.outgoing_edges(vertex)) {
+        const EdgeIdRange outgoing = graph.outgoing_edges(vertex);
+        for (const EdgeId id : outgoing) {
             const Vertex next = graph.edge(id).to;
             if (!affected[next]) {
                 affected[next] = true;
                 work.push_back(next);
             }
         }
+        record_scans(stats, outgoing.size());
     }
 
     if (!work.empty()) {
@@ -80,6 +115,18 @@ SsspResult bellman_ford(const DirectedGraph& graph, Vertex source) {
         }
     }
     return result;
+}
+
+}  // namespace
+
+SsspResult bellman_ford(const DirectedGraph& graph, Vertex source) {
+    return bellman_ford_impl(graph, source, nullptr);
+}
+
+SsspResult bellman_ford(const DirectedGraph& graph, Vertex source,
+                        BellmanFordStats& stats) {
+    stats = {};
+    return bellman_ford_impl(graph, source, &stats);
 }
 
 }  // namespace albf

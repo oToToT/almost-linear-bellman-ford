@@ -74,6 +74,76 @@ void test_graph_and_shortest_paths() {
                   "unreachable vertex");
 }
 
+void test_sparse_vertex_universe_adjacency() {
+    constexpr std::size_t vertex_count = 1000000000;
+    constexpr albf::Vertex tail = vertex_count - 1;
+    albf::DirectedGraph graph(vertex_count);
+    const albf::EdgeId first = graph.add_edge(tail, 17, 3);
+    require(graph.outgoing_edges(tail).size() == 1,
+            "sparse-universe initial adjacency");
+
+    const albf::EdgeId second = graph.add_edge(tail, 23, 4);
+    const albf::EdgeIdRange outgoing = graph.outgoing_edges(tail);
+    require(outgoing.size() == 2,
+            "sparse-universe adjacency rebuild after insertion");
+    require(*outgoing.begin() == first && *(outgoing.begin() + 1) == second,
+            "sparse-universe adjacency preserves stable edge order");
+    require(graph.outgoing_edges(vertex_count / 2).empty(),
+            "sparse-universe empty adjacency");
+}
+
+void test_stats_and_adversarial_chain_identity() {
+    constexpr std::size_t vertex_count = 32;
+    albf::DirectedGraph chain(vertex_count);
+    for (albf::Vertex vertex = vertex_count - 1; vertex > 0; --vertex) {
+        chain.add_edge(vertex - 1, vertex, -1);
+    }
+
+    albf::BellmanFordStats stats{99, 99};
+    const albf::SsspResult measured = albf::bellman_ford(chain, 0, stats);
+    const albf::SsspResult unmeasured = albf::bellman_ford(chain, 0);
+
+    require(measured.status == albf::SsspStatus::success &&
+                unmeasured.status == measured.status,
+            "instrumented Bellman-Ford status");
+    for (albf::Vertex vertex = 0; vertex < vertex_count; ++vertex) {
+        require_label(measured, vertex, albf::DistanceKind::finite,
+                      -static_cast<albf::Weight>(vertex),
+                      "instrumented chain distance");
+        require(unmeasured.distance[vertex].kind ==
+                    measured.distance[vertex].kind &&
+                    unmeasured.distance[vertex].value ==
+                    measured.distance[vertex].value,
+                "instrumented and original APIs agree");
+    }
+
+    require(stats.relaxation_passes == vertex_count - 1,
+            "descending chain needs n-1 Bellman-Ford passes");
+    const std::uint64_t expected_scans =
+        static_cast<std::uint64_t>(vertex_count) *
+        static_cast<std::uint64_t>(chain.edge_count());
+    require(stats.edge_scans == expected_scans,
+            "descending chain scans exactly n*m edges");
+}
+
+void test_stats_include_negative_cycle_closure() {
+    albf::DirectedGraph graph(3);
+    graph.add_edge(0, 1, 0);
+    graph.add_edge(1, 1, -1);
+    graph.add_edge(1, 2, 0);
+
+    albf::BellmanFordStats stats;
+    const albf::SsspResult result = albf::bellman_ford(graph, 0, stats);
+    require(result.status == albf::SsspStatus::reachable_negative_cycle,
+            "instrumented negative-cycle status");
+    require(stats.relaxation_passes == 2,
+            "negative self-loop uses every relaxation pass");
+    // Two relaxation passes and one witness scan inspect all three edges.
+    // The downstream traversal then inspects the self-loop and edge to vertex 2.
+    require(stats.edge_scans == 11,
+            "edge scans include the downstream negative-cycle closure");
+}
+
 void test_negative_cycle_downstream_closure() {
     albf::DirectedGraph graph(8);
     graph.add_edge(0, 1, 1);
@@ -232,6 +302,9 @@ void test_validation() {
 int main() {
     try {
         test_graph_and_shortest_paths();
+        test_sparse_vertex_universe_adjacency();
+        test_stats_and_adversarial_chain_identity();
+        test_stats_include_negative_cycle_closure();
         test_negative_cycle_downstream_closure();
         test_unreachable_cycle_and_zero_cycles();
         test_self_loop_and_large_fanout();
