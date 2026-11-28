@@ -1923,4 +1923,581 @@ proof (intro allI impI, elim conjE)
   qed
 qed
 
+section \<open>Empty pieces\<close>
+
+text \<open>
+  \<open>potential\<close> skips empty pieces (line 462), so the colors of \<open>merge\<close> are the non-empty
+  pieces in order. Dropping empty pieces changes no segment.
+\<close>
+
+lemma seg_from_iff:
+  "seg_from cs k xs \<longleftrightarrow> (\<exists>f. (\<forall>i<length xs. f i \<le> k \<and> f i < length cs \<and> xs ! i \<in> cs ! f i)
+                         \<and> (\<forall>i. Suc i < length xs \<longrightarrow> f (Suc i) \<le> f i))"
+proof (induction xs arbitrary: k)
+  case Nil
+  then show ?case by simp
+next
+  case (Cons x xs)
+  show ?case
+  proof
+    assume "seg_from cs k (x # xs)"
+    then obtain j where j: "j \<le> k" "j < length cs" "x \<in> cs ! j" "seg_from cs j xs"
+      by auto
+    then obtain f where f: "\<forall>i<length xs. f i \<le> j \<and> f i < length cs \<and> xs ! i \<in> cs ! f i"
+      "\<forall>i. Suc i < length xs \<longrightarrow> f (Suc i) \<le> f i"
+      using Cons.IH by blast
+    define g where "g i = (if i = 0 then j else f (i - 1))" for i
+    have "\<forall>i<length (x # xs). g i \<le> k \<and> g i < length cs \<and> (x # xs) ! i \<in> cs ! g i"
+    proof (intro allI impI)
+      fix i assume "i < length (x # xs)"
+      then show "g i \<le> k \<and> g i < length cs \<and> (x # xs) ! i \<in> cs ! g i"
+        using j f(1) by (cases i) (auto simp: g_def intro: le_trans)
+    qed
+    moreover have "\<forall>i. Suc i < length (x # xs) \<longrightarrow> g (Suc i) \<le> g i"
+    proof (intro allI impI)
+      fix i assume "Suc i < length (x # xs)"
+      then show "g (Suc i) \<le> g i"
+        using f by (cases i) (auto simp: g_def)
+    qed
+    ultimately show "\<exists>f. (\<forall>i<length (x # xs). f i \<le> k \<and> f i < length cs \<and> (x # xs) ! i \<in> cs ! f i)
+                         \<and> (\<forall>i. Suc i < length (x # xs) \<longrightarrow> f (Suc i) \<le> f i)"
+      by blast
+  next
+    assume "\<exists>f. (\<forall>i<length (x # xs). f i \<le> k \<and> f i < length cs \<and> (x # xs) ! i \<in> cs ! f i)
+                \<and> (\<forall>i. Suc i < length (x # xs) \<longrightarrow> f (Suc i) \<le> f i)"
+    then obtain f where f: "\<forall>i<length (x # xs). f i \<le> k \<and> f i < length cs \<and> (x # xs) ! i \<in> cs ! f i"
+      "\<forall>i. Suc i < length (x # xs) \<longrightarrow> f (Suc i) \<le> f i"
+      by blast
+    have down: "f i \<le> f 0" if "i < length (x # xs)" for i
+      using that
+    proof (induction i)
+      case (Suc i)
+      then show ?case using f(2) by (meson Suc_lessD le_trans)
+    qed simp
+    have "seg_from cs (f 0) xs"
+      unfolding Cons.IH
+      using f down by (intro exI[of _ "\<lambda>i. f (Suc i)"]) auto
+    then show "seg_from cs k (x # xs)"
+      using f(1) by (auto intro!: exI[of _ "f 0"])
+  qed
+qed
+
+definition nonempty :: "'v set list \<Rightarrow> 'v set list" where
+  "nonempty cs = filter (\<lambda>X. X \<noteq> {}) cs"
+
+definition rk :: "'v set list \<Rightarrow> nat \<Rightarrow> nat" where
+  "rk cs i = length (nonempty (take i cs))"
+
+lemma rk_nth:
+  assumes "i < length cs" "cs ! i \<noteq> {}"
+  shows "rk cs i < length (nonempty cs)" "nonempty cs ! rk cs i = cs ! i"
+proof -
+  have cs: "cs = take i cs @ cs ! i # drop (Suc i) cs"
+    using assms(1) by (simp add: id_take_nth_drop)
+  have "nonempty cs = nonempty (take i cs) @ cs ! i # nonempty (drop (Suc i) cs)"
+    using assms(2) by (subst cs) (simp add: nonempty_def)
+  then show "rk cs i < length (nonempty cs)" "nonempty cs ! rk cs i = cs ! i"
+    by (simp_all add: rk_def nth_append)
+qed
+
+lemma rk_mono: "i \<le> i' \<Longrightarrow> rk cs i \<le> rk cs i'"
+proof -
+  assume "i \<le> i'"
+  then have "take i' cs = take i cs @ take (i' - i) (drop i cs)"
+    by (metis le_add_diff_inverse take_add)
+  then show ?thesis
+    by (simp add: rk_def nonempty_def)
+qed
+
+lemma rk_strict:
+  assumes "i < i'" "i < length cs" "cs ! i \<noteq> {}"
+  shows "rk cs i < rk cs i'"
+proof -
+  have "take (Suc i) cs = take i cs @ [cs ! i]"
+    using assms(2) by (simp add: take_Suc_conv_app_nth)
+  then have "rk cs (Suc i) = Suc (rk cs i)"
+    using assms(3) by (simp add: rk_def nonempty_def)
+  moreover have "rk cs (Suc i) \<le> rk cs i'"
+    using assms(1) by (intro rk_mono) simp
+  ultimately show ?thesis by simp
+qed
+
+lemma rk_onto: "p < length (nonempty cs) \<Longrightarrow> \<exists>i<length cs. cs ! i \<noteq> {} \<and> rk cs i = p"
+proof (induction cs arbitrary: p)
+  case Nil
+  then show ?case by (simp add: nonempty_def)
+next
+  case (Cons X cs)
+  show ?case
+  proof (cases "X = {}")
+    case True
+    have "p < length (nonempty cs)"
+      using Cons.prems True by (simp add: nonempty_def)
+    then obtain i where "i < length cs" "cs ! i \<noteq> {}" "rk cs i = p"
+      using Cons.IH by blast
+    then show ?thesis
+      using True by (intro exI[of _ "Suc i"]) (auto simp: rk_def nonempty_def)
+  next
+    case False
+    show ?thesis
+    proof (cases p)
+      case 0
+      then show ?thesis
+        using False by (intro exI[of _ 0]) (auto simp: rk_def nonempty_def)
+    next
+      case (Suc p')
+      have "p' < length (nonempty cs)"
+        using Cons.prems False Suc by (simp add: nonempty_def)
+      then obtain i where "i < length cs" "cs ! i \<noteq> {}" "rk cs i = p'"
+        using Cons.IH by blast
+      then show ?thesis
+        using False Suc by (intro exI[of _ "Suc i"]) (auto simp: rk_def nonempty_def)
+    qed
+  qed
+qed
+
+lemma segment_nonempty: "segment (nonempty cs) xs \<longleftrightarrow> segment cs xs"
+proof -
+  have fwd: "seg_from (nonempty cs) (gtop (nonempty cs)) xs" if sx: "seg_from cs (gtop cs) xs" for xs
+  proof -
+    obtain f where f: "\<forall>i<length xs. f i \<le> gtop cs \<and> f i < length cs \<and> xs ! i \<in> cs ! f i"
+      "\<forall>i. Suc i < length xs \<longrightarrow> f (Suc i) \<le> f i"
+      using sx[unfolded seg_from_iff] by blast
+    have ne: "cs ! f i \<noteq> {}" if "i < length xs" for i
+      using f(1) that by blast
+    show ?thesis
+      unfolding seg_from_iff
+    proof (intro exI[of _ "\<lambda>i. rk cs (f i)"] conjI allI impI)
+      fix i assume i: "i < length xs"
+      have fl: "f i < length cs" and xi: "xs ! i \<in> cs ! f i"
+        using f(1) i by blast+
+      note r = rk_nth[OF fl ne[OF i]]
+      show "rk cs (f i) < length (nonempty cs)"
+        using r(1) .
+      show "xs ! i \<in> nonempty cs ! rk cs (f i)"
+        using r(2) xi by simp
+      show "rk cs (f i) \<le> gtop (nonempty cs)"
+        using r(1) by simp
+    next
+      fix i assume "Suc i < length xs"
+      then show "rk cs (f (Suc i)) \<le> rk cs (f i)"
+        using f(2) rk_mono by blast
+    qed
+  qed
+  have bwd: "seg_from cs (gtop cs) xs" if sx: "seg_from (nonempty cs) (gtop (nonempty cs)) xs" for xs
+  proof -
+    obtain g where g: "\<forall>i<length xs. g i \<le> gtop (nonempty cs) \<and> g i < length (nonempty cs)
+                         \<and> xs ! i \<in> nonempty cs ! g i"
+      "\<forall>i. Suc i < length xs \<longrightarrow> g (Suc i) \<le> g i"
+      using sx[unfolded seg_from_iff] by blast
+    define f where "f i = (SOME l. l < length cs \<and> cs ! l \<noteq> {} \<and> rk cs l = g i)" for i
+    have fi: "f i < length cs \<and> cs ! f i \<noteq> {} \<and> rk cs (f i) = g i" if i: "i < length xs" for i
+    proof -
+      have "g i < length (nonempty cs)"
+        using g(1) i by blast
+      then have "\<exists>l. l < length cs \<and> cs ! l \<noteq> {} \<and> rk cs l = g i"
+        using rk_onto by blast
+      then show ?thesis
+        unfolding f_def by (rule someI_ex)
+    qed
+    show ?thesis
+      unfolding seg_from_iff
+    proof (intro exI[of _ f] conjI allI impI)
+      fix i assume i: "i < length xs"
+      have fl: "f i < length cs" and fne: "cs ! f i \<noteq> {}" and fr: "rk cs (f i) = g i"
+        using fi[OF i] by simp_all
+      show "f i < length cs" using fl .
+      then show "f i \<le> gtop cs" by simp
+      have "xs ! i \<in> nonempty cs ! g i"
+        using g(1) i by blast
+      then show "xs ! i \<in> cs ! f i"
+        using rk_nth(2)[OF fl fne] fr by simp
+    next
+      fix i assume si: "Suc i < length xs"
+      show "f (Suc i) \<le> f i"
+      proof (rule ccontr)
+        assume "\<not> f (Suc i) \<le> f i"
+        then have lt: "f i < f (Suc i)" by simp
+        have i: "i < length xs" using si by simp
+        have "rk cs (f i) < rk cs (f (Suc i))"
+          using rk_strict[OF lt] fi[OF i] by blast
+        moreover have "rk cs (f i) = g i" "rk cs (f (Suc i)) = g (Suc i)"
+          using fi[OF i] fi[OF si] by simp_all
+        moreover have "g (Suc i) \<le> g i"
+          using g(2) si by blast
+        ultimately show False by simp
+      qed
+    qed
+  qed
+  show ?thesis
+    unfolding segment_def using fwd bwd by blast
+qed
+
+lemma covers_nonempty: "covers P cs \<Longrightarrow> covers P (nonempty cs)"
+  unfolding covers_def using rk_nth by (metis empty_iff)
+
+lemma breaks_cost_nonempty: "breaks_cost E c P cs t \<Longrightarrow> breaks_cost E c P (nonempty cs) t"
+  unfolding breaks_cost_def segment_nonempty .
+
+section \<open>Bellman--Ford passes\<close>
+
+definition feasible :: "('v \<times> 'v) set \<Rightarrow> ('v \<Rightarrow> 'v \<Rightarrow> int) \<Rightarrow> 'v set \<Rightarrow> ('v \<Rightarrow> int) \<Rightarrow> bool" where
+  "feasible E c P l \<longleftrightarrow> (\<forall>u\<in>P. \<forall>v\<in>P. (u, v) \<in> E \<longrightarrow> l v \<le> l u + c u v)"
+
+text \<open>
+  One pass of \<open>potential\<close> (lines 441--457) updates labels in place. So each label ends at
+  most the value one more edge would give; each label stays the cost of a walk; and the pass
+  changes something exactly when the labels were not feasible.
+\<close>
+
+definition gs_ok ::
+  "('v \<times> 'v) set \<Rightarrow> ('v \<Rightarrow> 'v \<Rightarrow> int) \<Rightarrow> 'v set \<Rightarrow> ('v \<Rightarrow> int) \<Rightarrow> ('v \<Rightarrow> int) \<Rightarrow> bool \<Rightarrow> bool"
+where
+  "gs_ok E c P l l' ch \<longleftrightarrow> (\<forall>v\<in>P. l' v \<le> l v) \<and> (\<forall>u\<in>P. \<forall>v\<in>P. (u, v) \<in> E \<longrightarrow> l' v \<le> l u + c u v)
+     \<and> (realized E c P l \<longrightarrow> realized E c P l') \<and> (ch \<longleftrightarrow> \<not> feasible E c P l)"
+
+definition passes ::
+  "('v \<times> 'v) set \<Rightarrow> ('v \<Rightarrow> 'v \<Rightarrow> int) \<Rightarrow> 'v set \<Rightarrow> nat \<Rightarrow> (nat \<Rightarrow> 'v \<Rightarrow> int) \<Rightarrow> (nat \<Rightarrow> bool) \<Rightarrow> bool"
+where
+  "passes E c P np L ch \<longleftrightarrow> (\<forall>v\<in>P. L 0 v = 0) \<and> (\<forall>r<np. gs_ok E c P (L r) (L (Suc r)) (ch r))"
+
+lemma passes_bound:
+  assumes "passes E c P np L ch" "r \<le> np" "walk E W" "set W \<subseteq> P" "length W \<le> Suc r"
+  shows "L r (last W) \<le> cost c W"
+  using assms(2-5)
+proof (induction r arbitrary: W)
+  case 0
+  then obtain v where "W = [v]" by (cases W) (auto simp: walk_def)
+  then show ?case using assms(1) 0 unfolding passes_def by simp
+next
+  case (Suc r)
+  have g: "gs_ok E c P (L r) (L (Suc r)) (ch r)"
+    using assms(1) Suc.prems(1) unfolding passes_def by simp
+  have lW: "last W \<in> P"
+    using Suc.prems(2,3) by (cases W rule: rev_cases) (auto simp: walk_def)
+  show ?case
+  proof (cases "length W \<le> Suc r")
+    case True
+    then have "L r (last W) \<le> cost c W"
+      using Suc by simp
+    moreover have "L (Suc r) (last W) \<le> L r (last W)"
+      using g lW unfolding gs_ok_def by blast
+    ultimately show ?thesis by simp
+  next
+    case False
+    obtain W' v where W0: "W = W' @ [v]"
+      using Suc.prems(2) by (cases W rule: rev_cases) (auto simp: walk_def)
+    have "W' \<noteq> []"
+      using False W0 by auto
+    note W = W0 this
+    have w': "walk E W'" "set W' \<subseteq> P" "length W' \<le> Suc r" "(last W', v) \<in> E" "v \<in> P"
+      using Suc.prems W walk_snoc[OF W(2)] by auto
+    then have "L r (last W') \<le> cost c W'"
+      using Suc.IH[of W'] Suc.prems(1) by simp
+    moreover have "L (Suc r) v \<le> L r (last W') + c (last W') v"
+      using g w' W(2) unfolding gs_ok_def by (meson last_in_set subsetD)
+    ultimately show ?thesis
+      using W cost_snoc[OF W(2)] by simp
+  qed
+qed
+
+lemma passes_realized:
+  assumes "passes E c P np L ch" "r \<le> np"
+  shows "realized E c P (L r)"
+  using assms(2)
+proof (induction r)
+  case 0
+  show ?case
+    unfolding realized_def
+  proof
+    fix v assume v: "v \<in> P"
+    have "[v] \<in> walks_to E P v" "cost c [v] \<le> L 0 v"
+      using v assms(1) unfolding walks_to_def passes_def by simp_all
+    then show "\<exists>W \<in> walks_to E P v. cost c W \<le> L 0 v" by blast
+  qed
+next
+  case (Suc r)
+  then show ?case
+    using assms(1) unfolding passes_def gs_ok_def by simp
+qed
+
+text \<open>A walk in \<open>G[P]\<close> costs at least \<open>-2(|P| - 1)\<close>, so the floors at \<open>-2|P|\<close> never fire.\<close>
+
+lemma walk_floor:
+  assumes R: "restricted E c" and lower: "\<forall>(u, v) \<in> E. -2 \<le> c u v" and P: "finite P"
+    and W: "walk E W" "set W \<subseteq> P"
+  shows "-2 * int (card P - 1) \<le> cost c W"
+proof -
+  have v: "last W \<in> P"
+    using W by (cases W rule: rev_cases) (auto simp: walk_def)
+  obtain Q where Q: "Q \<in> walks_to E P (last W)" "length Q \<le> card P"
+    "\<And>xs. xs \<in> walks_to E P (last W) \<Longrightarrow> cost c Q \<le> cost c xs"
+    using shortest_walk[OF R P v] by blast
+  have "W \<in> walks_to E P (last W)"
+    using W unfolding walks_to_def by simp
+  then have "cost c Q \<le> cost c W"
+    using Q(3) by blast
+  moreover have "-2 * int (length Q - 1) \<le> cost c Q"
+    using cost_lower[of Q "-2" c] Q(1) lower unfolding walks_to_def walk_def by auto
+  ultimately show ?thesis
+    using Q(2) by linarith
+qed
+
+lemma shortest_feasible:
+  assumes R: "restricted E c" and P: "finite P"
+    and D: "\<And>v. v \<in> P \<Longrightarrow> \<exists>Q \<in> walks_to E P v. D v = cost c Q \<and> (\<forall>xs \<in> walks_to E P v. cost c Q \<le> cost c xs)"
+  shows "feasible E c P D"
+  unfolding feasible_def
+proof (intro ballI impI)
+  fix u v assume u: "u \<in> P" and v: "v \<in> P" and e: "(u, v) \<in> E"
+  obtain Qu where Qu: "Qu \<in> walks_to E P u" "D u = cost c Qu"
+    using D[OF u] by blast
+  obtain Qv where Qv: "D v = cost c Qv" "\<forall>xs \<in> walks_to E P v. cost c Qv \<le> cost c xs"
+    using D[OF v] by blast
+  have w: "walk E Qu" "set Qu \<subseteq> P" "last Qu = u" "Qu \<noteq> []"
+    using Qu(1) unfolding walks_to_def walk_def by auto
+  have "Qu @ [v] \<in> walks_to E P v"
+    using w e v walk_snoc[OF w(4)] unfolding walks_to_def by auto
+  then have "cost c Qv \<le> cost c (Qu @ [v])"
+    using Qv(2) by blast
+  then show "D v \<le> D u + c u v"
+    using Qu(2) Qv(1) cost_snoc[OF w(4)] w(3) by simp
+qed
+
+text \<open>So \<open>|P|\<close> passes converge: after \<open>|P| - 1\<close> passes the labels are the distances.\<close>
+
+lemma passes_converge:
+  assumes R: "restricted E c" and P: "finite P" "P \<noteq> {}"
+    and run: "passes E c P (card P) L ch"
+  shows "\<exists>r<card P. \<not> ch r"
+proof -
+  define r where "r = card P - 1"
+  have r: "r < card P" "r \<le> card P" "Suc r = card P"
+    using P by (simp_all add: r_def card_gt_0_iff)
+  have D: "\<exists>Q \<in> walks_to E P v. L r v = cost c Q \<and> (\<forall>xs \<in> walks_to E P v. cost c Q \<le> cost c xs)"
+    if v: "v \<in> P" for v
+  proof -
+    obtain Q where Q: "Q \<in> walks_to E P v" "length Q \<le> card P"
+      "\<And>xs. xs \<in> walks_to E P v \<Longrightarrow> cost c Q \<le> cost c xs"
+      using shortest_walk[OF R P(1) v] by blast
+    have wQ: "walk E Q" "set Q \<subseteq> P" "last Q = v"
+      using Q(1) unfolding walks_to_def by auto
+    have "L r v \<le> cost c Q"
+      using passes_bound[OF run r(2) wQ(1,2)] Q(2) r(3) wQ(3) by simp
+    moreover obtain W where "W \<in> walks_to E P v" "cost c W \<le> L r v"
+      using passes_realized[OF run r(2)] v unfolding realized_def by blast
+    ultimately have "L r v = cost c Q"
+      using Q(3) by fastforce
+    then show ?thesis
+      using Q by blast
+  qed
+  have "feasible E c P (L r)"
+    by (rule shortest_feasible[OF R P(1) D])
+  moreover have "ch r \<longleftrightarrow> \<not> feasible E c P (L r)"
+    using run r(1) unfolding passes_def gs_ok_def by blast
+  ultimately show ?thesis
+    using r(1) by blast
+qed
+
+text \<open>
+  A piece of weak diameter at most one has no negative edge: one would close, through a walk
+  of positive part at most one, into a closed walk of cost at most zero.
+\<close>
+
+lemma wd1_nonneg:
+  assumes R: "restricted E c" and wd: "wd_le E c P 1" and uv: "u \<in> P" "v \<in> P" "(u, v) \<in> E"
+  shows "0 \<le> c u v"
+proof (rule ccontr)
+  assume neg: "\<not> 0 \<le> c u v"
+  obtain Rw where Rw: "walk E Rw" "hd Rw = v" "last Rw = u" "posc c Rw \<le> 1"
+    using wd uv unfolding wd_le_def by blast
+  obtain rs where rs: "Rw = v # rs"
+    using Rw(1,2) by (cases Rw) (auto simp: walk_def)
+  define C where "C = u # Rw"
+  have "walk E C" "2 \<le> length C" "hd C = last C"
+    using Rw rs uv(3) by (auto simp: C_def)
+  then have "int (length C - 1) \<le> cost c C"
+    using R unfolding restricted_def by blast
+  moreover have "cost c C = c u v + cost c Rw"
+    using rs by (simp add: C_def)
+  moreover have "cost c Rw \<le> 1"
+    using cost_le_posc[of c Rw] Rw(4) by linarith
+  moreover have "1 \<le> int (length C - 1)"
+    using rs by (simp add: C_def)
+  ultimately show False
+    using neg by linarith
+qed
+
+section \<open>One call of potential\<close>
+
+text \<open>
+  A model of the ways one call \<open>potential(P, d)\<close> (lines 433--470) can throw
+  \<open>NegativeCycle\<close>. The code's choices, such as vertex order and the cover, are left free; the
+  cover only has to have the properties checked above. \<open>S\<close> is the shell count.
+\<close>
+
+locale calls =
+  fixes E :: "('v \<times> 'v) set" and c :: "'v \<Rightarrow> 'v \<Rightarrow> int" and S :: nat
+  assumes S: "1 \<le> S"
+begin
+
+definition dP :: "'v set \<Rightarrow> nat \<Rightarrow> nat" where "dP P d = min d (4 * card P)"
+definition np :: "'v set \<Rightarrow> nat" where "np P = (if card P \<le> 16 then card P else 2)"
+definition B :: nat where "B = 128 * S"
+
+text \<open>The rounds \<open>merge\<close> may run: indices up to \<open>min(B, |P| - 1)\<close> (line 393).\<close>
+
+definition cap :: "'v set \<Rightarrow> nat" where "cap P = min (Suc B) (card P)"
+
+text \<open>
+  A cover's pieces lie in \<open>P\<close> and cover it, every break costs a shell of width
+  \<open>\<lfloor>d\<^sub>P / 64S\<rfloor>\<close>, and each child keeps \<open>d\<^sub>P\<close> or gets half of it with weak diameter to match.
+\<close>
+
+definition valid_cover :: "'v set \<Rightarrow> nat \<Rightarrow> 'v set list \<Rightarrow> nat list \<Rightarrow> bool" where
+  "valid_cover P d cs ds \<longleftrightarrow> (\<forall>X\<in>set cs. X \<subseteq> P) \<and> length ds = length cs \<and> covers P cs
+     \<and> breaks_cost E c P cs (dP P d div (64 * S) + 1)
+     \<and> (\<forall>i<length cs. ds ! i = dP P d \<or> (ds ! i = dP P d div 2 \<and> wd_le E c (cs ! i) (dP P d div 2)))"
+
+definition floor_hit :: "'v set \<Rightarrow> bool" where
+  "floor_hit P \<longleftrightarrow> (\<exists>W. walk E W \<and> set W \<subseteq> P \<and> cost c W < -2 * int (card P))"
+
+inductive throws :: "'v set \<Rightarrow> nat \<Rightarrow> bool" where
+  in_pass: "passes E c P r L ch \<Longrightarrow> r < np P \<Longrightarrow> floor_hit P \<Longrightarrow> throws P d"
+| exit: "passes E c P (np P) L ch \<Longrightarrow> \<forall>r<np P. ch r \<Longrightarrow> card P \<le> 16 \<or> dP P d < 2 \<Longrightarrow> throws P d"
+| child: "passes E c P (np P) L ch \<Longrightarrow> \<forall>r<np P. ch r \<Longrightarrow> \<not> (card P \<le> 16 \<or> dP P d < 2)
+    \<Longrightarrow> valid_cover P d cs ds \<Longrightarrow> i < length cs \<Longrightarrow> cs ! i \<noteq> {} \<Longrightarrow> throws (cs ! i) (ds ! i)
+    \<Longrightarrow> throws P d"
+| merge_floor: "passes E c P (np P) L ch \<Longrightarrow> \<forall>r<np P. ch r \<Longrightarrow> \<not> (card P \<le> 16 \<or> dP P d < 2)
+    \<Longrightarrow> valid_cover P d cs ds \<Longrightarrow> floor_hit P \<Longrightarrow> throws P d"
+| merge_cap: "passes E c P (np P) L ch \<Longrightarrow> \<forall>r<np P. ch r \<Longrightarrow> \<not> (card P \<le> 16 \<or> dP P d < 2)
+    \<Longrightarrow> valid_cover P d cs ds \<Longrightarrow> rounds E c P (nonempty cs) (cap P) L' M
+    \<Longrightarrow> \<forall>r<cap P. \<exists>v\<in>P. L' (Suc r) v \<noteq> M r v \<Longrightarrow> throws P d"
+
+lemma call_inv_min: "call_inv E c P d \<Longrightarrow> call_inv E c P (min d (4 * card P))"
+  unfolding call_inv_def min_def by auto
+
+theorem never_throws:
+  assumes "throws P d" and R: "restricted E c" and lower: "\<forall>(u, v) \<in> E. -2 \<le> c u v"
+    and "finite P" "P \<noteq> {}" "1 \<le> d" "call_inv E c P (dP P d)"
+  shows False
+  using assms(1,4-)
+proof (induction rule: throws.induct)
+  case (in_pass P r L ch d)
+  obtain W where W: "walk E W" "set W \<subseteq> P" "cost c W < -2 * int (card P)"
+    using in_pass.hyps(3) unfolding floor_hit_def by blast
+  have "-2 * int (card P - 1) \<le> cost c W"
+    using walk_floor[OF R lower in_pass.prems(1) W(1,2)] .
+  then show False
+    using W(3) by linarith
+next
+  case (exit P L ch d)
+  show ?case
+  proof (cases "card P \<le> 16")
+    case True
+    then have "np P = card P" by (simp add: np_def)
+    then have run: "passes E c P (card P) L ch"
+      using exit.hyps(1) by simp
+    obtain r where "r < card P" "\<not> ch r"
+      using passes_converge[OF R exit.prems(1,2) run] by blast
+    then show False
+      using exit.hyps(2) \<open>np P = card P\<close> by simp
+  next
+    case False
+    then have d2: "dP P d < 2" using exit.hyps(3) by simp
+    have "\<not> 2 * (card P - 1) \<le> dP P d"
+      using False d2 by simp
+    then have "wd_le E c P (dP P d)"
+      using exit.prems(4) unfolding call_inv_def by simp
+    then have wd: "wd_le E c P 1"
+      using wd_le_mono[of E c P "dP P d" P 1] d2 by simp
+    have L0: "\<forall>v\<in>P. L 0 v = 0"
+      using exit.hyps(1) unfolding passes_def by simp
+    have "feasible E c P (L 0)"
+      unfolding feasible_def
+    proof (intro ballI impI)
+      fix u v assume "u \<in> P" "v \<in> P" "(u, v) \<in> E"
+      then show "L 0 v \<le> L 0 u + c u v"
+        using wd1_nonneg[OF R wd] L0 by simp
+    qed
+    moreover have np: "np P = 2" using False by (simp add: np_def)
+    moreover have "ch 0 \<longleftrightarrow> \<not> feasible E c P (L 0)"
+      using exit.hyps(1) np unfolding passes_def gs_ok_def by simp
+    moreover have "ch 0"
+      using exit.hyps(2) np by simp
+    ultimately show False by simp
+  qed
+next
+  case (child P L ch d cs ds i)
+  have vc: "\<forall>X\<in>set cs. X \<subseteq> P" "length ds = length cs"
+    "\<forall>i<length cs. ds ! i = dP P d \<or> (ds ! i = dP P d div 2 \<and> wd_le E c (cs ! i) (dP P d div 2))"
+    using child.hyps(4) unfolding valid_cover_def by auto
+  have sub: "cs ! i \<subseteq> P"
+    using vc(1) child.hyps(5) by simp
+  have fin: "finite (cs ! i)"
+    using sub child.prems(1) finite_subset by blast
+  have big: "2 \<le> dP P d" "16 < card P"
+    using child.hyps(3) by auto
+  have d1: "1 \<le> ds ! i"
+    using vc(3) child.hyps(5) big by auto
+  have "call_inv E c (cs ! i) (ds ! i)"
+  proof (cases "ds ! i = dP P d")
+    case True
+    then show ?thesis
+      using call_inv_mono[OF child.prems(4) sub child.prems(1)] by simp
+  next
+    case False
+    then show ?thesis
+      using vc(3) child.hyps(5) unfolding call_inv_def by auto
+  qed
+  then have "call_inv E c (cs ! i) (dP (cs ! i) (ds ! i))"
+    unfolding dP_def by (rule call_inv_min)
+  then show False
+    using child.IH fin child.hyps(6) d1 by blast
+next
+  case (merge_floor P L ch d cs ds)
+  obtain W where W: "walk E W" "set W \<subseteq> P" "cost c W < -2 * int (card P)"
+    using merge_floor.hyps(5) unfolding floor_hit_def by blast
+  have "-2 * int (card P - 1) \<le> cost c W"
+    using walk_floor[OF R lower merge_floor.prems(1) W(1,2)] .
+  then show False
+    using W(3) by linarith
+next
+  case (merge_cap P L ch d cs ds L' M)
+  define t where "t = dP P d div (64 * S) + 1"
+  have vc: "covers P cs" "breaks_cost E c P cs t"
+    using merge_cap.hyps(4) unfolding valid_cover_def t_def by auto
+  have big: "2 \<le> dP P d"
+    using merge_cap.hyps(3) by auto
+  then have d1: "1 \<le> dP P d" by simp
+  have t1: "1 \<le> t" by (simp add: t_def)
+  have "dP P d = 64 * S * (dP P d div (64 * S)) + dP P d mod (64 * S)"
+    by simp
+  moreover have "dP P d mod (64 * S) < 64 * S"
+    using S by simp
+  ultimately have "dP P d < 64 * S * t"
+    unfolding t_def by (simp add: algebra_simps)
+  then have Bt: "2 * dP P d \<le> B * t"
+    unfolding B_def by simp
+  define K where "K = min B (card P)"
+  have KB: "1 \<le> B" using S by (simp add: B_def)
+  have cP: "1 \<le> card P"
+    using merge_cap.prems(1,2) by (simp add: Suc_le_eq card_gt_0_iff)
+  have Kc: "K \<le> cap P" "1 \<le> K"
+    using KB cP by (simp_all add: K_def cap_def)
+  have run: "rounds E c P (nonempty cs) K L' M"
+    using merge_cap.hyps(5) Kc(1) unfolding rounds_def by auto
+  have eq: "\<forall>v\<in>P. L' K v = M (K - 1) v"
+    using merge_returns[OF R lower merge_cap.prems(1,2) merge_cap.prems(4) d1 covers_nonempty[OF vc(1)]
+        breaks_cost_nonempty[OF vc(2)] t1 Bt KB] run unfolding K_def by simp
+  have "K - 1 < cap P"
+    using Kc by simp
+  then obtain v where "v \<in> P" "L' (Suc (K - 1)) v \<noteq> M (K - 1) v"
+    using merge_cap.hyps(6) by blast
+  then show False
+    using eq Kc(2) by simp
+qed
+
+end
+
 end
