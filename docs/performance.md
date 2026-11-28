@@ -1,11 +1,83 @@
 # Performance on signed-weight shortest paths
 
-The largest measured speedup was **80.8×** on a 16,384-vertex negative chain.
-Edge order accounts for much of the difference on these synthetic graphs.
-A separate bidirectional chain forces the integer solver to use recursive
-weight scaling and gives a **14.6×** speedup at the same size.
+## Bellman–Ford with stronger baselines
 
-## Five graph families at 16,384 vertices
+On these seven synthetic workloads at 16,384 vertices, the fastest Bellman–Ford
+schedule beat the integer solver in every family. The choice of schedule
+mattered more than the cost of a single pass. All times below are medians of
+three samples, in milliseconds.
+
+| Graph family | Integer solver | BF insertion order | BF shuffled | BF alternating | BF frontier |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| One negative edge, reverse chain order | 12.575 | 1,032.534 | 538.567 | **0.216** | 3.679 |
+| One negative edge, forward chain order | 11.988 | **0.181** | 537.328 | 0.195 | 3.581 |
+| Negative chain, reverse order | 12.022 | 1,181.991 | 603.994 | **0.372** | 4.776 |
+| Same chain, randomly relabeled vertices | 15.008 | 1,271.364 | 635.591 | **0.390** | 5.059 |
+| Bidirectional chain with expensive source edges | 39.268 | 536.369 | 585.890 | **0.154** | 343.726 |
+| Same negative chain, shuffled input edges | 669.679 | 642.224 | 625.300 | 1,274.370 | **6.407** |
+| Random signed graph, shuffled input edges | 566.273 | 2.677 | 2.844 | 3.128 | **1.316** |
+
+**Shuffling once helps when insertion order is unfavorable.** On the
+one-negative-edge graph, Bellman–Ford took 16,383 passes in reverse order
+and 2 in forward order. A seeded shuffle of all edges, reused for every
+pass, took about 8,200 passes in either case. Each pass still scans a
+contiguous edge list. The shuffled timings include copying and shuffling it.
+
+**Alternating scan direction exploits ordered paths.** This schedule scans
+the stored edges from first to last on odd passes and last to first on even
+passes. On the reverse-ordered negative chain the second pass propagates
+distances along the entire chain, and the third confirms convergence. When
+the input edge list is shuffled once for all solvers, alternating
+needs 10,875 passes. Changing input order also changes the integer solver's DFS
+order and raises its median time from 12.022 to 669.679 ms.
+
+**Visiting only changed vertices helps on disordered input.** The frontier
+implementation groups outgoing arcs by source and starts with just the source
+vertex. Each round revisits the outgoing arcs of vertices whose labels improved
+in the previous round. It queues each vertex at most once per round. On the
+shuffled-input chain it examined 974,404 edges versus 535,232,512 for
+insertion-order sweeps (median counts, including the final cycle check).
+
+### How the comparison was run
+
+The benchmark ran on arm64 macOS with Apple Clang 21 and `-O3 -DNDEBUG`.
+Each solver received a fresh, unindexed copy of the same edge list. Timings
+include solver-specific preprocessing, dense output, and cycle detection.
+Fixture generation and the common input copy precede timing. The runner rotates
+execution order, records the graph and shuffle seeds, and checks every distance
+against insertion-order Bellman–Ford. A sweep or frontier round counts as one
+pass. Every schedule has a cap of `n - 1` relaxation rounds.
+
+The shuffled-input chain preserves the original chain's weights, vertex IDs,
+and multiset of edges. The random signed family uses a random directed spanning
+tree from vertex zero plus random arcs. A vertex potential gives the edges signed
+weights while preserving nonnegative cycle costs. Each family was measured at
+512, 2,048, 8,192 and 16,384 vertices. [All 420 measurements (CSV)](results/bellman-ford-schedules.csv)
+
+```sh
+./tests/reproduce_cpp_integer.sh --baselines > bellman-ford-schedules.local.csv
+```
+
+## Adjacency indexing
+
+The current integer solver packs each edge's source and insertion ID into a
+single sort key when both fit in 32 bits on a 64-bit build. Sorting those keys
+preserves the order of parallel edges and avoids two edge lookups per comparison.
+The full-width comparator handles larger IDs. Both paths use the same index
+buffer, take O(m log m) time to index m stored edges, and use O(m) space.
+
+The original and current tables give end-to-end measurements for the same five
+graph families. To compare index versions on one machine, run the original-case
+command below on revision `3b84318` and on the current revision, and compare the
+`seconds` column at matching graph seeds.
+
+## Original comparison with insertion-order Bellman–Ford
+
+The archived experiment used the earlier adjacency index and insertion-order
+Bellman–Ford. It measured an 80.8× speedup on the reverse-ordered negative
+chain. The following tables retain those measurements for comparison.
+
+### Five graph families at 16,384 vertices
 
 Times are medians in milliseconds. Speedup is Bellman–Ford time divided by
 integer solver time, calculated before rounding. A value below 1 favors
@@ -26,7 +98,7 @@ the exact distances one step farther. The integer solver visits vertices in
 reverse DFS finish order, then checks the distance inequalities on every edge.
 That check succeeded on all four families in the first four rows.
 
-## When the solver needs weight scaling
+### When the solver needs weight scaling
 
 The fifth family adds return edges along the chain and expensive direct edges
 from the source. DFS visits the far end first. The initial distance check fails,
@@ -41,7 +113,7 @@ The integer solver first led at the next measured size, 2,048.
 | 8,192 | 24,572 | 144.33 | 18.26 | 7.90× |
 | 16,384 | 49,148 | 574.42 | 39.33 | 14.6× |
 
-## Measurement and data
+### Measurement and data
 
 The recorded runs used a C++ Release build with Apple Clang 21 on arm64 macOS.
 Each pair ran the two solvers from vertex zero on the same in-memory edge list.
@@ -56,7 +128,7 @@ To check a table row, select its `family` and `n`, take the medians of
 for milliseconds. The bidirectional family is labeled `spoked-chain`.
 [Original measurements (60 rows, CSV)](results/cpp-integer.csv)
 
-## Reproduce the measurements
+### Reproduce the original cases
 
 Run this command from the repository root on macOS or Linux with a C++17
 compiler. Set `CXX` to select the compiler (the default is `c++`).

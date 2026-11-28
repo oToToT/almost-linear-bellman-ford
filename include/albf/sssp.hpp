@@ -45,8 +45,10 @@ struct SparseSsspResult {
   std::vector<VertexDistance> distance;
 };
 
+enum class BellmanFordSchedule { insertion_order, shuffled, alternating, frontier };
+
 struct BellmanFordStats {
-  // Number of complete relaxation sweeps over graph.edges(). A terminating
+  // Number of relaxation sweeps (active-vertex rounds for frontier). A terminating
   // sweep that makes no change is included.
   std::uint64_t relaxation_passes = 0;
   // Every edge inspected by a relaxation sweep, the negative-cycle witness
@@ -98,5 +100,12 @@ struct BellmanFordStats {
 // Resets stats on entry and returns the same result as the two-argument API.
 [[nodiscard]] SsspResult bellman_ford(const DirectedGraph &graph, Vertex source,
                                       BellmanFordStats &stats);
+
+// Shuffled scans one seeded permutation on every pass. Alternating reverses
+// the scan direction on each pass. Frontier visits tails changed in the previous
+// round. Each uses the same checked relaxation and negative-cycle semantics.
+[[nodiscard]] SsspResult bellman_ford(const DirectedGraph &graph, Vertex source,
+                                      BellmanFordStats &stats, BellmanFordSchedule schedule,
+                                      std::uint64_t shuffle_seed = 1);
 
 } // namespace albf

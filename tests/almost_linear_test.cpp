@@ -17,6 +17,18 @@ void check(bool ok, const char *message) {
 AlmostLinearStats compare(const DirectedGraph &g, Vertex source) {
   auto result = almost_linear_bellman_ford(g, source);
   const auto reference = bellman_ford(g, source);
+  for (auto schedule : {BellmanFordSchedule::shuffled, BellmanFordSchedule::alternating,
+                        BellmanFordSchedule::frontier}) {
+    BellmanFordStats stats;
+    const auto other = bellman_ford(g, source, stats, schedule, 42);
+    check(other.status == reference.status && other.distance.size() == reference.distance.size(),
+          "Bellman-Ford schedules disagree on cycle status or output size");
+    for (Vertex i = 0; i < other.distance.size(); ++i) {
+      const auto &a = other.distance[i], &b = reference.distance[i];
+      check(a.kind == b.kind && (a.kind != DistanceKind::finite || a.value == b.value),
+            "Bellman-Ford schedules disagree on labels");
+    }
+  }
   check(result.sssp.status == reference.status, "cycle status differs");
   if (reference.status == SsspStatus::success) {
     check(result.sssp.distance.size() == reference.distance.size(), "wrong dense size");
@@ -78,6 +90,38 @@ void rounding_and_recursion() {
   compare(g, 0);
 }
 
+void baseline_schedules() {
+  constexpr Vertex n = 32;
+  DirectedGraph g(n);
+  for (Vertex v = n - 1; v > 0; --v) g.add_edge(v - 1, v, -1);
+  BellmanFordStats plain, alternating, frontier, shuffled, replay;
+  (void)bellman_ford(g, 0, plain);
+  (void)bellman_ford(g, 0, alternating, BellmanFordSchedule::alternating);
+  (void)bellman_ford(g, 0, frontier, BellmanFordSchedule::frontier);
+  (void)bellman_ford(g, 0, shuffled, BellmanFordSchedule::shuffled, 17);
+  (void)bellman_ford(g, 0, replay, BellmanFordSchedule::shuffled, 17);
+  check(plain.relaxation_passes == n - 1 && alternating.relaxation_passes == 3,
+        "expected reverse scan to propagate the chain in one pass");
+  check(frontier.edge_scans == 2 * (n - 1), "frontier missed or rescanned chain arcs");
+  check(shuffled.relaxation_passes == replay.relaxation_passes &&
+        shuffled.edge_scans == replay.edge_scans, "shuffle seed did not replay");
+}
+
+void index_order(Vertex count) {
+  DirectedGraph g(count);
+  const Vertex tail = count - 1;
+  g.add_edge(tail, 1, 5);
+  g.add_edge(0, tail, -1);
+  g.add_edge(tail, 1, 2);
+  const auto first = g.outgoing_edges(tail);
+  check(first.size() == 2 && first.begin()[0] == 0 && first.begin()[1] == 2,
+        "adjacency reordered parallel edges");
+  g.add_edge(tail, 0, 9);
+  const auto rebuilt = g.outgoing_edges(tail);
+  check(rebuilt.size() == 3 && rebuilt.begin()[0] == 0 && rebuilt.begin()[1] == 2 &&
+        rebuilt.begin()[2] == 3 && g.outgoing_edges(1).empty(), "incorrect rebuilt index");
+}
+
 void wide_and_sparse() {
   DirectedGraph g(4);
   g.add_edge(0, 3, INT64_MAX);
@@ -124,6 +168,9 @@ void wide_and_sparse() {
 int main() {
   try {
     albf::detail::verify_integer_overlap_for_testing();
+    baseline_schedules();
+    index_order(3);
+    index_order(std::numeric_limits<Vertex>::max());
     differential();
     rounding_and_recursion();
     wide_and_sparse();

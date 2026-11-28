@@ -130,13 +130,23 @@ private:
             return;
         }
         outgoing_.resize(edges_.size());
-        std::iota(outgoing_.begin(), outgoing_.end(), EdgeId{0});
-        std::sort(
-            outgoing_.begin(), outgoing_.end(),
-            [&](EdgeId left, EdgeId right) {
-                return edges_[left].from == edges_[right].from
-                           ? left < right : edges_[left].from < edges_[right].from;
-            });
+        if (sizeof(EdgeId) >= sizeof(std::uint64_t) &&
+            vertex_count_ <= UINT32_MAX && edges_.size() <= UINT32_MAX) {
+            // Sort (tail, edge ID) lexicographically in the index buffer itself.
+            for (EdgeId id = 0; id < edges_.size(); ++id)
+                outgoing_[id] = (std::uint64_t{edges_[id].from} << 32) | id;
+            std::sort(outgoing_.begin(), outgoing_.end());
+            for (auto& key : outgoing_)
+                key = static_cast<std::uint32_t>(key);
+        } else {
+            std::iota(outgoing_.begin(), outgoing_.end(), EdgeId{0});
+            std::sort(
+                outgoing_.begin(), outgoing_.end(),
+                [&](EdgeId left, EdgeId right) {
+                    return edges_[left].from == edges_[right].from
+                               ? left < right : edges_[left].from < edges_[right].from;
+                });
+        }
 
         outgoing_ranges_.clear();
         for (std::size_t begin = 0; begin < outgoing_.size();) {

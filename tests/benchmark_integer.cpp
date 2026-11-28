@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdint>
 #include <iomanip>
+#include <iterator>
 #include <iostream>
 #include <numeric>
 #include <random>
@@ -18,7 +19,7 @@ using albf::Vertex;
 using albf::Weight;
 
 // The low bit of the original family ID determines which solver runs first.
-enum class Family { chain = 0, reverse = 2, forward = 3, permuted = 4, spoked = 5 };
+enum class Family { chain = 0, reverse = 2, forward = 3, permuted = 4, spoked = 5, random = 6, shuffled_chain = 7 };
 struct Case {
   Family family;
   const char *name;
@@ -73,7 +74,8 @@ Fixture generate(Family family, Vertex n, std::uint64_t graph_seed) {
 
   std::vector<Weight> potential(n);
   for (Vertex v = 0; v < n; ++v) {
-    if (order_pair(family)) potential[v] = v < n / 2 ? 0 : -1;
+    if (family == Family::random) potential[v] = static_cast<Weight>(uniform_below(random, 16 * n + 1)) - 8 * static_cast<Weight>(n);
+    else if (order_pair(family)) potential[v] = v < n / 2 ? 0 : -1;
     else if (family == Family::spoked) potential[v] = -static_cast<Weight>(v);
     else potential[v] = -64 * static_cast<Weight>(v);
   }
@@ -95,7 +97,14 @@ Fixture generate(Family family, Vertex n, std::uint64_t graph_seed) {
     for (Vertex v = 1; v < n; ++v) add(v, v - 1, 1);
     return fixture;
   }
-  if (family == Family::forward) {
+  if (family == Family::random) {
+    // A random directed spanning tree gives reachability from zero. Nonnegative
+    // reduced costs permit signed weights without negative cycles.
+    for (Vertex v = 1; v < n; ++v) {
+      const Vertex parent = uniform_below(random, v);
+      add(parent, v, uniform_below(random, 32));
+    }
+  } else if (family == Family::forward) {
     for (Vertex v = 1; v < n; ++v) add(v - 1, v, 0);
   } else {
     for (Vertex v = n - 1; v > 0; --v) add(v - 1, v, 0);
@@ -106,6 +115,16 @@ Fixture generate(Family family, Vertex n, std::uint64_t graph_seed) {
     const Vertex from = uniform_below(random, n);
     const Vertex to = uniform_below(random, n);
     add(from, to, cost);
+  }
+  if (family == Family::random || family == Family::shuffled_chain) {
+    // The shuffled-chain control differs from the negative chain only in
+    // insertion order. Use a separate stream from the solver's shuffle.
+    std::mt19937_64 order(seed(UINT64_C(0x494e505554), graph_seed));
+    auto edges = fixture.graph.edges();
+    for (auto i = edges.size(); i > 1; --i)
+      std::swap(edges[i - 1], edges[uniform_below(order, i)]);
+    fixture.graph = albf::DirectedGraph(n);
+    for (const auto& e : edges) fixture.graph.add_edge(e.from, e.to, e.weight);
   }
   return fixture;
 }
@@ -128,13 +147,50 @@ void verify(const albf::SsspResult &actual, const albf::SsspResult &reference, V
   }
 }
 
-void measure(Case test, std::size_t size_index, unsigned sample) {
+void compare_schedules(const Fixture& fixture, Case test, std::size_t size_index,
+                       unsigned sample, std::uint64_t graph_seed, std::uint64_t shuffle_seed) {
+  using Schedule = albf::BellmanFordSchedule;
+  constexpr std::array<Schedule, 4> schedules{Schedule::insertion_order, Schedule::shuffled,
+                                             Schedule::alternating, Schedule::frontier};
+  constexpr std::array<const char*, 5> names{"insertion", "shuffled", "alternating", "frontier", "integer"};
+  constexpr auto methods = names.size();
+  const Vertex n = fixture.graph.vertex_count();
+  std::array<albf::SsspResult, methods> results;
+  std::array<double, methods> elapsed{};
+  std::array<albf::BellmanFordStats, schedules.size()> stats{};
+  for (std::size_t i = 0; i < methods; ++i) {
+    const auto method = (i + static_cast<unsigned>(test.family) + size_index + sample) % methods;
+    // Each solver starts from the same edge list with a cold adjacency index.
+    auto graph = fixture.graph;
+    if (method == schedules.size()) {
+      elapsed[method] = seconds([&] { results[method] = albf::almost_linear_bellman_ford(graph, 0).sssp; });
+    } else {
+      elapsed[method] = seconds([&] {
+        results[method] = albf::bellman_ford(graph, 0, stats[method], schedules[method], shuffle_seed);
+      });
+    }
+  }
+  for (std::size_t i = 0; i < methods; ++i) {
+    verify(results[i], results[0], n);
+    std::cout << test.name << ',' << n << ',' << fixture.graph.edge_count() << ',' << sample
+              << ',' << graph_seed << ',' << shuffle_seed << ',' << names[i] << ',' << elapsed[i] << ',';
+    if (i == schedules.size()) std::cout << ',';
+    else std::cout << stats[i].relaxation_passes << ',' << stats[i].edge_scans;
+    std::cout << '\n';
+  }
+}
+
+void measure(Case test, std::size_t size_index, unsigned sample, bool compare_baselines) {
   const Vertex n = sizes[size_index];
   const auto family_key = order_pair(test.family) ? UINT64_C(0x4f52444552) : UINT64_C(0x434841494e);
   const auto key = splitmix64(family_key) ^ splitmix64(n) ^ splitmix64(sample);
   const auto graph_seed = seed(UINT64_C(0x4752415048), key);
   const auto algorithm_seed = seed(UINT64_C(0x414c474f), key); // Recorded even for the deterministic solver.
   const auto fixture = generate(test.family, n, graph_seed);
+  if (compare_baselines) {
+    compare_schedules(fixture, test, size_index, sample, graph_seed, seed(UINT64_C(0x53485546464c45), key));
+    return;
+  }
   albf::AlmostLinearResult result;
   albf::SsspResult reference;
   albf::BellmanFordStats bf;
@@ -164,13 +220,18 @@ void measure(Case test, std::size_t size_index, unsigned sample) {
 }
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
   try {
+    const bool compare_baselines = argc == 2 && std::string(argv[1]) == "--baselines";
+    if (argc != 1 && !compare_baselines) throw std::runtime_error("usage: reproduce_cpp_integer.sh [--baselines]");
     const auto warmup = generate(Family::chain, 16, seed(UINT64_C(0x5741524d47524150), 0));
     const auto reference = albf::bellman_ford(warmup.graph, 0);
     verify(albf::almost_linear_bellman_ford(warmup.graph, 0).sssp, reference, 16);
-    std::cout << std::setprecision(12)
-              << "mode,b,h,base,family,n,m,negative_edges,negative_vertices,"
+    std::cout << std::setprecision(12);
+    if (compare_baselines)
+      std::cout << "family,n,m,sample,graph_seed,shuffle_seed,method,seconds,bf_passes,bf_edge_scans\n";
+    else
+      std::cout << "mode,b,h,base,family,n,m,negative_edges,negative_vertices,"
                  "almost_linear_used_recursion,sample,graph_seed,algorithm_seed,"
                  "seconds,bellman_ford_seconds,bellman_ford_passes,bellman_ford_edge_scans,"
                  "edge_scans,recursion_input_edges,recursion_input_tree_nodes,peak_edges,"
@@ -178,10 +239,15 @@ int main() {
                  "max_recursion_depth,maintenance_rebuilds,maintenance_tree_nodes_pruned,"
                  "maintenance_tree_arc_splices,shortcut_edges_added,auxiliary_shortcut_edges_added,"
                  "ordered_scan_solved,integer_scales,ordered_merges\n";
-    for (const auto test : cases)
+    std::vector<Case> selected(std::begin(cases), std::end(cases));
+    if (compare_baselines) {
+      selected.push_back({Family::shuffled_chain, "shuffled-input-chain"});
+      selected.push_back({Family::random, "random-signed"});
+    }
+    for (const auto test : selected)
       for (std::size_t i = 0; i < sizes.size(); ++i)
         for (unsigned sample = 0; sample < 3; ++sample)
-          measure(test, i, sample);
+          measure(test, i, sample, compare_baselines);
   } catch (const std::exception &e) {
     std::cerr << e.what() << '\n';
     return 1;

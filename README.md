@@ -5,9 +5,10 @@ graphs with signed 64-bit edge weights. It detects negative cycles reachable
 from the source and uses only the C++ standard library.
 
 On a reverse-ordered negative chain with 16,384 vertices and 65,536 edges, the
-solver took **14.0 ms** versus **1,133 ms** for Bellman–Ford, an **80.8× speedup**.
-These are medians of three paired Release runs. The report also shows where
-Bellman–Ford wins. [Performance report and measurements](docs/performance.md)
+solver took **12.0 ms**. Bellman–Ford took **1,182 ms** scanning in insertion
+order and **0.372 ms** alternating scan direction. The report compares four
+Bellman–Ford schedules on seven graph families and includes the raw timings
+and reproduction commands. [Performance report](docs/performance.md)
 
 ## Usage
 
