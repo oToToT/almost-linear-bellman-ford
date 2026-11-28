@@ -51,6 +51,19 @@ lemma acost_add_le_add: "(A :: ecost) \<le> B \<Longrightarrow> C \<le> D \<Long
 lemma acost_le_add_right: "(A :: ecost) \<le> B \<Longrightarrow> A \<le> B + C"
   by (cases A; cases B; cases C) (auto simp: less_eq_acost_def plus_acost_alt intro: add_increasing2)
 
+lemma ecost_le_replace_last: "L \<le> Y + P \<Longrightarrow> P \<le> Q \<Longrightarrow> (L :: ecost) \<le> Y + Q"
+  by (cases L; cases Y; cases P; cases Q) (auto simp: less_eq_acost_def plus_acost_alt intro: order_trans add_left_mono)
+
+lemma acost_le_refl: "(a :: ('c, 'd :: order) acost) \<le> a"
+  by (cases a) (simp add: less_eq_acost_def)
+
+text \<open>\<open>sc_solve\<close> only matches \<open>cost n x\<close> atoms. When both sides also carry the same
+  symbolic summand, finish by AC-normalising and merging atoms of one currency.\<close>
+lemma enat_Suc0: "enat (Suc 0) = 1" by (simp add: one_enat_def)
+
+lemmas sym_cost_simps = leq_sidecon_def add_ac cost_same_curr_add cost_same_curr_left_add
+  enat_Suc0 enat_numeral acost_le_refl
+
 lemma emb_leI: "P x \<Longrightarrow> t \<le> T \<Longrightarrow> Some t \<le> emb P T x"
   by (simp add: emb'_def)
 

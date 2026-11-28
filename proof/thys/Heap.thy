@@ -500,4 +500,173 @@ proof -
     done
 qed
 
+subsection \<open>Push and pop\<close>
+
+definition heap_push :: "int list \<Rightarrow> nat list \<Rightarrow> nat \<Rightarrow> int \<Rightarrow> nat \<Rightarrow> (int list \<times> nat list \<times> nat, ecost) nrest" where
+  "heap_push ks vs n k v \<equiv> doN {
+    ASSERT (n + 1 < max_snat 64);
+    ks \<leftarrow> mop_array_upd ks n k;
+    vs \<leftarrow> mop_array_upd vs n v;
+    (ks, vs) \<leftarrow> sift_up_prog ks vs n;
+    n \<leftarrow> SPECc2 ''add'' (+) n 1;
+    RETURN (ks, vs, n)
+  }"
+
+definition push_cost :: "nat \<Rightarrow> (char list, nat) acost" where
+  "push_cost cap = cost ''store'' 2 + cost ''ofs_ptr'' 2 + cost ''add'' 1 + cost ''if'' 1 + cost ''call'' 1
+     + (Discrete.log cap + 1) *m up_iter_cost"
+
+lemma hlist_snoc:
+  assumes "n < length ks" "length vs = length ks"
+  shows "hlist (ks[n := k]) (vs[n := v]) (Suc n) = hlist ks vs n @ [(k, v)]"
+proof -
+  have l: "length (take n (zip ks vs)) = n" using assms by simp
+  have "take (Suc n) ((zip ks vs)[n := (k, v)]) = (take n (zip ks vs) @ [zip ks vs ! n])[n := (k, v)]"
+    using assms by (simp add: take_update_swap take_Suc_conv_app_nth)
+  also have "\<dots> = take n (zip ks vs) @ [(k, v)]"
+    using list_update_length[of "take n (zip ks vs)" "zip ks vs ! n" "[]" "(k, v)"] l by simp
+  finally show ?thesis
+    unfolding hlist_def by (simp add: zip_update)
+qed
+
+lemma heap_push_spec:
+  assumes len: "length vs = length ks" "n < length ks" "length ks < 2 ^ 62"
+  shows "heap_push ks vs n k v
+           \<le> SPECT (emb (\<lambda>(ks', vs', n'). length ks' = length ks \<and> length vs' = length ks \<and> n' = Suc n
+                                         \<and> hlist ks' vs' n' = push (hlist ks vs n) (k, v))
+                         (lift_acost (push_cost (length ks))))"
+proof -
+  have su: "sift_up_prog (ks[n := k]) (vs[n := v]) n
+      \<le> SPECT (emb (\<lambda>(ks', vs'). length ks' = length ks \<and> length vs' = length ks
+                     \<and> hlist ks' vs' (Suc n) = sift_up (hlist (ks[n := k]) (vs[n := v]) (Suc n)) n
+                     \<and> drop (Suc n) ks' = drop (Suc n) (ks[n := k]) \<and> drop (Suc n) vs' = drop (Suc n) (vs[n := v]))
+             (lift_acost ((Discrete.log (n + 1) + 1) *m up_iter_cost + cost ''if'' 1 + cost ''call'' 1)))"
+    using sift_up_prog_spec[of "vs[n := v]" "ks[n := k]" n "Suc n"] len by simp
+  have hl: "length (hlist ks vs n) = n" using len by (simp add: length_hlist)
+  have lg: "Suc (Discrete.log (Suc n)) *m up_iter_cost \<le> Suc (Discrete.log (length ks)) *m up_iter_cost"
+    using len(2) by (intro costmult_mono_nat) (simp add: log_le_iff)
+  show ?thesis
+    unfolding heap_push_def mop_array_upd_def mop_list_set_def SPECc2_def
+    apply (rule gwp_specifies_I)
+    apply (refine_vcg \<open>-\<close>)
+    using len
+    apply (simp_all add: max_snat_def)
+    apply (rule gwp_use_spec[OF su])
+    subgoal for x
+      apply (cases x)
+      apply simp
+      apply (refine_vcg \<open>-\<close>)
+      apply (rule emb_leI)
+      subgoal using hl by (simp add: hlist_snoc push_def)
+      apply (simp add: push_cost_def lift_acost_propagate lift_acost_cost)
+      apply (rule ecost_le_replace_last[OF _ lift_acost_mono[OF lg]])
+      apply sc_solve
+      by (simp add: leq_sidecon_def add_ac one_enat_def)
+    done
+qed
+
+definition heap_pop :: "int list \<Rightarrow> nat list \<Rightarrow> nat \<Rightarrow> (int list \<times> nat list \<times> nat \<times> int \<times> nat, ecost) nrest" where
+  "heap_pop ks vs n \<equiv> doN {
+    k0 \<leftarrow> mop_array_nth ks 0;
+    v0 \<leftarrow> mop_array_nth vs 0;
+    ASSERT (1 \<le> n);
+    m \<leftarrow> SPECc2 ''sub'' (-) n 1;
+    km \<leftarrow> mop_array_nth ks m;
+    vm \<leftarrow> mop_array_nth vs m;
+    ks \<leftarrow> mop_array_upd ks 0 km;
+    vs \<leftarrow> mop_array_upd vs 0 vm;
+    more \<leftarrow> SPECc2 ''icmp_slt'' (<) 0 m;
+    (ks, vs) \<leftarrow> MIf more (sift_down_prog ks vs m 0) (RETURN (ks, vs));
+    RETURN (ks, vs, m, k0, v0)
+  }"
+
+definition pop_cost :: "nat \<Rightarrow> (char list, nat) acost" where
+  "pop_cost cap = cost ''load'' 4 + cost ''ofs_ptr'' 6 + cost ''store'' 2 + cost ''sub'' 1 + cost ''icmp_slt'' 1
+     + cost ''if'' 2 + cost ''call'' 1 + (Discrete.log cap + 1) *m down_iter_cost"
+
+lemma hlist_pop:
+  assumes "1 < n" "n \<le> length ks" "length vs = length ks"
+  shows "hlist (ks[0 := ks ! (n - 1)]) (vs[0 := vs ! (n - 1)]) (n - 1)
+           = (butlast (hlist ks vs n))[0 := last (hlist ks vs n)]"
+proof -
+  have "butlast (take n (zip ks vs)) = take (n - 1) (zip ks vs)"
+    using assms by (simp add: butlast_take)
+  moreover have "last (take n (zip ks vs)) = (ks ! (n - 1), vs ! (n - 1))"
+  proof -
+    have "take n (zip ks vs) \<noteq> []" "length (take n (zip ks vs)) = n" using assms by auto
+    then show ?thesis using assms by (subst last_conv_nth) simp_all
+  qed
+  ultimately show ?thesis
+    unfolding hlist_def by (simp add: zip_update take_update_swap)
+qed
+
+lemma heap_pop_spec:
+  assumes len: "length vs = length ks" "0 < n" "n \<le> length ks" "length ks < 2 ^ 62"
+  shows "heap_pop ks vs n
+           \<le> SPECT (emb (\<lambda>(ks', vs', n', k, v). length ks' = length ks \<and> length vs' = length ks \<and> n' = n - 1
+                                             \<and> hlist ks' vs' n' = pop (hlist ks vs n)
+                                             \<and> (k, v) = hlist ks vs n ! 0)
+                         (lift_acost (pop_cost (length ks))))"
+proof -
+  have sd: "sift_down_prog (ks[0 := ks ! (n - 1)]) (vs[0 := vs ! (n - 1)]) (n - 1) 0
+      \<le> SPECT (emb (\<lambda>(ks', vs'). length ks' = length ks \<and> length vs' = length ks
+             \<and> hlist ks' vs' (n - 1) = sift_down (hlist (ks[0 := ks ! (n - 1)]) (vs[0 := vs ! (n - 1)]) (n - 1)) 0
+             \<and> drop (n - 1) ks' = drop (n - 1) (ks[0 := ks ! (n - 1)])
+             \<and> drop (n - 1) vs' = drop (n - 1) (vs[0 := vs ! (n - 1)]))
+           (lift_acost ((Discrete.log (n - 1) + 1) *m down_iter_cost + cost ''if'' 1 + cost ''call'' 1)))"
+    if "0 < n - 1"
+    using sift_down_prog_spec[of "vs[0 := vs ! (n - 1)]" "ks[0 := ks ! (n - 1)]" 0 "n - 1"] len that by simp
+  have lg: "Suc (Discrete.log (n - 1)) *m down_iter_cost \<le> Suc (Discrete.log (length ks)) *m down_iter_cost"
+    using len by (intro costmult_mono_nat) (simp add: log_le_iff)
+  have h0: "hlist ks vs n ! 0 = (ks ! 0, vs ! 0)" using len by (simp add: hlist_nth)
+  have hl: "length (hlist ks vs n) = n" using len by (simp add: length_hlist)
+  have ne: "ks \<noteq> []" "vs \<noteq> []" using len by auto
+  show ?thesis
+    unfolding heap_pop_def mop_array_nth_def mop_array_upd_def mop_list_get_def mop_list_set_def SPECc2_def
+    apply (rule gwp_specifies_I)
+    apply (refine_vcg \<open>-\<close>)
+    subgoal premises q
+      apply (rule gwp_use_spec[OF sd[OF q(8)]])
+      subgoal for y
+        apply (cases y)
+        apply simp
+        apply (refine_vcg \<open>-\<close>)
+        apply (rule emb_leI)
+        subgoal using q(8) len hl h0 hlist_pop[of n ks vs] by (simp add: pop_def)
+        apply (simp add: pop_cost_def lift_acost_propagate lift_acost_cost)
+        apply (rule ecost_le_replace_last[OF _ lift_acost_mono[OF lg]])
+        apply sc_solve
+        by (simp add: sym_cost_simps)
+      done
+    subgoal premises q
+      apply (rule emb_leI)
+      subgoal using q len h0 by (simp add: pop_def hlist_def)
+      apply (simp add: pop_cost_def lift_acost_propagate lift_acost_cost)
+      apply (rule acost_le_add_right)
+      apply sc_solve
+      by (simp add: one_enat_def numeral_eq_enat)
+    using len ne by simp_all
+qed
+
+subsection \<open>Refinement to LLVM\<close>
+
+text \<open>Keys are 256-bit, as in the final Dijkstra; values are 64-bit vertex ids.\<close>
+
+abbreviation "key_assn \<equiv> sint_assn' TYPE(256)"
+abbreviation "vid_assn \<equiv> snat_assn' TYPE(64)"
+
+sepref_def heap_push_impl is "uncurry4 heap_push"
+  :: "(array_assn key_assn)\<^sup>d *\<^sub>a (array_assn vid_assn)\<^sup>d *\<^sub>a vid_assn\<^sup>k *\<^sub>a key_assn\<^sup>k *\<^sub>a vid_assn\<^sup>k
+      \<rightarrow>\<^sub>a array_assn key_assn \<times>\<^sub>a array_assn vid_assn \<times>\<^sub>a vid_assn"
+  unfolding heap_push_def sift_up_prog_def heap_swap_def
+  apply (annot_snat_const "TYPE(64)")
+  by sepref
+
+sepref_def heap_pop_impl is "uncurry2 heap_pop"
+  :: "(array_assn key_assn)\<^sup>d *\<^sub>a (array_assn vid_assn)\<^sup>d *\<^sub>a vid_assn\<^sup>k
+      \<rightarrow>\<^sub>a array_assn key_assn \<times>\<^sub>a array_assn vid_assn \<times>\<^sub>a vid_assn \<times>\<^sub>a key_assn \<times>\<^sub>a vid_assn"
+  unfolding heap_pop_def sift_down_prog_def min_child_prog_def heap_swap_def
+  apply (annot_snat_const "TYPE(64)")
+  by sepref
+
 end
