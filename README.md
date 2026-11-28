@@ -39,3 +39,11 @@ cmake --build build --config Release
 ```
 
 Link your CMake executable to the `albf` target to use the library.
+
+## Verified core (in progress)
+
+`proof/` holds Isabelle-LLVM with Time proofs that will show the solver returns
+exact shortest paths with signed 64-bit weights in almost-linear time. Each proof
+generates the LLVM code it is about, and with Clang the build compiles that code
+and tests it against the C++. The first verified piece is the `bits` helper.
+[Plan, trusted base and build steps](proof/README.md)

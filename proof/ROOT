@@ -1,0 +1,21 @@
+chapter ALBF
+
+session ALBF_Spec in spec = HOL +
+  description "
+    The trusted contract: single-source shortest paths with signed 64-bit weights.
+    It is checked against plain HOL so a reader can audit it without the framework.
+  "
+  theories
+    SSSP_Spec
+
+session ALBF_Verified in thys = Isabelle_LLVM_Time +
+  description "
+    Implementations refined down to LLVM with Isabelle-LLVM with Time. Each export
+    comes with a Hoare triple over the LLVM semantics whose precondition pays for
+    the run in time credits, so the cost bound is about the generated code itself.
+  "
+  options [browser_info = false]
+  sessions
+    ALBF_Spec
+  theories
+    Bit_Length

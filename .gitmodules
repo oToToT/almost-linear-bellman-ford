@@ -1,0 +1,5 @@
+[submodule "proof/third_party/isabelle_llvm_time"]
+	path = proof/third_party/isabelle_llvm_time
+	url = https://github.com/lammich/isabelle_llvm_time
+	branch = 2022
+	ignore = dirty
