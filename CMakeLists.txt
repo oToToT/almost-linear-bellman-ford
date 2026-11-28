@@ -31,7 +31,7 @@ option(ALBF_VERIFIED "Build and test the Isabelle-verified LLVM code" ${albf_ver
 
 if(ALBF_VERIFIED)
     enable_language(C)
-    set(albf_ir_modules albf_bits albf_scan)
+    set(albf_ir_modules albf_bits albf_scan albf_dijkstra)
     set(albf_ir_objects)
     foreach(module IN LISTS albf_ir_modules)
         set(ir "${CMAKE_CURRENT_SOURCE_DIR}/proof/generated/${module}.ll")

@@ -25,7 +25,7 @@ lemma in_rarcs:
   unfolding rarcs_def by auto
 
 definition dpre :: "nat \<Rightarrow> nat list \<Rightarrow> nat list \<Rightarrow> int list \<Rightarrow> int list \<Rightarrow> bool" where
-  "dpre n st to sc pr \<longleftrightarrow> csr n st to sc \<and> 0 < n \<and> n < 2 ^ 62 \<and> length to < 2 ^ 62 \<and> length pr = n
+  "dpre n st to sc pr \<longleftrightarrow> csr n st to sc \<and> 0 < n \<and> n < 2 ^ 62 \<and> Suc (length to) < 2 ^ 62 \<and> length pr = n
      \<and> (\<forall>e < length to. \<bar>sc ! e\<bar> \<le> 2 ^ 128) \<and> (\<forall>v < n. \<bar>pr ! v\<bar> \<le> 2 ^ 250)
      \<and> (\<forall>u < n. \<forall>e \<in> set (out_edges st u). 0 \<le> red to sc pr u e)"
 

@@ -61,8 +61,10 @@ text \<open>\<open>sc_solve\<close> only matches \<open>cost n x\<close> atoms. 
   symbolic summand, finish by AC-normalising and merging atoms of one currency.\<close>
 lemma enat_Suc0: "enat (Suc 0) = 1" by (simp add: one_enat_def)
 
+lemma enat_Suc_plus: "enat (Suc n) = enat n + 1" by (simp add: one_enat_def)
+
 lemmas sym_cost_simps = leq_sidecon_def add_ac cost_same_curr_add cost_same_curr_left_add
-  enat_Suc0 enat_numeral acost_le_refl
+  enat_Suc0 enat_Suc_plus enat_0 enat_numeral acost_le_refl
 
 lemma emb_leI: "P x \<Longrightarrow> t \<le> T \<Longrightarrow> Some t \<le> emb P T x"
   by (simp add: emb'_def)

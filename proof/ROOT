@@ -38,3 +38,4 @@ session ALBF_Verified in thys = Isabelle_LLVM_Time +
     NREST_Loops
     Ordered_Scan
     Heap
+    Dijkstra

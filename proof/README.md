@@ -10,7 +10,7 @@ are in the theories.
 |---|---|---|
 | M0 | Toolchain, contract, `bits` (`thys/Bit_Length.thy`) | done |
 | M1 | Input pipeline and the DFS-order certificate scan | scan verified (`thys/Ordered_Scan.thy`); pipeline planned |
-| M2 | Wide arithmetic and Dijkstra on a verified heap | planned |
+| M2 | Wide arithmetic and Dijkstra on a verified heap | Dijkstra verified (`thys/Dijkstra.thy`); final shift planned |
 | M3 | Bit-scaling loop | planned |
 | M4 | `potential`: balls, covers, merge, recursion | cost of the recursion checked (`math/`); rest in progress |
 | M5 | C++ keeps only API glue | planned |

@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <numeric>
+#include <queue>
 #include <random>
 #include <stdexcept>
 #include <vector>
@@ -23,6 +24,19 @@ struct albf_scan_result {
 };
 albf_scan_result Ordered_Scan_scan_impl(int64_t n, int64_t *st, int64_t *to, int64_t *w,
                                          int64_t *order);
+
+// An LLVM i256 in memory: 32 bytes, least significant limb first.
+struct alignas(16) albf_i256 {
+  std::uint64_t limb[4];
+};
+
+// thys/Dijkstra.thy, also without a header: LLVM returns { i256*, i1* }.
+struct albf_dijkstra_result {
+  albf_i256 *labels;
+  bool *reached;
+};
+albf_dijkstra_result Dijkstra_dijkstra_impl(int64_t n, int64_t *st, int64_t *to, albf_i256 *sc,
+                                            albf_i256 *pr);
 }
 
 namespace {
@@ -129,12 +143,125 @@ void test_scan() {
   check(passed > 100, "too few accepted scans to be a meaningful test");
 }
 
+// Two's complement arithmetic on albf_i256, as Wide in src/almost_linear.cpp.
+albf_i256 i256(int64_t x) {
+  const std::uint64_t fill = x < 0 ? UINT64_MAX : 0;
+  return {{static_cast<std::uint64_t>(x), fill, fill, fill}};
+}
+bool operator==(const albf_i256 &a, const albf_i256 &b) {
+  return std::equal(a.limb, a.limb + 4, b.limb);
+}
+bool operator<(const albf_i256 &a, const albf_i256 &b) {
+  const bool na = a.limb[3] >> 63, nb = b.limb[3] >> 63;
+  if (na != nb) return na;
+  return std::lexicographical_compare(std::rbegin(a.limb), std::rend(a.limb), std::rbegin(b.limb),
+                                      std::rend(b.limb));
+}
+albf_i256 operator+(albf_i256 a, const albf_i256 &b) {
+  std::uint64_t carry = 0;
+  for (int i = 0; i < 4; ++i) {
+    const auto sum = a.limb[i] + b.limb[i];
+    const auto total = sum + carry;
+    carry = sum < a.limb[i] || total < sum;
+    a.limb[i] = total;
+  }
+  return a;
+}
+albf_i256 operator-(const albf_i256 &a, albf_i256 b) {
+  for (auto &word : b.limb) word = ~word;
+  return a + b + i256(1);
+}
+
+// A non-negative value below 2^bits.
+albf_i256 random_bits(std::mt19937_64 &random, unsigned bits) {
+  albf_i256 x{};
+  for (unsigned i = 0; i < 4; ++i) {
+    const unsigned low = 64 * i;
+    if (bits > low) x.limb[i] = bits - low >= 64 ? random() : random() & ((UINT64_C(1) << (bits - low)) - 1);
+  }
+  return x;
+}
+
+// The final Dijkstra of src/almost_linear.cpp (lines 518-539) on the reduced lengths
+// sc[e] + 2 + pr[u] - pr[v], which Dijkstra_Model.dpre requires to be non-negative.
+struct DijkstraResult {
+  std::vector<albf_i256> labels;
+  std::vector<bool> reached;
+};
+
+DijkstraResult dijkstra_reference(const std::vector<int64_t> &st, const std::vector<int64_t> &to,
+                                  const std::vector<albf_i256> &sc,
+                                  const std::vector<albf_i256> &pr) {
+  const std::size_t n = st.size() - 1;
+  DijkstraResult r{std::vector<albf_i256>(n, i256(0)), std::vector<bool>(n)};
+  using Entry = std::pair<albf_i256, std::size_t>;
+  const auto later = [](const Entry &a, const Entry &b) { return b.first < a.first; };
+  std::priority_queue<Entry, std::vector<Entry>, decltype(later)> heap(later);
+  r.reached[0] = true;
+  heap.emplace(i256(0), 0);
+  while (!heap.empty()) {
+    const auto [key, u] = heap.top();
+    heap.pop();
+    if (!(key == r.labels[u])) continue;
+    for (auto e = st[u]; e < st[u + 1]; ++e) {
+      const auto v = static_cast<std::size_t>(to[e]);
+      const albf_i256 next = key + (sc[e] + i256(2) + pr[u] - pr[v]);
+      if (!r.reached[v] || next < r.labels[v]) {
+        r.reached[v] = true;
+        r.labels[v] = next;
+        heap.emplace(next, v);
+      }
+    }
+  }
+  return r;
+}
+
+void test_dijkstra() {
+  std::mt19937_64 random(20261130);
+  std::size_t reached = 0;
+  for (int round = 0; round < 2000; ++round) {
+    const std::size_t n = 1 + random() % 50;
+    const bool huge = round % 2 == 0;
+    // Prices share one large offset; their differences stay small enough that
+    // some scaled weight within 2^128 makes every reduced length non-negative.
+    const albf_i256 base = huge ? random_bits(random, 249) - random_bits(random, 249) : i256(0);
+    std::vector<albf_i256> pr(n), sc;
+    for (auto &p : pr)
+      p = base + (huge ? random_bits(random, 100) : i256(static_cast<int64_t>(random() % 50)));
+    std::vector<int64_t> st{0}, to;
+    for (std::size_t u = 0; u < n; ++u) {
+      const auto degree = random() % 5;
+      for (std::uint64_t k = 0; k < degree; ++k) {
+        const auto v = random() % n;
+        to.push_back(static_cast<int64_t>(v));
+        const albf_i256 low = pr[v] - pr[u] - i256(2);
+        sc.push_back(low + (huge ? random_bits(random, 120) : i256(static_cast<int64_t>(random() % 4))));
+      }
+      st.push_back(static_cast<int64_t>(to.size()));
+    }
+    const auto expected = dijkstra_reference(st, to, sc, pr);
+    to.push_back(0);  // keep data() non-null for empty edge lists
+    sc.push_back(i256(0));
+    const auto got = Dijkstra_dijkstra_impl(static_cast<int64_t>(n), st.data(), to.data(), sc.data(),
+                                            pr.data());
+    for (std::size_t v = 0; v < n; ++v) {
+      check(got.reached[v] == expected.reached[v], "Dijkstra reachability differs");
+      if (expected.reached[v]) check(got.labels[v] == expected.labels[v], "Dijkstra label differs");
+      reached += expected.reached[v];
+    }
+    std::free(got.labels);
+    std::free(got.reached);
+  }
+  check(reached > 10000, "too few reached vertices to be a meaningful test");
+}
+
 } // namespace
 
 int main() {
   try {
     test_bits();
     test_scan();
+    test_dijkstra();
   } catch (const std::exception &error) {
     std::cerr << "verified_test: " << error.what() << '\n';
     return 1;
