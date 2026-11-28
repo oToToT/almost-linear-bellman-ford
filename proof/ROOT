@@ -15,9 +15,11 @@ session ALBF_Math in math = HOL +
   "
   sessions
     "HOL-Library"
+    ALBF_Spec
   theories
     Recursion_Cost
     Correctness
+    Scan_Model
 
 session ALBF_Verified in thys = Isabelle_LLVM_Time +
   description "
@@ -30,3 +32,4 @@ session ALBF_Verified in thys = Isabelle_LLVM_Time +
     ALBF_Spec
   theories
     Bit_Length
+    NREST_Loops
