@@ -20,6 +20,7 @@ session ALBF_Math in math = HOL +
     Recursion_Cost
     Correctness
     Scan_Model
+    Heap_Model
 
 session ALBF_Verified in thys = Isabelle_LLVM_Time +
   description "
