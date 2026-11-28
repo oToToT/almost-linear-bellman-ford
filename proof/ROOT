@@ -36,3 +36,4 @@ session ALBF_Verified in thys = Isabelle_LLVM_Time +
     Bit_Length
     NREST_Loops
     Ordered_Scan
+    Heap
