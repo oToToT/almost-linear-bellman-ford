@@ -465,7 +465,7 @@ class Scaling {
     }
     // A shortest path in a piece of weak diameter d has at most d edges, so
     // its positive part is at most 2d. Each cut costs it d / (64 S), which
-    // bounds the cuts by 128 S. See proof/COMPLEXITY.md, "Correctness".
+    // bounds the cuts by 128 S. See proof/math/Correctness.thy.
     return merge(vs, children, 2 * radius_divisor * shell_count);
   }
 

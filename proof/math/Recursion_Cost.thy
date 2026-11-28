@@ -3,14 +3,21 @@ theory Recursion_Cost
 begin
 
 text \<open>
-  This theory checks sections 3 to 5 of \<^file>\<open>../COMPLEXITY.md\<close>: the volume and depth of the
-  recursion in \<open>potential\<close> (\<open>src/almost_linear.cpp\<close>), and the total cost of one scaling round.
+  The volume and depth of the recursion in \<open>potential\<close> (\<open>src/almost_linear.cpp\<close>), and the
+  total cost of one scaling round. Line numbers refer to that file.
 
   The recursion is modelled as a tree of calls. A call that splits must satisfy the
   conditions that the C++ code checks before it returns a cover, stated with the same
-  integer arithmetic as the code. The cost of each call is a hypothesis (Lemma 1 of
-  \<^file>\<open>../COMPLEXITY.md\<close>). It becomes a theorem once the code itself is refined in
-  Isabelle-LLVM with Time.
+  integer arithmetic as the code. Children carry no more of the potential
+  \<open>\<Phi> = x (1 + lg x / 12L) (1 + lg d / 96L)\<close> than their parent (\<open>children_phi\<close>), and
+  \<open>log\<^bsub>8/7\<^esub> x + lg d\<close> drops by one per level (\<open>height_le_mu\<close>).
+
+  The cost of one call is a hypothesis of \<open>round_cost\<close>: a call on volume \<open>x\<close> whose children
+  have total volume \<open>\<Sigma>\<close> costs \<open>O(x lg x + R (x + \<Sigma>))\<close>, with \<open>R\<close> one more than the round cap.
+  The ball searches of \<open>split\<close> cost \<open>O(x lg x)\<close>: each accepted pad has more than half its
+  last budget and at most \<open>25/24\<close> of its core, and the cores of one side are disjoint.
+  One round of \<open>merge\<close> costs \<open>O(x + \<Sigma>)\<close>. The hypothesis becomes a theorem once the code is
+  refined in Isabelle-LLVM with Time.
 \<close>
 
 section \<open>Integer functions used by the code\<close>

@@ -8,13 +8,16 @@ session ALBF_Spec in spec = HOL +
   theories
     SSSP_Spec
 
-session ALBF_Cost in cost = HOL +
+session ALBF_Math in math = HOL +
   description "
-    The volume and depth of the solver's recursion, and the cost of one scaling round,
-    over a model whose split conditions are the integer checks in src/almost_linear.cpp.
+    Plain-HOL facts about the solver's recursion: its volume, depth and per-round cost,
+    and why it never reports a negative cycle that is not there.
   "
+  sessions
+    "HOL-Library"
   theories
     Recursion_Cost
+    Correctness
 
 session ALBF_Verified in thys = Isabelle_LLVM_Time +
   description "
