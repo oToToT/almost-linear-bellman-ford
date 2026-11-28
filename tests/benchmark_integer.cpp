@@ -1,0 +1,190 @@
+#include "albf/almost_linear.hpp"
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstdint>
+#include <iomanip>
+#include <iostream>
+#include <numeric>
+#include <random>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace {
+using albf::Vertex;
+using albf::Weight;
+
+// The low bit of the original family ID determines which solver runs first.
+enum class Family { chain = 0, reverse = 2, forward = 3, permuted = 4, spoked = 5 };
+struct Case {
+  Family family;
+  const char *name;
+};
+constexpr Case cases[] = {{Family::reverse, "one-negative-reverse"},
+                          {Family::forward, "one-negative-forward"},
+                          {Family::chain, "chain"},
+                          {Family::permuted, "permuted-chain"},
+                          {Family::spoked, "spoked-chain"}};
+constexpr std::array<Vertex, 4> sizes{512, 2048, 8192, 16384};
+
+std::uint64_t splitmix64(std::uint64_t value) {
+  value += UINT64_C(0x9e3779b97f4a7c15);
+  value = (value ^ (value >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
+  value = (value ^ (value >> 27)) * UINT64_C(0x94d049bb133111eb);
+  return value ^ (value >> 31);
+}
+
+std::uint64_t seed(std::uint64_t stream, std::uint64_t key) {
+  constexpr std::uint64_t master_seed = 1;
+  const auto value = splitmix64(master_seed ^ splitmix64(stream) ^ splitmix64(key));
+  return value == 0 ? 1 : value;
+}
+
+// Specify the mapping from engine output to an integer across standard libraries.
+std::uint64_t uniform_below(std::mt19937_64 &random, std::uint64_t bound) {
+  const auto threshold = (UINT64_C(0) - bound) % bound;
+  auto value = random();
+  while (value < threshold) value = random();
+  return value % bound;
+}
+
+bool order_pair(Family family) {
+  return family == Family::forward || family == Family::reverse;
+}
+
+struct Fixture {
+  albf::DirectedGraph graph;
+  std::size_t negative_edges = 0;
+  std::size_t negative_vertices = 0;
+};
+
+Fixture generate(Family family, Vertex n, std::uint64_t graph_seed) {
+  std::mt19937_64 random(graph_seed);
+  std::vector<Vertex> names(n);
+  std::iota(names.begin(), names.end(), Vertex{0});
+  if (family == Family::permuted) {
+    std::mt19937_64 shuffle(splitmix64(graph_seed));
+    for (Vertex i = n - 1; i > 1; --i)
+      std::swap(names[i], names[1 + uniform_below(shuffle, i)]);
+  }
+
+  std::vector<Weight> potential(n);
+  for (Vertex v = 0; v < n; ++v) {
+    if (order_pair(family)) potential[v] = v < n / 2 ? 0 : -1;
+    else if (family == Family::spoked) potential[v] = -static_cast<Weight>(v);
+    else potential[v] = -64 * static_cast<Weight>(v);
+  }
+
+  Fixture fixture{albf::DirectedGraph(n)};
+  std::vector<bool> negative_tail(n);
+  const auto add = [&](Vertex u, Vertex v, Weight reduced_cost) {
+    const Weight weight = reduced_cost + potential[v] - potential[u];
+    fixture.graph.add_edge(names[u], names[v], weight);
+    if (weight < 0) {
+      ++fixture.negative_edges;
+      if (!negative_tail[u]) ++fixture.negative_vertices;
+      negative_tail[u] = true;
+    }
+  };
+  if (family == Family::spoked) {
+    for (Vertex v = n - 1; v > 1; --v) add(0, v, 8 * static_cast<Weight>(n) - potential[v]);
+    for (Vertex v = n - 1; v > 0; --v) add(v - 1, v, 0);
+    for (Vertex v = 1; v < n; ++v) add(v, v - 1, 1);
+    return fixture;
+  }
+  if (family == Family::forward) {
+    for (Vertex v = 1; v < n; ++v) add(v - 1, v, 0);
+  } else {
+    for (Vertex v = n - 1; v > 0; --v) add(v - 1, v, 0);
+  }
+  while (fixture.graph.edge_count() < 4 * n) {
+    // Draw separately so argument evaluation order cannot change the graph.
+    const Weight cost = 1 + uniform_below(random, 31);
+    const Vertex from = uniform_below(random, n);
+    const Vertex to = uniform_below(random, n);
+    add(from, to, cost);
+  }
+  return fixture;
+}
+
+template <typename Callable>
+double seconds(Callable run) {
+  const auto start = std::chrono::steady_clock::now();
+  run();
+  return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+}
+
+void verify(const albf::SsspResult &actual, const albf::SsspResult &reference, Vertex n) {
+  if (actual.status != albf::SsspStatus::success || actual.status != reference.status ||
+      actual.distance.size() != n || reference.distance.size() != n)
+    throw std::runtime_error("expected one finite label for every vertex");
+  for (Vertex v = 0; v < n; ++v) {
+    const auto &a = actual.distance[v], &b = reference.distance[v];
+    if (a.kind != albf::DistanceKind::finite || a.kind != b.kind || a.value != b.value)
+      throw std::runtime_error("distance mismatch at vertex " + std::to_string(v));
+  }
+}
+
+void measure(Case test, std::size_t size_index, unsigned sample) {
+  const Vertex n = sizes[size_index];
+  const auto family_key = order_pair(test.family) ? UINT64_C(0x4f52444552) : UINT64_C(0x434841494e);
+  const auto key = splitmix64(family_key) ^ splitmix64(n) ^ splitmix64(sample);
+  const auto graph_seed = seed(UINT64_C(0x4752415048), key);
+  const auto algorithm_seed = seed(UINT64_C(0x414c474f), key); // Recorded even for the deterministic solver.
+  const auto fixture = generate(test.family, n, graph_seed);
+  albf::AlmostLinearResult result;
+  albf::SsspResult reference;
+  albf::BellmanFordStats bf;
+  const auto solve = [&] { result = albf::almost_linear_bellman_ford(fixture.graph, 0); };
+  const auto baseline = [&] { reference = albf::bellman_ford(fixture.graph, 0, bf); };
+  double solver_time, baseline_time;
+  if ((static_cast<unsigned>(test.family) ^ size_index ^ sample) & 1U) {
+    solver_time = seconds(solve);
+    baseline_time = seconds(baseline);
+  } else {
+    baseline_time = seconds(baseline);
+    solver_time = seconds(solve);
+  }
+  verify(result.sssp, reference, n);
+
+  // Zero-valued shortcutting fields preserve the published CSV schema.
+  const auto &s = result.stats;
+  std::cout << "deterministic_integer,0,0,0," << test.name << ',' << n << ','
+            << fixture.graph.edge_count() << ',' << fixture.negative_edges << ','
+            << fixture.negative_vertices << ',' << (s.max_recursion_depth ? "true" : "false")
+            << ',' << sample << ',' << graph_seed << ',' << algorithm_seed << ','
+            << solver_time << ',' << baseline_time << ',' << bf.relaxation_passes
+            << ',' << bf.edge_scans << ',' << s.edge_scans << ",0,0," << s.peak_edges
+            << ",0," << s.recursion_calls << ",0,0," << s.max_recursion_depth
+            << ",0,0,0,0,0," << s.ordered_scan_solved << ',' << s.integer_scales
+            << ',' << s.ordered_merges << '\n';
+}
+} // namespace
+
+int main() {
+  try {
+    const auto warmup = generate(Family::chain, 16, seed(UINT64_C(0x5741524d47524150), 0));
+    const auto reference = albf::bellman_ford(warmup.graph, 0);
+    verify(albf::almost_linear_bellman_ford(warmup.graph, 0).sssp, reference, 16);
+    std::cout << std::setprecision(12)
+              << "mode,b,h,base,family,n,m,negative_edges,negative_vertices,"
+                 "almost_linear_used_recursion,sample,graph_seed,algorithm_seed,"
+                 "seconds,bellman_ford_seconds,bellman_ford_passes,bellman_ford_edge_scans,"
+                 "edge_scans,recursion_input_edges,recursion_input_tree_nodes,peak_edges,"
+                 "peak_tree_nodes,recursion_calls,shortcut_rounds,uniform_closures_skipped,"
+                 "max_recursion_depth,maintenance_rebuilds,maintenance_tree_nodes_pruned,"
+                 "maintenance_tree_arc_splices,shortcut_edges_added,auxiliary_shortcut_edges_added,"
+                 "ordered_scan_solved,integer_scales,ordered_merges\n";
+    for (const auto test : cases)
+      for (std::size_t i = 0; i < sizes.size(); ++i)
+        for (unsigned sample = 0; sample < 3; ++sample)
+          measure(test, i, sample);
+  } catch (const std::exception &e) {
+    std::cerr << e.what() << '\n';
+    return 1;
+  }
+  return std::cout ? 0 : 1;
+}

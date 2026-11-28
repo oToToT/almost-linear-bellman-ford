@@ -55,3 +55,17 @@ To check a table row, select its `family` and `n`, take the medians of
 `bellman_ford_seconds` and `seconds` separately, and multiply each by 1,000
 for milliseconds. The bidirectional family is labeled `spoked-chain`.
 [Original measurements (60 rows, CSV)](results/cpp-integer.csv)
+
+## Reproduce the measurements
+
+Run this command from the repository root on macOS or Linux with a C++17
+compiler. Set `CXX` to select the compiler (the default is `c++`).
+
+```sh
+./tests/reproduce_cpp_integer.sh > cpp-integer.local.csv
+```
+
+The script builds the current sources with `-O3 -DNDEBUG`, checks each result
+against Bellman–Ford, and writes the same 60 cases in archive order. The seeds,
+graph counts, and solver counters can be compared directly. The two timing
+columns depend on the compiler, machine, and system load.
