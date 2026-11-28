@@ -43,6 +43,14 @@ lemma wfR2_cost [simp]: "wfR2 (cost n (k :: nat))"
 lemma wfR2_sum_list: "(\<And>x. x \<in> set xs \<Longrightarrow> wfR2 (x :: ('c, nat) acost)) \<Longrightarrow> wfR2 (sum_list xs)"
   by (induction xs) auto
 
+text \<open>Compare a fixed part with \<open>sc_solve\<close> and keep symbolic summands such as \<open>k *m c\<close> intact.\<close>
+
+lemma acost_add_le_add: "(A :: ecost) \<le> B \<Longrightarrow> C \<le> D \<Longrightarrow> A + C \<le> B + D"
+  by (cases A; cases B; cases C; cases D) (auto simp: less_eq_acost_def plus_acost_alt intro: add_mono)
+
+lemma acost_le_add_right: "(A :: ecost) \<le> B \<Longrightarrow> A \<le> B + C"
+  by (cases A; cases B; cases C) (auto simp: less_eq_acost_def plus_acost_alt intro: add_increasing2)
+
 lemma gwp_use_spec:
   fixes m :: "('x, ecost) nrest" and t :: ecost
   assumes "m \<le> SPECT (emb' X T)" "\<And>x. X x \<Longrightarrow> Some (t + T x) \<le> Q x"

@@ -3,13 +3,26 @@
 // The proofs already establish correctness against proof/spec. These tests
 // check the trusted glue the proofs cannot see: the C declarations in the
 // generated headers, the calling convention, and the IR retargeting in CMake.
+#include <algorithm>
 #include <cstdint>
+#include <cstdlib>
 #include <iostream>
+#include <numeric>
 #include <random>
 #include <stdexcept>
+#include <vector>
 
 extern "C" {
 #include "albf_bits.h"
+
+// thys/Ordered_Scan.thy exports this without a header: its result holds a
+// 128-bit array. LLVM returns { i128*, i1 }, which matches this struct.
+struct albf_scan_result {
+  __int128 *labels;
+  bool ok;
+};
+albf_scan_result Ordered_Scan_scan_impl(int64_t n, int64_t *st, int64_t *to, int64_t *w,
+                                         int64_t *order);
 }
 
 namespace {
@@ -44,11 +57,84 @@ void test_bits() {
   for (int i = 0; i < 1'000'000; ++i) agree(random() >> (random() % 64));
 }
 
+// Scan_Model.scan_run and scan_ok, written directly: visit vertices in order,
+// relax the out-edges of reached ones, then check every edge.
+struct ScanResult {
+  std::vector<__int128> labels;
+  bool ok;
+};
+
+ScanResult scan_reference(const std::vector<int64_t> &st, const std::vector<int64_t> &to,
+                          const std::vector<int64_t> &w, const std::vector<int64_t> &order) {
+  const std::size_t n = order.size();
+  std::vector<__int128> lab(n, 0);
+  std::vector<bool> fin(n, false);
+  fin[0] = true;
+  for (auto u : order) {
+    if (!fin[u]) continue;
+    for (auto e = st[u]; e < st[u + 1]; ++e) {
+      const __int128 val = lab[u] + w[e];
+      if (!fin[to[e]] || val < lab[to[e]]) {
+        lab[to[e]] = val;
+        fin[to[e]] = true;
+      }
+    }
+  }
+  bool ok = true;
+  for (std::size_t u = 0; u < n; ++u)
+    for (auto e = st[u]; e < st[u + 1]; ++e)
+      ok = ok && fin[to[e]] && lab[to[e]] <= lab[u] + w[e];
+  return {lab, ok};
+}
+
+void test_scan() {
+  std::mt19937_64 random(20261129);
+  int passed = 0;
+  for (int round = 0; round < 3000; ++round) {
+    const std::size_t n = 1 + random() % 60;
+    std::vector<int64_t> st{0}, to, w;
+    const bool huge = round % 3 == 0;
+    // Every third round is a DAG from lower to higher ids with a spanning tree and
+    // non-negative weights, scanned in sorted order, which the check accepts.
+    const bool forward = round % 3 == 2;
+    for (std::size_t u = 0; u < n; ++u) {
+      const auto degree = random() % 5;
+      for (std::uint64_t k = 0; k < degree; ++k) {
+        const auto v = forward ? u + random() % (n - u) : random() % n;
+        to.push_back(static_cast<int64_t>(v));
+        const auto raw = static_cast<int64_t>(random());
+        w.push_back(huge ? raw : forward ? (raw & 15) : raw % 21 - 5);
+      }
+      if (forward && u + 1 < n) {
+        to.push_back(static_cast<int64_t>(u + 1));
+        w.push_back(static_cast<int64_t>(random() % 7));
+      }
+      st.push_back(static_cast<int64_t>(to.size()));
+    }
+    std::vector<int64_t> order(n);
+    std::iota(order.begin(), order.end(), 0);
+    std::shuffle(order.begin(), order.end(), random);
+    if (forward || round % 2) std::sort(order.begin(), order.end());
+    const auto expected = scan_reference(st, to, w, order);
+    to.push_back(0);  // keep data() non-null for empty edge lists
+    w.push_back(0);
+    const auto got = Ordered_Scan_scan_impl(static_cast<int64_t>(n), st.data(), to.data(), w.data(),
+                                            order.data());
+    check(got.ok == expected.ok, "scan check result differs");
+    for (std::size_t v = 0; v < n; ++v)
+      check(got.labels[v] == expected.labels[v], "scan label differs");
+    std::free(got.labels);
+    passed += expected.ok;
+  }
+  check(passed > 100, "too few accepted scans to be a meaningful test");
+}
+
 } // namespace
 
 int main() {
   try {
     test_bits();
+    test_scan();
   } catch (const std::exception &error) {
     std::cerr << "verified_test: " << error.what() << '\n';
     return 1;

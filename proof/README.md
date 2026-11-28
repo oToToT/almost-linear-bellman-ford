@@ -9,7 +9,7 @@ are in the theories.
 | Milestone | Scope | State |
 |---|---|---|
 | M0 | Toolchain, contract, `bits` (`thys/Bit_Length.thy`) | done |
-| M1 | Input pipeline and the DFS-order certificate scan | planned |
+| M1 | Input pipeline and the DFS-order certificate scan | scan verified (`thys/Ordered_Scan.thy`); pipeline planned |
 | M2 | Wide arithmetic and Dijkstra on a verified heap | planned |
 | M3 | Bit-scaling loop | planned |
 | M4 | `potential`: balls, covers, merge, recursion | cost of the recursion checked (`math/`); rest in progress |
@@ -26,7 +26,8 @@ are in the theories.
    unit of its own currency, and allocating n elements costs n.
 5. Clang, and `cmake/strip_ir_target.cmake`, which drops the generator's x86-64
    target triple.
-6. The C glue, which `tests/verified_test.cpp` tests.
+6. The C glue, which `tests/verified_test.cpp` tests, and the framework's
+   `src/lib_isabelle_llvm.c` (`calloc`/`free` wrappers).
 
 ## Build
 

@@ -233,4 +233,153 @@ proof -
     using feasible_walk[OF feas] by fastforce
 qed
 
+section \<open>Label bounds\<close>
+
+text \<open>
+  Each relaxation adds one weight below \<open>2\<^sup>6\<^sup>3\<close> in magnitude to an existing label, so after
+  \<open>k\<close> relaxations every label is at most \<open>k \<cdot> 2\<^sup>6\<^sup>3\<close> in magnitude. The scan relaxes each edge at
+  most once, which keeps 128-bit labels exact while there are fewer than \<open>2\<^sup>6\<^sup>2\<close> edges.
+\<close>
+
+definition bounded :: "nat \<Rightarrow> scan_state \<Rightarrow> bool" where
+  "bounded k s \<longleftrightarrow> (\<forall>x\<in>set (fst s). \<bar>x\<bar> \<le> int k * 2 ^ 63)"
+
+definition wbounded :: "int list \<Rightarrow> bool" where
+  "wbounded w \<longleftrightarrow> (\<forall>x\<in>set w. \<bar>x\<bar> < 2 ^ 63)"
+
+lemma bounded_mono: "bounded k s \<Longrightarrow> k \<le> k' \<Longrightarrow> bounded k' s"
+  unfolding bounded_def by (meson mult_right_mono of_nat_le_iff order_trans zero_le_power zero_le_numeral)
+
+lemma relax_edge_bounded:
+  assumes "bounded k s" "wbounded w" "u < length (fst s)" "e < length w"
+  shows "bounded (Suc k) (relax_edge to w u e s)"
+proof -
+  obtain lab fin where s: "s = (lab, fin)" by (cases s)
+  have "\<bar>lab ! u\<bar> \<le> int k * 2 ^ 63"
+    using assms(1,3) s unfolding bounded_def by auto
+  moreover have "\<bar>w ! e\<bar> < 2 ^ 63"
+    using assms(2,4) unfolding wbounded_def by auto
+  ultimately have new: "\<bar>lab ! u + w ! e\<bar> \<le> int (Suc k) * 2 ^ 63"
+    by (simp add: algebra_simps)
+  have old: "bounded (Suc k) s"
+    using assms(1) by (rule bounded_mono) simp
+  have "\<forall>x\<in>set (lab[to ! e := lab ! u + w ! e]). \<bar>x\<bar> \<le> int (Suc k) * 2 ^ 63"
+    using old new s set_update_subset_insert[of lab "to ! e" "lab ! u + w ! e"] unfolding bounded_def
+    by auto
+  then show ?thesis
+    using old unfolding relax_edge_def s bounded_def Let_def by auto
+qed
+
+lemma relax_edge_length [simp]:
+  "length (fst (relax_edge to w u e s)) = length (fst s)"
+  "length (snd (relax_edge to w u e s)) = length (snd s)"
+  by (cases s; simp add: relax_edge_def Let_def)+
+
+lemma fold_relax_bounded:
+  assumes "bounded k s" "wbounded w" "u < length (fst s)" "\<forall>e\<in>set es. e < length w"
+  shows "bounded (k + length es) (fold (relax_edge to w u) es s)"
+  using assms
+proof (induction es arbitrary: s k)
+  case (Cons e es)
+  have "bounded (Suc k) (relax_edge to w u e s)"
+    using relax_edge_bounded Cons.prems by simp
+  then show ?case
+    using Cons.IH[of "Suc k" "relax_edge to w u e s"] Cons.prems by simp
+qed simp
+
+lemma fold_relax_length [simp]:
+  "length (fst (fold (relax_edge to w u) es s)) = length (fst s)"
+  "length (snd (fold (relax_edge to w u) es s)) = length (snd s)"
+  by (induction es arbitrary: s) auto
+
+definition deg :: "nat list \<Rightarrow> nat \<Rightarrow> nat" where
+  "deg st u = length (out_edges st u)"
+
+lemma out_edges_bound:
+  assumes "csr n st to w" "u < n" "e \<in> set (out_edges st u)"
+  shows "e < length to"
+proof -
+  have c: "sorted st" "length st = Suc n" "st ! n = length to"
+    using assms(1) unfolding csr_def by auto
+  have "st ! Suc u \<le> st ! n"
+    using assms(2) c by (intro sorted_nth_mono) auto
+  then show ?thesis
+    using assms(3) c(3) unfolding out_edges_def by auto
+qed
+
+lemma visit_bounded:
+  assumes "bounded k s" "csr n st to w" "wbounded w" "u < n" "length (fst s) = n"
+  shows "bounded (k + deg st u) (visit st to w u s)"
+proof (cases "snd s ! u")
+  case True
+  have "\<forall>e\<in>set (out_edges st u). e < length w"
+    using out_edges_bound[OF assms(2,4)] assms(2) unfolding csr_def by auto
+  then show ?thesis
+    using fold_relax_bounded[OF assms(1,3)] assms(4,5) True
+    unfolding visit_def relax_vertex_def deg_def by simp
+next
+  case False
+  then show ?thesis
+    using assms(1) bounded_mono unfolding visit_def by simp
+qed
+
+lemma visit_length [simp]:
+  "length (fst (visit st to w u s)) = length (fst s)" "length (snd (visit st to w u s)) = length (snd s)"
+  by (simp_all add: visit_def relax_vertex_def)
+
+lemma fold_visit_length [simp]:
+  "length (fst (fold (visit st to w) us s)) = length (fst s)"
+  "length (snd (fold (visit st to w) us s)) = length (snd s)"
+  by (induction us arbitrary: s) auto
+
+lemma fold_visit_bounded:
+  assumes "bounded k s" "csr n st to w" "wbounded w" "set us \<subseteq> {0..<n}" "length (fst s) = n"
+  shows "bounded (k + sum_list (map (deg st) us)) (fold (visit st to w) us s)"
+  using assms
+proof (induction us arbitrary: s k)
+  case (Cons u us)
+  have "bounded (k + deg st u) (visit st to w u s)"
+    using visit_bounded Cons.prems by simp
+  then show ?case
+    using Cons.IH[of "k + deg st u" "visit st to w u s"] Cons.prems by (simp add: add.assoc)
+qed simp
+
+text \<open>A distinct list of vertices has total degree at most the number of edges.\<close>
+
+lemma deg_sum_all:
+  assumes "csr n st to w"
+  shows "sum_list (map (deg st) [0..<n]) = length to"
+proof -
+  have "sum_list (map (deg st) [0..<k]) = st ! k" if "k \<le> n" for k
+    using that
+  proof (induction k)
+    case 0
+    then show ?case using assms unfolding csr_def by simp
+  next
+    case (Suc k)
+    have c: "sorted st" "length st = Suc n"
+      using assms unfolding csr_def by auto
+    have "st ! k \<le> st ! Suc k"
+      using Suc.prems c by (intro sorted_nth_mono) auto
+    then show ?case
+      using Suc by (simp add: deg_def out_edges_def)
+  qed
+  then show ?thesis
+    using assms unfolding csr_def by simp
+qed
+
+lemma deg_sum_distinct:
+  assumes "csr n st to w" "distinct us" "set us \<subseteq> {0..<n}"
+  shows "sum_list (map (deg st) us) \<le> length to"
+proof -
+  have "sum_list (map (deg st) us) = sum (deg st) (set us)"
+    using assms(2) by (simp add: sum_list_distinct_conv_sum_set)
+  also have "\<dots> \<le> sum (deg st) {0..<n}"
+    using assms(3) by (intro sum_mono2) auto
+  also have "\<dots> = sum_list (map (deg st) [0..<n])"
+    by (simp add: sum_list_distinct_conv_sum_set)
+  finally show ?thesis
+    using deg_sum_all[OF assms(1)] by simp
+qed
+
 end

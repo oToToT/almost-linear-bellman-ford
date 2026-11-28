@@ -30,6 +30,8 @@ session ALBF_Verified in thys = Isabelle_LLVM_Time +
   options [browser_info = false]
   sessions
     ALBF_Spec
+    ALBF_Math
   theories
     Bit_Length
     NREST_Loops
+    Ordered_Scan
