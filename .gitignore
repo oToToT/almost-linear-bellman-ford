@@ -12,9 +12,3 @@ Testing/
 cmake_install.cmake
 compile_commands.json
 Makefile
-
-/bench/results/*
-*.csv
-*.out
-!/bench/results/scaling.csv
-!/bench/results/scaling.log

@@ -131,10 +131,11 @@ private:
         }
         outgoing_.resize(edges_.size());
         std::iota(outgoing_.begin(), outgoing_.end(), EdgeId{0});
-        std::stable_sort(
+        std::sort(
             outgoing_.begin(), outgoing_.end(),
             [&](EdgeId left, EdgeId right) {
-                return edges_[left].from < edges_[right].from;
+                return edges_[left].from == edges_[right].from
+                           ? left < right : edges_[left].from < edges_[right].from;
             });
 
         outgoing_ranges_.clear();
