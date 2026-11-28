@@ -1,11 +1,12 @@
-# Running time of the solver
+# Running time and correctness of the solver
 
-This is the proof of the solver's running time. Sections 3 to 5 are
+This is the proof of the solver's running time, followed by the argument that
+its answer is right. Sections 3 to 5 are
 machine-checked in [`cost/Recursion_Cost.thy`](cost/Recursion_Cost.thy)
 (session `ALBF_Cost`). Sections 1 and 2 are about the code itself and are still
 paper proofs. They become machine-checked when the code is refined in
 Isabelle-LLVM with Time (M1–M4); see [What is machine-checked](#what-is-machine-checked).
-Line numbers refer to `src/almost_linear.cpp` at commit `2e96efd`.
+Line numbers refer to `src/almost_linear.cpp` as of the commit that contains this file.
 
 ## Theorem
 
@@ -37,7 +38,7 @@ recurses.
 ### What the bound means at practical sizes
 
 The `min` term is the number of rounds `merge` may run. That is at most
-B = 64 · S, where S is the shell count defined below. B is about 2.5 million
+B = 128 · S, where S is the shell count defined below. B is about 4.9 million
 when n + 2m ≈ 2²⁰. For any graph with fewer vertices than B, the worst-case
 guarantee is therefore O(n · m · lg n · lg(nW)). That is weaker than plain
 Bellman–Ford's O(nm). The polylogarithmic bound takes over only beyond several
@@ -49,13 +50,13 @@ These quantities are fixed by the code:
 
 | Symbol | Definition | Where |
 |---|---|---|
-| mass(v) | 1 + out-degree + in-degree in the compacted graph | 475 |
+| mass(v) | 1 + out-degree + in-degree in the compacted graph | 478 |
 | vol(P) | sum of mass(v) over v ∈ P | 203 |
 | V | vol of all reachable vertices, which is n + 2m | |
-| L | max(1, bits(V − 1)), so V ≤ 2^L and L ≤ lg V + 1 | 476 |
-| S | 384 · L · max(1, bits(L − 1)), which is Θ(L lg L) | 477 |
+| L | max(1, bits(V − 1)), so V ≤ 2^L and L ≤ lg V + 1 | 479 |
+| S | 384 · L · max(1, bits(L − 1)), which is Θ(L lg L) | 480 |
 | h | 384 · L, the number of heavy-shell candidates | 272 |
-| B | 64 · S, the cap on rounds of `merge` | 466 |
+| B | 128 · S, the cap on rounds of `merge` | 469 |
 | d_P | min(d, 4·\|P\|) for a call `potential(P, d)` | 438 |
 
 Since n ≤ m + 1 and m ≤ n², V = Θ(m) and lg V = Θ(lg n).
@@ -68,9 +69,9 @@ Since n ≤ m + 1 and m ≤ n², V = Θ(m) and lg V = Θ(lg n).
 | Three alternating scans (dense entry, only if N ≤ M + 1) | `bellman_ford.cpp`, `try_alternating_scans` | O(N + M) |
 | DFS with a `std::map`, merging parallel edges | 102–139 | O(M lg M) |
 | Scan in DFS order | 141–162 | O(m) |
-| Scaling rounds: at most bits(W) + bits(n) + 1 ≤ lg W + lg n + 3 | 501 | each O(n + m) plus one call to `potential` on all vertices with d = 4n |
-| Final Dijkstra with a binary heap | 515–536 | O(m lg m) |
-| Output | 584–586, 606–611 | O(n) sparse, O(N) dense |
+| Scaling rounds: at most bits(W) + bits(n) + 1 ≤ lg W + lg n + 3 | 504 | each O(n + m) plus one call to `potential` on all vertices with d = 4n |
+| Final Dijkstra with a binary heap | 518–539 | O(m lg m) |
+| Output | 587–589, 609–614 | O(n) sparse, O(N) dense |
 
 So everything except the recursion costs O(N + M lg M + m lg(nW)). It remains
 to show that one top-level call to `potential` costs O(V lg V · (lg V + min(n, B))).
@@ -240,21 +241,97 @@ K · (L + 2R) · (log_{8/7} V + lg 4n + 1) · (429/384) · V.
 removes every parameter except V:
 
 ```
-K · 494,239 · V · (lg V + 1)² · (lg(lg V + 1) + 1)
+K · 988,447 · V · (lg V + 1)² · (lg(lg V + 1) + 1)
 ```
 
-Here 494,239 rounds up 49155 · 9 · 429/384.
+Here 988,447 rounds up 98307 · 9 · 429/384.
 
-## What this does not cover
+## Correctness
 
-**Correctness.** Two early `NegativeCycle` exits are not yet justified:
+The time bound holds for every input. This section shows that the answer is
+right too. It is a paper proof for now; M4 machine-checks it. It needs a round
+cap of 128 · S. Before this change the code used 64 · S, and the argument below
+does not cover that.
 
-- the round cap in `merge` (430), which applies only when |P| > B;
-- `d < 2` in `potential` (458).
+**Returned labels are feasible.** `potential` returns only after a pass that
+changes nothing (456), and `merge` only after one (427). So every potential the
+recursion returns is feasible on its piece. The next scale then has every cost
+at least −2 (512), and the final Dijkstra never sees a negative length (531).
+If a reachable cycle is negative, the last scale has no feasible potential, so
+the solver must throw `NegativeCycle`. It remains to prove the converse:
+without a reachable negative cycle, no `NegativeCycle` exit fires.
 
-The floors at −2|P| are sound. Line 509 makes every cost at least −2, and in a
-graph without negative cycles every shortest path is simple, so it has fewer
-than |P| edges. Proving the two exits sound, or changing them, is part of M4.
+Assume there is none. Fix a scale, let c be its capped costs (511), and let
+pos(e) = max(0, c(e)), the length the balls use (235).
+
+**Lemma R.** Every closed walk C has c(C) ≥ |C|.
+
+- A closed walk splits into simple cycles, so take C simple.
+- If no edge of C is capped, c(C) = Σ⌊W_e / 2^j⌋ + 2|C| > W(C)/2^j + |C| ≥ |C|.
+- If one is capped, c(C) ≥ (4n + 4) − 2(|C| − 1) ≥ |C|.
+
+For a piece P, let dist_P(v) be the least cost of a walk in G[P] that ends at
+v, or 0 if that is less. A walk that attains it is a *shortest walk*. The weak
+diameter wd(P) is the largest pos-distance in the whole graph from one vertex of
+P to another.
+
+**Invariant.** Every call potential(P, d) has wd(P) ≤ d_P or 2(|P| − 1) ≤ d_P.
+
+- The root has d_P = 4n.
+- Light pieces, G₀ and G₂ are subsets that keep d, and both conditions pass to
+  subsets. Taking min(d, 4|P|) keeps the second.
+- G₁ lies within pos-distance ⌊d_P/32⌋ of the center in both directions (273,
+  279). So wd(G₁) ≤ 2⌊d_P/32⌋ ≤ ⌊d_P/2⌋.
+
+**Lemma S.** Every v ∈ P has a shortest walk Q in G[P] with pos(Q) < 2 d_P.
+
+- Take Q simple. Then c(Q) = dist_P(v) ≤ 0, and every cost is at least −2, so
+  pos(Q) ≤ 2|Q|.
+- If 2(|P| − 1) ≤ d_P, then pos(Q) ≤ 2(|P| − 1) ≤ d_P.
+- Otherwise let R be a shortest pos-walk from the end of Q back to its start.
+  Then pos(R) ≤ d_P. By Lemma R, |Q| < |QR| ≤ c(QR) ≤ c(Q) + pos(R) ≤ d_P, so
+  pos(Q) ≤ 2|Q| < 2 d_P.
+
+**Lemma M.** `merge` converges within min(B, |P| − 1) + 1 rounds.
+
+- One round runs Dijkstra on the copy graph, then one Bellman–Ford pass.
+  Every copy-graph arc goes to the largest color the head allows (371–380). So
+  after round r each label is at most the cost of any walk made of r + 1
+  segments joined by single edges. A segment's vertices can be given
+  non-increasing colors, each vertex lying in the piece of its color.
+- If |P| − 1 ≤ B, the Bellman–Ford passes alone converge in time.
+- Otherwise look at where a segment must end. In a light cover on the out side,
+  that is when the walk leaves a pad. In one on the in side, it is when the walk
+  enters a core from below its color. In a heavy cover, it is when the walk
+  leaves `out.pad` or enters `in.core`. In each case the walk first crosses a
+  whole shell of that ball, so it has a sub-walk of pos-length at least
+  t = ⌊d_P/(64S)⌋ + 1. Shells are at least ⌊d_P/(64S)⌋ wide (258, 279), and the
+  ball distances are exact up to the shell (259).
+- So the walk Q of Lemma S splits into fewer than 2 d_P / t + 1 ≤ 128 S = B
+  segments. The labels reach dist_P within B rounds, and round B confirms.
+
+**The `NegativeCycle` exits.**
+
+- The floors (419, 425, 450): labels never go below dist_P ≥ −2(|P| − 1).
+- |P| ≤ 16 (458): then the loop has run |P| full passes, which is Bellman–Ford.
+- d_P < 2 (458): the second condition would need |P| ≤ 1, so wd(P) ≤ 1. A
+  negative edge in P, closed by a pos-walk of length at most 1, would be a
+  closed walk of cost at most 0, against Lemma R. So no edge in P is negative,
+  and the first pass returns.
+- The round cap (430): Lemma M.
+
+**The `logic_error` throws.**
+
+- 268: if no shell passes the light test, each grows by more than the test
+  allows. Then the ball reaches x/8 within S shells. Simulating the slowest such
+  growth for every L ≤ 64 uses at most 2.3% of S.
+- 284: the h shells are disjoint and hold at most x in total, so one holds at
+  most x/h.
+- 340: every vertex of P ends up banned on some side. So the cores of one side
+  reach x/4 before the centers run out.
+- 378: child labels are feasible and lie in [−2|C|, 0], and each color's offset
+  exceeds the previous one by 2|C| + 2.
+- 512 and 531: by feasibility, as above.
 
 ## What is machine-checked
 
@@ -271,6 +348,7 @@ five seconds.
 | Section 5 | `round_cost`, `round_cost_code` | checked, with Lemma 1 as a hypothesis |
 | Lemma 1 | | paper only; M2 and M4 |
 | Section 1 | | paper only; M1–M3 |
+| Correctness | | paper only; next step (PLAN.md) |
 
 **Correspondence.** The model describes the recursion as a tree of calls. Each
 call that splits must satisfy `light_split` or `heavy_split`. Until M4, someone

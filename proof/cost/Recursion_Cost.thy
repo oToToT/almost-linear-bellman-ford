@@ -482,7 +482,7 @@ section \<open>The cover conditions\<close>
 
 text \<open>
   The universe \<open>U\<close> is the set of reachable vertices, \<open>mass v = 1 + deg\<^sup>+ v + deg\<^sup>- v\<close>
-  (line 475), and \<open>L\<close> is the code's \<open>log_mass\<close> (line 476), of which we only need
+  (line 478), and \<open>L\<close> is the code's \<open>log_mass\<close> (line 479), of which we only need
   \<open>vol U \<le> 2 ^ L\<close>.
 \<close>
 
@@ -539,7 +539,7 @@ definition heavy_split :: "'v set \<Rightarrow> nat \<Rightarrow> 'v call list \
 
 text \<open>
   A well-formed recursion. A call recurses only if \<open>2 \<le> d\<close> and \<open>P\<close> is non-empty
-  (line 458), and the root has \<open>d = 4n\<close> (line 511), so every \<open>d\<close> is at most \<open>4 \<cdot> card U\<close>.
+  (line 458), and the root has \<open>d = 4n\<close> (line 514), so every \<open>d\<close> is at most \<open>4 \<cdot> card U\<close>.
 \<close>
 
 inductive wf :: "'v call \<Rightarrow> bool" where
@@ -1290,8 +1290,8 @@ proof -
 qed
 
 text \<open>
-  The same bound with the code's own \<open>L\<close> (line 476) and round cap
-  \<open>B = 64 \<cdot> shell_count\<close> (lines 466 and 477), so \<open>R = B + 1\<close>. Writing
+  The same bound with the code's own \<open>L\<close> (line 479) and round cap
+  \<open>B = 128 \<cdot> shell_count\<close> (lines 469 and 477), so \<open>R = B + 1\<close>. Writing
   \<open>V = vol U = n + 2m\<close>, one round costs \<open>O(V \<cdot> lg\<^sup>2 V \<cdot> lg lg V)\<close>.
 \<close>
 
@@ -1300,16 +1300,16 @@ theorem round_cost_code:
   assumes L_code: "L = max 1 (bits (vol U - 1))"
     and t: "wf t" "piece t = U" and K: "0 \<le> K"
     and cost: "\<And>s. s \<in> subtrees t \<Longrightarrow> cost s \<le> K * (real (vol (piece s)) * log 2 (real (vol (piece s)))
-                   + real (64 * (384 * L * max 1 (bits (L - 1))) + 1)
+                   + real (128 * (384 * L * max 1 (bits (L - 1))) + 1)
                      * (real (vol (piece s)) + (\<Sum>c\<leftarrow>children s. real (vol (piece c)))))"
-  shows "tsum cost t \<le> K * (49155 * 9 * 429 / 384) * real (vol U) * (log 2 (real (vol U)) + 1) ^ 2
+  shows "tsum cost t \<le> K * (98307 * 9 * 429 / 384) * real (vol U) * (log 2 (real (vol U)) + 1) ^ 2
                          * (log 2 (log 2 (real (vol U)) + 1) + 1)"
 proof -
   define V where "V = real (vol U)"
   define lam where "lam = log 2 V + 1"
   define ell where "ell = log 2 lam + 1"
   define S where "S = max 1 (bits (L - 1))"
-  define R where "R = real (64 * (384 * L * S) + 1)"
+  define R where "R = real (128 * (384 * L * S) + 1)"
   have V1: "1 \<le> vol U"
     by (rule root_facts(1)[OF t])
   then have V1': "1 \<le> V"
@@ -1354,7 +1354,7 @@ proof -
     then show ?thesis
       using ell1 by (simp add: S_def max_def)
   qed
-  have LR: "real L + 2 * R \<le> 49155 * lam * ell"
+  have LR: "real L + 2 * R \<le> 98307 * lam * ell"
   proof -
     have "real L * real S \<le> lam * ell"
       using L_le S_le by (intro mult_mono) auto
@@ -1396,23 +1396,23 @@ proof -
   have "tsum cost t \<le> K * (real L + 2 * R) * (log (8 / 7) V + log 2 (real (4 * card U)) + 1)
                         * (429 / 384 * V)"
     unfolding V_def R_def S_def using t K cost by (intro round_cost) auto
-  also have "\<dots> \<le> K * (49155 * lam * ell) * (9 * lam) * (429 / 384 * V)"
+  also have "\<dots> \<le> K * (98307 * lam * ell) * (9 * lam) * (429 / 384 * V)"
   proof -
     have "0 \<le> log (8 / 7) V + log 2 (real (4 * card U)) + 1"
       using root_facts(4)[OF t] by (simp add: V_def)
     then have "(real L + 2 * R) * (log (8 / 7) V + log 2 (real (4 * card U)) + 1)
-                 \<le> (49155 * lam * ell) * (9 * lam)"
+                 \<le> (98307 * lam * ell) * (9 * lam)"
       using LR M_le lam1 ell1 by (intro mult_mono) auto
     then have "K * ((real L + 2 * R) * (log (8 / 7) V + log 2 (real (4 * card U)) + 1))
-                 \<le> K * ((49155 * lam * ell) * (9 * lam))"
+                 \<le> K * ((98307 * lam * ell) * (9 * lam))"
       using K by (intro mult_left_mono) auto
     then have "K * ((real L + 2 * R) * (log (8 / 7) V + log 2 (real (4 * card U)) + 1)) * (429 / 384 * V)
-                 \<le> K * ((49155 * lam * ell) * (9 * lam)) * (429 / 384 * V)"
+                 \<le> K * ((98307 * lam * ell) * (9 * lam)) * (429 / 384 * V)"
       using V1' by (intro mult_right_mono) auto
     then show ?thesis
       by (simp only: mult.assoc)
   qed
-  also have "\<dots> = K * (49155 * 9 * 429 / 384) * V * lam ^ 2 * ell"
+  also have "\<dots> = K * (98307 * 9 * 429 / 384) * V * lam ^ 2 * ell"
     by (simp add: power2_eq_square algebra_simps)
   finally show ?thesis
     by (simp add: V_def lam_def ell_def)

@@ -16,15 +16,17 @@ check by hand that the proof matches the code.
 | M1 | Input check plus the DFS-order scan that certifies distances, O(n + m) | planned |
 | M2 | Dijkstra on reduced costs with a verified heap, O(m log n) | planned |
 | M3 | Bit-scaling outer loop over a specified potential oracle, O(log W) rounds | planned |
-| M4 | `potential`: ball growing, light/heavy shells, merge, recursion; the bound in [COMPLEXITY.md](COMPLEXITY.md) | recursion bound checked; code planned |
+| M4 | `potential`: ball growing, light/heavy shells, merge, recursion; the bound and the correctness argument in [COMPLEXITY.md](COMPLEXITY.md) | recursion bound checked; correctness on paper; code planned |
 | M5 | Replace the C++ algorithm with the verified LLVM; C++ keeps only API glue | planned |
 
 M1–M3 are small compared with M4. For the running time, M4 has to show two
 things: the recursion of every actual run satisfies the split conditions in
 `cost/Recursion_Cost.thy`, and each call costs what Lemma 1 of COMPLEXITY.md
-says. For correctness, it must also prove that every `throw std::logic_error` in
-`src/almost_linear.cpp` is unreachable, and that the two early negative-cycle
-exits are sound.
+says. For correctness, it must show that no `NegativeCycle` exit fires without
+a reachable negative cycle, and that no `std::logic_error` is ever thrown.
+COMPLEXITY.md proves both on paper. That proof needs `merge` to run up to
+128 · S rounds, not 64 · S, so the cap was doubled. [PLAN.md](PLAN.md) gives the
+order of work and the design decisions.
 
 The bound to be proved is O(N + M lg M + m · lg²n · lg lg n · lg(nW)) for n
 reachable vertices, m reachable edges and largest negative weight W.

@@ -463,7 +463,10 @@ class Scaling {
       auto values = potential(piece.vertices, piece.half ? d / 2 : d, depth + 1);
       children.push_back({std::move(piece.vertices), std::move(values)});
     }
-    return merge(vs, children, radius_divisor * shell_count);
+    // A shortest path in a piece of weak diameter d has at most d edges, so
+    // its positive part is at most 2d. Each cut costs it d / (64 S), which
+    // bounds the cuts by 128 S. See proof/COMPLEXITY.md, "Correctness".
+    return merge(vs, children, 2 * radius_divisor * shell_count);
   }
 
 public:
