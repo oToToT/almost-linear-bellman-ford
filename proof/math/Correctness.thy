@@ -1716,4 +1716,211 @@ qed
 
 end
 
+section \<open>The scaled costs are restricted\<close>
+
+text \<open>
+  At scale \<open>j\<close> the code sets \<open>c(u, v) = min(4n + 4, \<lfloor>W(u, v) / 2\<^sup>j\<rfloor> + 2 + p u - p v)\<close>
+  (line 511), where \<open>W\<close> is the weight shifted left. Without a negative closed walk in \<open>W\<close>,
+  every closed walk then costs at least its length. A cycle without a capped edge loses
+  less than one per edge to rounding and gains two. A simple cycle with a capped edge has
+  at most \<open>n\<close> edges, and the others cost at least \<open>-2\<close> each (line 512).
+\<close>
+
+lemma cost_add: "cost (\<lambda>u v. f u v + g u v) xs = cost f xs + cost g xs"
+  by (induction xs rule: induct_list012) auto
+
+lemma cost_const: "cost (\<lambda>u v. k) xs = k * int (length xs - 1)"
+  by (induction xs rule: induct_list012) (auto simp: algebra_simps)
+
+lemma cost_telescope: "xs \<noteq> [] \<Longrightarrow> cost (\<lambda>u v. p u - p v) xs = p (hd xs) - p (last xs)"
+  by (induction xs rule: induct_list012) auto
+
+lemma cost_cong: "(\<And>u v. (u, v) \<in> set (edges_of xs) \<Longrightarrow> f u v = g u v) \<Longrightarrow> cost f xs = cost g xs"
+  by (induction xs rule: induct_list012) auto
+
+lemma cost_lower: "(\<And>u v. (u, v) \<in> set (edges_of xs) \<Longrightarrow> b \<le> f u v) \<Longrightarrow> b * int (length xs - 1) \<le> cost f xs"
+  by (induction xs rule: induct_list012) (auto simp: algebra_simps add_mono)
+
+lemma cost_one_big:
+  assumes "(u0, v0) \<in> set (edges_of xs)" "a \<le> f u0 v0" "\<And>u v. (u, v) \<in> set (edges_of xs) \<Longrightarrow> b \<le> f u v"
+  shows "a + b * int (length xs - 2) \<le> cost f xs"
+  using assms
+proof (induction xs rule: induct_list012)
+  case (3 x y zs)
+  show ?case
+  proof (cases "(u0, v0) = (x, y)")
+    case True
+    have "b * int (length (y # zs) - 1) \<le> cost f (y # zs)"
+      using 3(5) by (intro cost_lower) auto
+    then show ?thesis
+      using True 3(4) by simp
+  next
+    case False
+    then have "a + b * int (length (y # zs) - 2) \<le> cost f (y # zs)"
+      using 3 by auto
+    moreover have "b \<le> f x y"
+      using 3(5) by simp
+    moreover have "length (y # zs) \<ge> 2"
+      using 3(3) False by (cases zs) auto
+    ultimately show ?thesis
+      by (simp add: algebra_simps of_nat_diff)
+  qed
+qed auto
+
+lemma div_lower: "a - (2 ^ j - 1) \<le> 2 ^ j * (a div 2 ^ j)" for a :: int
+proof -
+  have "a = 2 ^ j * (a div 2 ^ j) + a mod 2 ^ j"
+    by simp
+  moreover have "a mod 2 ^ j \<le> 2 ^ j - 1"
+    using pos_mod_bound[of "2 ^ j" a] by simp
+  ultimately show ?thesis
+    by linarith
+qed
+
+lemma cost_div_lower:
+  "cost W xs - int (length xs - 1) * (2 ^ j - 1) \<le> 2 ^ j * cost (\<lambda>u v. W u v div 2 ^ j) xs"
+proof (induction xs rule: induct_list012)
+  case (3 x y zs)
+  have IH: "cost W (y # zs) - int (length zs) * (2 ^ j - 1)
+              \<le> 2 ^ j * cost (\<lambda>u v. W u v div 2 ^ j) (y # zs)"
+    using 3(2) by simp
+  have d: "W x y - (2 ^ j - 1) \<le> 2 ^ j * (W x y div 2 ^ j)"
+    by (rule div_lower)
+  have l: "cost W (x # y # zs) - int (length (x # y # zs) - 1) * (2 ^ j - 1)
+             = (W x y - (2 ^ j - 1)) + (cost W (y # zs) - int (length zs) * (2 ^ j - 1))"
+    by (simp add: algebra_simps)
+  have r: "2 ^ j * cost (\<lambda>u v. W u v div 2 ^ j) (x # y # zs)
+             = 2 ^ j * (W x y div 2 ^ j) + 2 ^ j * cost (\<lambda>u v. W u v div 2 ^ j) (y # zs)"
+    by (simp add: algebra_simps)
+  show ?case
+    unfolding l r using IH d by linarith
+qed auto
+
+lemma walk_set_E:
+  "walk E xs \<Longrightarrow> 2 \<le> length xs \<Longrightarrow> E \<subseteq> V \<times> V \<Longrightarrow> set xs \<subseteq> V"
+proof (induction xs rule: induct_list012)
+  case (3 x y zs)
+  then have "x \<in> V" "y \<in> V"
+    by auto
+  moreover have "set zs \<subseteq> V"
+  proof (cases zs)
+    case (Cons z zs')
+    then show ?thesis using 3 by auto
+  qed simp
+  ultimately show ?case by simp
+qed auto
+
+theorem scaled_restricted:
+  fixes W p :: "'v \<Rightarrow> 'v \<Rightarrow> int" and pr :: "'v \<Rightarrow> int" and limit :: int
+  assumes V: "finite V" "E \<subseteq> V \<times> V"
+    and nonneg: "\<And>C. walk E C \<Longrightarrow> 2 \<le> length C \<Longrightarrow> hd C = last C \<Longrightarrow> 0 \<le> cost W C"
+    and c: "\<And>u v. c u v = min limit (W u v div 2 ^ j + 2 + pr u - pr v)"
+    and lower: "\<And>u v. (u, v) \<in> E \<Longrightarrow> -2 \<le> c u v"
+    and lim: "3 * int (card V) \<le> limit + 2"
+  shows "restricted E c"
+  unfolding restricted_def
+proof (intro allI impI, elim conjE)
+  fix C assume "walk E C" "2 \<le> length C" "hd C = last C"
+  then show "int (length C - 1) \<le> cost c C"
+  proof (induction "length C" arbitrary: C rule: less_induct)
+    case less
+    obtain x0 T where C: "C = x0 # T"
+      using less.prems(2) by (cases C) auto
+    have Tne: "T \<noteq> []"
+      using less.prems(2) C by auto
+    show ?case
+    proof (cases "distinct T")
+      case True
+      have "set T \<subseteq> V"
+        using walk_set_E[OF less.prems(1,2) V(2)] C by auto
+      then have lenT: "length T \<le> card V"
+        using True V(1) by (metis card_mono distinct_card)
+      show ?thesis
+      proof (cases "\<forall>(u, v) \<in> set (edges_of C). W u v div 2 ^ j + 2 + pr u - pr v \<le> limit")
+        case True
+        then have "cost c C = cost (\<lambda>u v. W u v div 2 ^ j) C + cost (\<lambda>u v. 2) C + cost (\<lambda>u v. pr u - pr v) C"
+          by (subst cost_cong[where g = "\<lambda>u v. W u v div 2 ^ j + 2 + (pr u - pr v)"])
+            (auto simp: c cost_add)
+        also have "cost (\<lambda>u v. pr u - pr v) C = 0"
+          using cost_telescope[of C pr] less.prems(3) C by simp
+        also have "cost (\<lambda>u v. 2) C = 2 * int (length C - 1)"
+          by (simp add: cost_const)
+        finally have eq: "cost c C = cost (\<lambda>u v. W u v div 2 ^ j) C + 2 * int (length C - 1)"
+          by simp
+        have "0 \<le> cost W C"
+          using nonneg less.prems by blast
+        then have "- int (length C - 1) * (2 ^ j - 1) \<le> 2 ^ j * cost (\<lambda>u v. W u v div 2 ^ j) C"
+          using cost_div_lower[of W C j] by linarith
+        then have "- int (length C - 1) < cost (\<lambda>u v. W u v div 2 ^ j) C"
+        proof -
+          assume a: "- int (length C - 1) * (2 ^ j - 1) \<le> 2 ^ j * cost (\<lambda>u v. W u v div 2 ^ j) C"
+          have "0 < int (length C - 1)"
+            using less.prems(2) by simp
+          then have "2 ^ j * (- int (length C - 1)) < - int (length C - 1) * (2 ^ j - 1)"
+            by (simp add: algebra_simps)
+          then have h: "(2::int) ^ j * (- int (length C - 1)) < 2 ^ j * cost (\<lambda>u v. W u v div 2 ^ j) C"
+            using a by linarith
+          have "(0::int) < 2 ^ j"
+            by simp
+          then show ?thesis
+            using h mult_less_cancel_left_pos by blast
+        qed
+        then show ?thesis
+          using eq by linarith
+      next
+        case False
+        then obtain u0 v0 where e0: "(u0, v0) \<in> set (edges_of C)" "limit \<le> c u0 v0"
+          by (auto simp: c)
+        have "limit + (-2) * int (length C - 2) \<le> cost c C"
+          using cost_one_big[of u0 v0 C limit c "-2"] e0 lower less.prems(1) unfolding walk_def
+          by auto
+        moreover have "length C - 1 \<le> card V"
+          using lenT C by simp
+        ultimately show ?thesis
+          using lim less.prems(2) by linarith
+      qed
+    next
+      case False
+      then obtain as y bs zs where T: "T = as @ [y] @ bs @ [y] @ zs"
+        using not_distinct_decomp by blast
+      define C1 where "C1 = y # bs @ [y]"
+      define C2 where "C2 = x0 # as @ y # zs"
+      have C_eq: "C = (x0 # as) @ y # (bs @ y # zs)"
+        using C T by simp
+      have w1: "walk E ((x0 # as) @ [y])" and w2: "walk E (y # bs @ y # zs)"
+        using less.prems(1) walk_append[of E "x0 # as" y "bs @ y # zs"] C_eq by simp_all
+      have w3: "walk E ((y # bs) @ [y])" and w4: "walk E (y # zs)"
+        using w2 walk_append[of E "y # bs" y zs] by simp_all
+      have wC1: "walk E C1" using w3 by (simp add: C1_def)
+      have wC2: "walk E C2"
+        using w1 w4 walk_append[of E "x0 # as" y zs] by (simp add: C2_def)
+      have cC: "cost c C = cost c C2 + cost c C1"
+      proof -
+        have "cost c C = cost c ((x0 # as) @ [y]) + cost c (y # bs @ y # zs)"
+          using cost_append[of c "x0 # as" y "bs @ y # zs"] C_eq by simp
+        also have "cost c (y # bs @ y # zs) = cost c ((y # bs) @ [y]) + cost c (y # zs)"
+          using cost_append[of c "y # bs" y zs] by simp
+        also have "cost c C2 = cost c ((x0 # as) @ [y]) + cost c (y # zs)"
+          using cost_append[of c "x0 # as" y zs] by (simp add: C2_def)
+        ultimately show ?thesis
+          by (simp add: C1_def)
+      qed
+      have lC: "length C - 1 = (length C2 - 1) + (length C1 - 1)"
+        using C T by (simp add: C1_def C2_def)
+      have "last C2 = last C"
+        using C T by (simp add: C2_def)
+      then have h2: "hd C2 = last C2"
+        using less.prems(3) C by (simp add: C2_def)
+      have h1: "hd C1 = last C1"
+        by (simp add: C1_def)
+      have "length C1 < length C" "length C2 < length C" "2 \<le> length C1" "2 \<le> length C2"
+        using C T by (auto simp: C1_def C2_def)
+      then have "int (length C1 - 1) \<le> cost c C1" "int (length C2 - 1) \<le> cost c C2"
+        using less.hyps wC1 wC2 h1 h2 by blast+
+      then show ?thesis
+        using cC lC by linarith
+    qed
+  qed
+qed
+
 end
