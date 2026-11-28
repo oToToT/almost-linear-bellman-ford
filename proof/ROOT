@@ -23,6 +23,7 @@ session ALBF_Math in math = HOL +
     Heap_Model
     Dijkstra_Model
     Ball_Model
+    Shell_Model
 
 session ALBF_Verified in thys = Isabelle_LLVM_Time +
   description "
