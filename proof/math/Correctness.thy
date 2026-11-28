@@ -2,6 +2,8 @@ theory Correctness
   imports Main "HOL-Library.Extended_Nat"
 begin
 
+declare enat_0 [simp]
+
 text \<open>
   Why \<open>potential\<close> in \<open>src/almost_linear.cpp\<close> never throws \<open>NegativeCycle\<close> when no reachable
   cycle is negative.
@@ -1310,6 +1312,405 @@ next
       using pp by (simp add: add.assoc)
     then show ?thesis
       using shell_cost[OF _ _ jk] xnp pad_region[OF jk] xr by blast
+  qed
+qed
+
+end
+
+lemma (in light_balls) region_anti:
+  assumes "i \<le> l"
+  shows "region l \<subseteq> region i"
+proof
+  fix x assume "x \<in> region l"
+  then have "x \<in> P" "\<forall>m<min l k. x \<notin> cores ! m"
+    unfolding in_region by auto
+  moreover have "min i k \<le> min l k"
+    using assms by simp
+  ultimately show "x \<in> region i"
+    unfolding in_region by auto
+qed
+
+lemma enat_less_add: "enat r < a \<Longrightarrow> enat r < a + enat q"
+  by (cases a) auto
+
+lemma enat_shell: "enat r < a + enat q \<Longrightarrow> a \<le> enat p + enat x \<Longrightarrow> x + t \<le> r + 1 \<Longrightarrow> t \<le> p + q"
+proof -
+  assume 1: "enat r < a + enat q" and 2: "a \<le> enat p + enat x" and 3: "x + t \<le> r + 1"
+  have "a + enat q \<le> enat (p + x + q)"
+    using 2 by (metis add_right_mono plus_enat_simps(1))
+  then have "r < p + x + q"
+    using 1 by (meson enat_ord_simps(2) less_le_trans)
+  then show ?thesis using 3 by linarith
+qed
+
+subsection \<open>The in side\<close>
+
+locale light_in = light_balls +
+  assumes tri: "\<And>i x y. i < length cores \<Longrightarrow> x \<in> region i \<Longrightarrow> y \<in> region i \<Longrightarrow> (x, y) \<in> E
+                \<Longrightarrow> \<delta> i x \<le> enat (nat (c x y)) + \<delta> i y"
+begin
+
+text \<open>Colors: the rest is 0, and the pad accepted \<open>i\<close>-th has color \<open>k - i\<close>.\<close>
+
+definition cs where
+  "cs = rest # rev pads"
+
+lemma cs_len: "length cs = Suc k" "gtop cs = k"
+  unfolding cs_def using len by simp_all
+
+lemma cs_nth: "cs ! 0 = rest" "i < k \<Longrightarrow> cs ! (k - i) = pads ! i"
+  unfolding cs_def using len by (simp_all add: rev_nth Suc_diff_Suc)
+
+lemma cs_cases:
+  assumes "j < Suc k"
+  shows "j = 0 \<and> cs ! j = rest \<or> (0 < j \<and> cs ! j = pads ! (k - j))"
+proof (cases "j = 0")
+  case True
+  then show ?thesis using cs_nth(1) by simp
+next
+  case False
+  then have "k - j < k" "k - (k - j) = j"
+    using assms by auto
+  then show ?thesis
+    using cs_nth(2)[of "k - j"] False by simp
+qed
+
+lemma covers_cs: "covers P cs"
+  unfolding covers_def cs_len
+proof
+  fix x assume "x \<in> P"
+  then show "\<exists>j<Suc k. x \<in> cs ! j"
+    using P_cases core_pad cs_nth by (metis diff_less_Suc zero_less_Suc)
+qed
+
+text \<open>A vertex at a color below pad \<open>i\<close>'s lies in ball \<open>i\<close>'s region.\<close>
+
+lemma below_region:
+  assumes "j < Suc k" "x \<in> cs ! j" "i < k" "j < k - i"
+  shows "x \<in> region i"
+proof -
+  consider "j = 0" "cs ! j = rest" | "0 < j" "cs ! j = pads ! (k - j)"
+    using cs_cases[OF assms(1)] by blast
+  then show ?thesis
+  proof cases
+    case 1
+    then show ?thesis using assms(2) rest_iff in_region by auto
+  next
+    case 2
+    have "k - j < k" "i \<le> k - j"
+      using 2(1) assms(1,4) by linarith+
+    then show ?thesis
+      using assms(2) 2(2) pad_region region_anti by blast
+  qed
+qed
+
+lemma breaks: "breaks_cost E c P cs t"
+proof (rule breaks_costI[where I = "\<lambda>ys j. \<forall>i<k. j < k - i \<longrightarrow>
+                                    t \<le> posc c ys \<or> enat (\<rho> i) < \<delta> i (last ys) + enat (posc c ys)"])
+  fix x j assume x: "x \<in> P" and g: "gmax cs (gtop cs) x = Some j"
+  show "\<forall>i<k. j < k - i \<longrightarrow> t \<le> posc c [x] \<or> enat (\<rho> i) < \<delta> i (last [x]) + enat (posc c [x])"
+  proof (intro allI impI)
+    fix i assume i: "i < k" and ji: "j < k - i"
+    have "x \<notin> pads ! i"
+    proof
+      assume "x \<in> pads ! i"
+      then have "k - i \<le> j"
+        using gmax_SomeD(4)[OF g, of "k - i"] cs_nth(2)[OF i] cs_len by simp
+      then show False using ji by simp
+    qed
+    moreover have "x \<in> region i"
+      using below_region[OF _ gmax_SomeD(3)[OF g] i ji] gmax_SomeD(2)[OF g] cs_len by simp
+    ultimately show "t \<le> posc c [x] \<or> enat (\<rho> i) < \<delta> i (last [x]) + enat (posc c [x])"
+      using pad_region[OF i] by (simp add: not_le)
+  qed
+next
+  fix ys x j j'
+  assume I: "\<forall>i<k. j < k - i \<longrightarrow> t \<le> posc c ys \<or> enat (\<rho> i) < \<delta> i (last ys) + enat (posc c ys)"
+    and ne: "ys \<noteq> []" and w: "walk E (ys @ [x])" and sP: "set (ys @ [x]) \<subseteq> P"
+    and ly: "last ys \<in> cs ! j" and jl: "j < length cs" and g: "gmax cs j x = Some j'"
+  have e: "(last ys, x) \<in> E"
+    using w walk_snoc[OF ne] by simp
+  have pp: "posc c (ys @ [x]) = posc c ys + nat (c (last ys) x)"
+    by (rule posc_snoc[OF ne])
+  have j'j: "j' \<le> j" and xj': "x \<in> cs ! j'" and j'l: "j' < length cs"
+    using gmax_SomeD[OF g] by auto
+  show "\<forall>i<k. j' < k - i \<longrightarrow> t \<le> posc c (ys @ [x]) \<or>
+          enat (\<rho> i) < \<delta> i (last (ys @ [x])) + enat (posc c (ys @ [x]))"
+  proof (intro allI impI)
+    fix i assume i: "i < k" and ji: "j' < k - i"
+    have xr: "x \<in> region i"
+      using below_region[OF _ xj' i ji] j'l cs_len by simp
+    show "t \<le> posc c (ys @ [x]) \<or> enat (\<rho> i) < \<delta> i (last (ys @ [x])) + enat (posc c (ys @ [x]))"
+    proof (cases "j < k - i")
+      case True
+      have lr: "last ys \<in> region i"
+        using below_region[OF _ ly i True] jl cs_len by simp
+      have tr: "\<delta> i (last ys) \<le> enat (nat (c (last ys) x)) + \<delta> i x"
+        using tri[OF i lr xr e] .
+      show ?thesis
+      proof (cases "t \<le> posc c ys")
+        case True then show ?thesis using pp by simp
+      next
+        case False
+        then have "enat (\<rho> i) < \<delta> i (last ys) + enat (posc c ys)"
+          using I i \<open>j < k - i\<close> by blast
+        from enat_tri_in[OF this tr] show ?thesis
+          using pp by (simp add: add.commute)
+      qed
+    next
+      case False
+      have "x \<notin> pads ! i"
+      proof
+        assume "x \<in> pads ! i"
+        then have "k - i \<le> j'"
+          using gmax_SomeD(4)[OF g, of "k - i"] cs_nth(2)[OF i] cs_len False by simp
+        then show False using ji by simp
+      qed
+      then have "enat (\<rho> i) < \<delta> i x"
+        using pad_region[OF i] xr by (simp add: not_le)
+      then show ?thesis
+        using enat_less_add by simp
+    qed
+  qed
+next
+  fix ys x j
+  assume I: "\<forall>i<k. j < k - i \<longrightarrow> t \<le> posc c ys \<or> enat (\<rho> i) < \<delta> i (last ys) + enat (posc c ys)"
+    and ne: "ys \<noteq> []" and w: "walk E (ys @ [x])" and sP: "set (ys @ [x]) \<subseteq> P"
+    and ly: "last ys \<in> cs ! j" and jl: "j < length cs" and g: "gmax cs j x = None"
+  have e: "(last ys, x) \<in> E"
+    using w walk_snoc[OF ne] by simp
+  have pp: "posc c (ys @ [x]) = posc c ys + nat (c (last ys) x)"
+    by (rule posc_snoc[OF ne])
+  have none: "\<And>l. l \<le> j \<Longrightarrow> x \<notin> cs ! l"
+    using g jl unfolding gmax_None by auto
+  have xP: "x \<in> P" using sP by simp
+  have "x \<notin> rest"
+    using none[of 0] cs_nth(1) by simp
+  then obtain i where i: "i < k" "x \<in> cores ! i"
+    using P_cases[OF xP] by blast
+  have ji: "j < k - i"
+  proof (rule ccontr)
+    assume "\<not> j < k - i"
+    then show False
+      using none[of "k - i"] core_pad[OF i] cs_nth(2)[OF i(1)] by simp
+  qed
+  have lr: "last ys \<in> region i"
+    using below_region[OF _ ly i(1) ji] jl cs_len by simp
+  have xr: "x \<in> region i" and xk: "\<delta> i x \<le> enat (\<kappa> i)"
+    using core_region[OF i] by auto
+  have tr: "\<delta> i (last ys) \<le> enat (nat (c (last ys) x)) + \<delta> i x"
+    using tri[OF i(1) lr xr e] .
+  then have tr': "\<delta> i (last ys) \<le> enat (nat (c (last ys) x)) + enat (\<kappa> i)"
+    using xk by (meson add_left_mono order_trans)
+  show "t \<le> posc c (ys @ [x])"
+  proof (cases "t \<le> posc c ys")
+    case True then show ?thesis using pp by simp
+  next
+    case False
+    then have "enat (\<rho> i) < \<delta> i (last ys) + enat (posc c ys)"
+      using I i(1) ji by blast
+    from enat_shell[OF this tr' width[OF i(1)]] show ?thesis
+      using pp by simp
+  qed
+qed
+
+end
+
+subsection \<open>The heavy cover\<close>
+
+text \<open>
+  A heavy cover (lines 322--337) uses one center with an out-ball and an in-ball, both
+  over the whole piece. Its pieces are \<open>out.pad - in.core\<close>, \<open>out.pad \<inter> in.pad\<close> and
+  \<open>P - out.core\<close>, in this order.
+\<close>
+
+locale heavy_balls =
+  fixes E :: "('v \<times> 'v) set" and c :: "'v \<Rightarrow> 'v \<Rightarrow> int" and P :: "'v set"
+    and \<delta>o \<delta>i :: "'v \<Rightarrow> enat" and \<kappa>o \<rho>o \<kappa>i \<rho>i t :: nat
+  assumes width: "\<kappa>o + t \<le> \<rho>o + 1" "\<kappa>i + t \<le> \<rho>i + 1" and t: "1 \<le> t"
+    and tri_o: "\<And>x y. x \<in> P \<Longrightarrow> y \<in> P \<Longrightarrow> (x, y) \<in> E \<Longrightarrow> \<delta>o y \<le> \<delta>o x + enat (nat (c x y))"
+    and tri_i: "\<And>x y. x \<in> P \<Longrightarrow> y \<in> P \<Longrightarrow> (x, y) \<in> E \<Longrightarrow> \<delta>i x \<le> enat (nat (c x y)) + \<delta>i y"
+begin
+
+definition "oc = {v \<in> P. \<delta>o v \<le> enat \<kappa>o}"
+definition "op = {v \<in> P. \<delta>o v \<le> enat \<rho>o}"
+definition "ic = {v \<in> P. \<delta>i v \<le> enat \<kappa>i}"
+definition "ip = {v \<in> P. \<delta>i v \<le> enat \<rho>i}"
+definition "cs = [op - ic, op \<inter> ip, P - oc]"
+
+lemma sub: "oc \<subseteq> op" "ic \<subseteq> ip"
+  using width t unfolding oc_def op_def ic_def ip_def
+  by (auto intro: order_trans[of _ "enat _"])
+
+lemma cs_simps: "length cs = 3" "gtop cs = 2" "cs ! 0 = op - ic" "cs ! 1 = op \<inter> ip" "cs ! 2 = P - oc"
+  unfolding cs_def by simp_all
+
+lemma covers_cs: "covers P cs"
+  unfolding covers_def cs_simps
+proof
+  fix x assume x: "x \<in> P"
+  show "\<exists>j<3. x \<in> cs ! j"
+  proof (cases "x \<in> oc")
+    case False then show ?thesis using x cs_simps(5) by (intro exI[of _ 2]) auto
+  next
+    case True
+    then have xo: "x \<in> op" using sub by blast
+    show ?thesis
+    proof (cases "x \<in> ic")
+      case True
+      then have "x \<in> cs ! 1" using xo sub cs_simps(4) by blast
+      then show ?thesis by (intro exI[of _ 1]) simp
+    next
+      case False
+      then have "x \<in> cs ! 0" using xo cs_simps(3) by blast
+      then show ?thesis by (intro exI[of _ 0]) simp
+    qed
+  qed
+qed
+
+lemma breaks: "breaks_cost E c P cs t"
+proof (rule breaks_costI[where I = "\<lambda>ys j. (j \<le> 1 \<longrightarrow> t \<le> posc c ys \<or> \<delta>o (last ys) \<le> enat (\<kappa>o + posc c ys))
+                                   \<and> (j = 0 \<longrightarrow> t \<le> posc c ys \<or> enat \<rho>i < \<delta>i (last ys) + enat (posc c ys))"])
+  fix x j assume x: "x \<in> P" and g: "gmax cs (gtop cs) x = Some j"
+  have j: "j \<le> 2" "x \<in> cs ! j" and mx: "\<And>i. i \<le> 2 \<Longrightarrow> x \<in> cs ! i \<Longrightarrow> i \<le> j"
+    using gmax_SomeD[OF g] cs_simps by auto
+  have o: "\<delta>o x \<le> enat \<kappa>o" if "j \<le> 1"
+  proof -
+    have "x \<notin> P - oc" using mx[of 2] that cs_simps by auto
+    then show ?thesis using x unfolding oc_def by simp
+  qed
+  have i: "enat \<rho>i < \<delta>i x" if "j = 0"
+  proof -
+    have "x \<notin> op \<inter> ip" using mx[of 1] that cs_simps by auto
+    moreover have "x \<in> op" using j that cs_simps by auto
+    ultimately show ?thesis using x unfolding ip_def by (auto simp: not_le)
+  qed
+  show "(j \<le> 1 \<longrightarrow> t \<le> posc c [x] \<or> \<delta>o (last [x]) \<le> enat (\<kappa>o + posc c [x]))
+      \<and> (j = 0 \<longrightarrow> t \<le> posc c [x] \<or> enat \<rho>i < \<delta>i (last [x]) + enat (posc c [x]))"
+    using o i by simp
+next
+  fix ys x j j'
+  assume I: "(j \<le> 1 \<longrightarrow> t \<le> posc c ys \<or> \<delta>o (last ys) \<le> enat (\<kappa>o + posc c ys))
+           \<and> (j = 0 \<longrightarrow> t \<le> posc c ys \<or> enat \<rho>i < \<delta>i (last ys) + enat (posc c ys))"
+    and ne: "ys \<noteq> []" and w: "walk E (ys @ [x])" and sP: "set (ys @ [x]) \<subseteq> P"
+    and ly: "last ys \<in> cs ! j" and jl: "j < length cs" and g: "gmax cs j x = Some j'"
+  have e: "(last ys, x) \<in> E"
+    using w walk_snoc[OF ne] by simp
+  have pp: "posc c (ys @ [x]) = posc c ys + nat (c (last ys) x)"
+    by (rule posc_snoc[OF ne])
+  have xP: "x \<in> P" and lP: "last ys \<in> P"
+    using sP ne by auto
+  have j': "j' \<le> j" "x \<in> cs ! j'" and mx: "\<And>i. i \<le> j \<Longrightarrow> i < 3 \<Longrightarrow> x \<in> cs ! i \<Longrightarrow> i \<le> j'"
+    using gmax_SomeD[OF g] cs_simps by auto
+  have A: "t \<le> posc c (ys @ [x]) \<or> \<delta>o x \<le> enat (\<kappa>o + posc c (ys @ [x]))" if "j' \<le> 1"
+  proof (cases "j \<le> 1")
+    case True
+    have tr: "\<delta>o x \<le> \<delta>o (last ys) + enat (nat (c (last ys) x))"
+      using tri_o[OF lP xP e] .
+    show ?thesis
+    proof (cases "t \<le> posc c ys")
+      case True then show ?thesis using pp by simp
+    next
+      case False
+      then have "\<delta>o (last ys) \<le> enat (\<kappa>o + posc c ys)"
+        using I \<open>j \<le> 1\<close> by simp
+      from enat_tri[OF this tr] show ?thesis
+        using pp by (simp add: add.assoc)
+    qed
+  next
+    case False
+    have "x \<notin> P - oc" using mx[of 2] False that jl cs_simps by auto
+    then have "\<delta>o x \<le> enat \<kappa>o" using xP unfolding oc_def by simp
+    then have "\<delta>o x \<le> enat (\<kappa>o + posc c (ys @ [x]))"
+      by (rule order_trans) simp
+    then show ?thesis by simp
+  qed
+  have B: "t \<le> posc c (ys @ [x]) \<or> enat \<rho>i < \<delta>i x + enat (posc c (ys @ [x]))" if "j' = 0"
+  proof (cases "j = 0")
+    case True
+    have tr: "\<delta>i (last ys) \<le> enat (nat (c (last ys) x)) + \<delta>i x"
+      using tri_i[OF lP xP e] .
+    show ?thesis
+    proof (cases "t \<le> posc c ys")
+      case True then show ?thesis using pp by simp
+    next
+      case False
+      then have "enat \<rho>i < \<delta>i (last ys) + enat (posc c ys)"
+        using I \<open>j = 0\<close> by simp
+      from enat_tri_in[OF this tr] show ?thesis
+        using pp by (simp add: add.commute)
+    qed
+  next
+    case False
+    have "x \<notin> op \<inter> ip" using mx[of 1] False that cs_simps by auto
+    moreover have "x \<in> op" using j' that cs_simps by auto
+    ultimately have "enat \<rho>i < \<delta>i x" using xP unfolding ip_def by (auto simp: not_le)
+    then show ?thesis using enat_less_add by simp
+  qed
+  show "(j' \<le> 1 \<longrightarrow> t \<le> posc c (ys @ [x]) \<or> \<delta>o (last (ys @ [x])) \<le> enat (\<kappa>o + posc c (ys @ [x])))
+      \<and> (j' = 0 \<longrightarrow> t \<le> posc c (ys @ [x]) \<or> enat \<rho>i < \<delta>i (last (ys @ [x])) + enat (posc c (ys @ [x])))"
+    using A B by simp
+next
+  fix ys x j
+  assume I: "(j \<le> 1 \<longrightarrow> t \<le> posc c ys \<or> \<delta>o (last ys) \<le> enat (\<kappa>o + posc c ys))
+           \<and> (j = 0 \<longrightarrow> t \<le> posc c ys \<or> enat \<rho>i < \<delta>i (last ys) + enat (posc c ys))"
+    and ne: "ys \<noteq> []" and w: "walk E (ys @ [x])" and sP: "set (ys @ [x]) \<subseteq> P"
+    and ly: "last ys \<in> cs ! j" and jl: "j < length cs" and g: "gmax cs j x = None"
+  have e: "(last ys, x) \<in> E"
+    using w walk_snoc[OF ne] by simp
+  have pp: "posc c (ys @ [x]) = posc c ys + nat (c (last ys) x)"
+    by (rule posc_snoc[OF ne])
+  have xP: "x \<in> P" and lP: "last ys \<in> P"
+    using sP ne by auto
+  have none: "\<And>i. i \<le> j \<Longrightarrow> x \<notin> cs ! i"
+    using g jl cs_simps unfolding gmax_None by auto
+  have j1: "j \<le> 1"
+  proof (rule ccontr)
+    assume "\<not> j \<le> 1"
+    then have "x \<notin> cs ! 0" "x \<notin> cs ! 1" "x \<notin> cs ! 2" using none by auto
+    then show False using xP sub unfolding cs_simps by blast
+  qed
+  show "t \<le> posc c (ys @ [x])"
+  proof (cases "t \<le> posc c ys")
+    case True then show ?thesis using pp by simp
+  next
+    case F: False
+    show ?thesis
+    proof (cases "x \<in> op")
+      case False
+      have tr: "\<delta>o x \<le> \<delta>o (last ys) + enat (nat (c (last ys) x))"
+        using tri_o[OF lP xP e] .
+      have "\<delta>o (last ys) \<le> enat (\<kappa>o + posc c ys)"
+        using I j1 F by simp
+      from enat_tri[OF this tr] have "\<delta>o x \<le> enat (\<kappa>o + posc c (ys @ [x]))"
+        using pp by (simp add: add.assoc)
+      moreover have "\<not> \<delta>o x \<le> enat \<rho>o" using False xP unfolding op_def by simp
+      ultimately have "enat \<rho>o < enat (\<kappa>o + posc c (ys @ [x]))"
+        by (meson le_less_trans not_le)
+      then show ?thesis using width(1) by simp
+    next
+      case True
+      have x0: "x \<notin> op - ic"
+        using none[of 0] cs_simps(3) by simp
+      then have xic: "x \<in> ic"
+        using True by simp
+      have "j = 0"
+      proof (rule ccontr)
+        assume "j \<noteq> 0"
+        then have "x \<notin> op \<inter> ip"
+          using none[of 1] j1 cs_simps(4) by simp
+        then show False
+          using True xic sub by blast
+      qed
+      note this xic
+      then have xk: "\<delta>i x \<le> enat \<kappa>i" using xic unfolding ic_def by simp
+      have tr: "\<delta>i (last ys) \<le> enat (nat (c (last ys) x)) + enat \<kappa>i"
+        using tri_i[OF lP xP e] xk by (meson add_left_mono order_trans)
+      have "enat \<rho>i < \<delta>i (last ys) + enat (posc c ys)"
+        using I \<open>j = 0\<close> F by simp
+      from enat_shell[OF this tr width(2)] show ?thesis
+        using pp by simp
+    qed
   qed
 qed
 
