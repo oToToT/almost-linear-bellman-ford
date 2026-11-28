@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Check the proofs and regenerate proof/generated/ from them.
 #
-#   proof/build.sh                  # build ALBF_Spec and ALBF_Verified
+#   proof/build.sh                  # build ALBF_Spec, ALBF_Cost and ALBF_Verified
 #   proof/build.sh ALBF_Spec        # build only the named sessions
 #   ALBF_ISABELLE_JOBS=1 proof/build.sh
 #
@@ -13,7 +13,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 jobs=${ALBF_ISABELLE_JOBS:-2}
 threads=${ALBF_ISABELLE_THREADS:-4}
-[ "$#" -gt 0 ] || set -- ALBF_Spec ALBF_Verified
+[ "$#" -gt 0 ] || set -- ALBF_Spec ALBF_Cost ALBF_Verified
 
 exec "$root/proof/isabelle.sh" build -b -v -j "$jobs" -o threads="$threads" \
   -d "$root/.tools/afp-2022/thys" \

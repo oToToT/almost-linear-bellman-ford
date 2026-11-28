@@ -16,13 +16,21 @@ check by hand that the proof matches the code.
 | M1 | Input check plus the DFS-order scan that certifies distances, O(n + m) | planned |
 | M2 | Dijkstra on reduced costs with a verified heap, O(m log n) | planned |
 | M3 | Bit-scaling outer loop over a specified potential oracle, O(log W) rounds | planned |
-| M4 | `potential`: ball growing, light/heavy shells, merge, recursion; the almost-linear bound | planned |
+| M4 | `potential`: ball growing, light/heavy shells, merge, recursion; the bound in [COMPLEXITY.md](COMPLEXITY.md) | recursion bound checked; code planned |
 | M5 | Replace the C++ algorithm with the verified LLVM; C++ keeps only API glue | planned |
 
-M1–M3 are small compared with M4. M4 needs the decomposition lemmas that the C++
-code currently only checks at runtime: every `throw std::logic_error` in
-`src/almost_linear.cpp` must be proved unreachable, and the recursion's mass and
-depth bounds proved.
+M1–M3 are small compared with M4. For the running time, M4 has to show two
+things: the recursion of every actual run satisfies the split conditions in
+`cost/Recursion_Cost.thy`, and each call costs what Lemma 1 of COMPLEXITY.md
+says. For correctness, it must also prove that every `throw std::logic_error` in
+`src/almost_linear.cpp` is unreachable, and that the two early negative-cycle
+exits are sound.
+
+The bound to be proved is O(N + M lg M + m · lg²n · lg lg n · lg(nW)) for n
+reachable vertices, m reachable edges and largest negative weight W.
+[COMPLEXITY.md](COMPLEXITY.md) gives its proof. Sections 3–5 of it are already
+machine-checked in `cost/Recursion_Cost.thy`: the volume and depth of the
+recursion, and the cost of one scaling round given Lemma 1.
 
 ### M0: `bits`
 
@@ -53,6 +61,9 @@ The proofs reduce trust to the following. Everything else is checked by Isabelle
    three possible results. It also proves that at most one result is correct.
 2. **The final theorem statements** that connect LLVM arrays to the contract
    (added in M1 and later).
+   Until M4 connects `cost/Recursion_Cost.thy` to the code, also trust that its
+   split conditions (`light_split`, `heavy_split`) describe the C++, as listed in
+   COMPLEXITY.md.
 3. **Isabelle2022 and its kernel.**
 4. **Isabelle-LLVM's LLVM semantics, printer and cost model.** Arithmetic,
    comparisons, `load`, `store` and pointer offsets each cost one unit of their
@@ -73,8 +84,9 @@ The proofs reduce trust to the following. Everything else is checked by Isabelle
 
 ```
 proof/
-  ROOT                 two sessions: ALBF_Spec (trusted) and ALBF_Verified
+  ROOT                 three sessions: ALBF_Spec (trusted), ALBF_Cost and ALBF_Verified
   spec/SSSP_Spec.thy   the contract, checked against plain HOL
+  cost/Recursion_Cost.thy   recursion volume, depth and per-round cost, in plain HOL
   thys/                algorithms, refinement proofs and export_llvm commands
   generated/           LLVM IR and C headers written by the proofs (committed)
   setup.sh             fetch the pinned toolchain into .tools/
