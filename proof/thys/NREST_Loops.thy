@@ -133,4 +133,85 @@ proof -
     by (auto simp: emb'_def E_def intro!: gwp_RETURNT_I)
 qed
 
+text \<open>
+  A general loop: each iteration pays for its condition, its body and the loop overhead out
+  of a potential \<open>E\<close> that the body decreases accordingly.
+\<close>
+
+lemma SPECT_single_emb': "SPECT [x \<mapsto> t] = SPECT (emb' (\<lambda>y. y = x) (\<lambda>_. t))"
+  by (auto simp: emb'_def fun_eq_iff)
+
+lemma acost_minus_le: "(a :: ('c, nat) acost) - b \<le> a"
+  by (cases a; cases b) (auto simp: less_eq_acost_def minus_acost_alt)
+
+lemma acost_le_add_nat: "(x :: ('c, nat) acost) \<le> x + y"
+  by (cases x; cases y) (auto simp: less_eq_acost_def plus_acost_alt)
+
+lemma acost_le_trans: "(a :: ('c, nat) acost) \<le> b \<Longrightarrow> b \<le> c \<Longrightarrow> a \<le> c"
+  by (cases a; cases b; cases c) (auto simp: less_eq_acost_def intro: order_trans)
+
+lemma while_rule:
+  fixes E B :: "'s \<Rightarrow> (char list, nat) acost" and Cc :: "(char list, nat) acost"
+  assumes I0: "I s\<^sub>0" and wfE: "\<And>s. wfR2 (E s)"
+    and cond: "\<And>s. I s \<Longrightarrow> c s \<le> SPECT [g s \<mapsto> lift_acost Cc]"
+    and body: "\<And>s. I s \<Longrightarrow> g s \<Longrightarrow> f s \<le> SPECT (emb (\<lambda>s'. I s'
+                 \<and> E s' + (Cc + B s + cost ''if'' 1 + cost ''call'' 1) \<le> E s) (lift_acost (B s)))"
+  shows "monadic_WHILEIT (\<lambda>_. True) c f s\<^sub>0
+           \<le> SPECT (emb (\<lambda>s. I s \<and> \<not> g s) (lift_acost (E s\<^sub>0 + (Cc + cost ''if'' 1 + cost ''call'' 1))))"
+proof -
+  have W: "monadic_WHILEIT (\<lambda>_. True) c f s\<^sub>0 \<le> monadic_WHILEIET I E c f s\<^sub>0"
+    unfolding monadic_WHILEIET_def by (rule WHILEIT_weaken) simp
+  have L: "monadic_WHILEIET I E c f s\<^sub>0
+      \<le> SPECT (emb (\<lambda>s. I s \<and> \<not> g s) (lift_acost (E s\<^sub>0 + (Cc + cost ''if'' 1 + cost ''call'' 1))))"
+    apply (rule gwp_specifies_I)
+    apply (rule gwp_monadic_WHILEIET)
+    subgoal for s by (rule wfR2_If_if_wfR2) (rule wfE)
+    subgoal for s
+      apply (rule gwp_use_spec[OF cond[of s, unfolded SPECT_single_emb']], assumption)
+      subgoal premises p for x
+        apply (rule gwp_SPECT_I)
+        apply (cases "g s")
+        subgoal
+          apply (simp only: p(2) if_True)
+          apply (rule gwp_consume)
+          apply (rule gwp_use_spec[OF body[OF p(1)]], assumption)
+          subgoal premises q for s'
+          proof (rule loop_body_conditionI)
+            have h: "E s' + (Cc + B s + cost ''if'' 1 + cost ''call'' 1) \<le> E s"
+              using q(2) by blast
+            show "lift_acost (E s') \<le> lift_acost (E s)"
+              using acost_le_trans[OF acost_le_add_nat h] by (rule lift_acost_mono)
+            have "lift_acost (E s' + (Cc + B s + cost ''if'' 1 + cost ''call'' 1)) \<le> lift_acost (E s)"
+              by (rule lift_acost_mono[OF h])
+            then show "cost ''call'' 1 + (0 + lift_acost Cc + cost ''if'' 1) + lift_acost (B s)
+                + lift_acost (E s') \<le> lift_acost (E s)"
+              by (simp add: lift_acost_propagate lift_acost_cost one_enat_def add_ac)
+            show "I s'" using q(2) by blast
+          qed
+          done
+        subgoal
+          apply (simp only: p(2) if_False)
+          apply (rule loop_exit_conditionI)
+        proof -
+          assume ng: "\<not> g s"
+          have m: "lift_acost (E s\<^sub>0 - E s) \<le> lift_acost (E s\<^sub>0)"
+            by (rule lift_acost_mono[OF acost_minus_le])
+          have eq: "0 + lift_acost Cc + cost ''if'' 1 + (0 + cost ''call'' 1)
+                      = lift_acost (Cc + cost ''if'' 1 + cost ''call'' 1)"
+            by (simp add: lift_acost_propagate lift_acost_cost one_enat_def)
+          have "lift_acost (E s\<^sub>0 - E s) + (0 + lift_acost Cc + cost ''if'' 1 + (0 + cost ''call'' 1))
+              \<le> lift_acost (E s\<^sub>0) + lift_acost (Cc + cost ''if'' 1 + cost ''call'' 1)"
+            unfolding eq by (rule acost_add_le_add[OF m]) (simp add: less_eq_acost_def)
+          then show "Some (lift_acost (E s\<^sub>0 - E s) + (0 + lift_acost Cc + cost ''if'' 1 + (0 + cost ''call'' 1)))
+              \<le> emb (\<lambda>s. I s \<and> \<not> g s) (lift_acost (E s\<^sub>0 + (Cc + cost ''if'' 1 + cost ''call'' 1))) s"
+            using p(1) ng by (simp add: emb'_def lift_acost_propagate)
+        qed
+        done
+      done
+    subgoal by (rule I0)
+    done
+  show ?thesis
+    by (rule order_trans[OF W L])
+qed
+
 end
