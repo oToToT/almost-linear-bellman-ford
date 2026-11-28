@@ -1,8 +1,51 @@
 # Performance on signed-weight shortest paths
 
-## Bellman–Ford with stronger baselines
+## Three alternating passes before the integer solver
 
-On these seven synthetic workloads at 16,384 vertices, the fastest Bellman–Ford
+The dense solver tries the input edge list in forward, reverse, then forward
+order. If a complete pass changes no label, every reachable vertex has a
+source-walk label and every edge satisfies its distance inequality. Those
+labels are exact. If the third pass still changes a label, or a tentative
+sum exceeds signed 64-bit range, the solver discards the tentative labels and
+uses its DFS and weight-scaling implementation.
+
+The pass budget was fixed before measuring two new graph families. A directed
+grid in row-major order certified in two passes on every run. The shuffled
+tree used all three passes and fell back every time. We also reran the seven
+earlier families with fresh seeds. Times are median milliseconds per dense
+solve at 16,384 vertices, including the full cost of unsuccessful scans.
+
+| Graph family | Previous solver | With three-pass check | Runs certified |
+| --- | ---: | ---: | ---: |
+| Directed grid (held out) | 4.831 | 0.217 | 6/6 |
+| Shuffled tree (held out) | 4.808 | 4.757 | 0/6 |
+| One negative edge, reverse chain order | 12.367 | 0.156 | 6/6 |
+| One negative edge, forward chain order | 11.954 | 0.123 | 6/6 |
+| Negative chain, reverse order | 11.538 | 0.238 | 6/6 |
+| Same chain, randomly relabeled vertices | 14.907 | 0.243 | 6/6 |
+| Bidirectional chain with expensive source edges | 38.522 | 0.113 | 6/6 |
+| Negative chain, shuffled input edges | 653.822 | 653.933 | 0/6 |
+| Random signed graph, shuffled input edges | 560.288 | 560.308 | 0/6 |
+
+The dense solver tries the extra scans when the declared vertex count is at
+most the number of stored edges plus one. This bounds both speculative work
+and label storage by O(m + 1), including on a reachable negative cycle.
+The sparse entry point goes directly to reachable-vertex indexing.
+
+Each pair uses the same weighted graph, fresh input copies, and the same
+Release flags on arm64 macOS with Apple Clang 21. Each of three seeds runs
+twice per method with the execution order reversed. Every output distance
+is checked against frontier Bellman–Ford. On the three families that fell
+back, small differences between medians were within the observed run-to-run
+variation. [All 108 measurements (CSV)](results/alternating-probe.csv)
+
+```sh
+./tests/reproduce_cpp_integer.sh --probe > alternating-probe.local.csv
+```
+
+## Bellman–Ford schedules before the three-pass check
+
+At revision `13715e4`, on seven synthetic workloads at 16,384 vertices, the fastest Bellman–Ford
 schedule beat the integer solver in every family. The choice of schedule
 mattered more than the cost of a single pass. All times below are medians of
 three samples, in milliseconds.
@@ -53,6 +96,9 @@ and multiset of edges. The random signed family uses a random directed spanning
 tree from vertex zero plus random arcs. A vertex potential gives the edges signed
 weights while preserving nonnegative cycle costs. Each family was measured at
 512, 2,048, 8,192 and 16,384 vertices. [All 420 measurements (CSV)](results/bellman-ford-schedules.csv)
+
+Run this comparison against the current dense solver with the command below.
+Use revision `13715e4` for the archived integer solver.
 
 ```sh
 ./tests/reproduce_cpp_integer.sh --baselines > bellman-ford-schedules.local.csv
@@ -137,7 +183,8 @@ compiler. Set `CXX` to select the compiler (the default is `c++`).
 ./tests/reproduce_cpp_integer.sh > cpp-integer.local.csv
 ```
 
-The script builds the current sources with `-O3 -DNDEBUG`, checks each result
+With no arguments the script times the original DFS/scaling path from the
+current sources with `-O3 -DNDEBUG`. It checks each result
 against Bellman–Ford, and writes the same 60 cases in archive order. The seeds,
 graph counts, and solver counters can be compared directly. The two timing
 columns depend on the compiler, machine, and system load.

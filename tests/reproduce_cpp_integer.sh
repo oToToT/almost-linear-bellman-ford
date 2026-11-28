@@ -1,5 +1,5 @@
 #!/bin/sh
-# Write the original cases or the --baselines comparison to stdout with fresh timings.
+# Write fresh CSV timings for the original solver, --baselines, or --probe.
 set -eu
 repo=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
 build=$(mktemp -d "${TMPDIR:-/tmp}/albf-benchmark.XXXXXXXX")

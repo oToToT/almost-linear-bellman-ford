@@ -4,11 +4,10 @@ A deterministic C++17 library for exact single-source shortest paths on directed
 graphs with signed 64-bit edge weights. It detects negative cycles reachable
 from the source and uses only the C++ standard library.
 
-On a reverse-ordered negative chain with 16,384 vertices and 65,536 edges, the
-solver took **12.0 ms**. Bellman–Ford took **1,182 ms** scanning in insertion
-order and **0.372 ms** alternating scan direction. The report compares four
-Bellman–Ford schedules on seven graph families and includes the raw timings
-and reproduction commands. [Performance report](docs/performance.md)
+The dense solver tries up to three alternating Bellman–Ford passes before
+weight scaling. On a held-out directed grid with 16,384 vertices, this reduced
+median solve time from **4.83 ms to 0.217 ms**. On a shuffled tree the check
+fell back and both versions took about **4.8 ms**. [Performance report and reproduction commands](docs/performance.md)
 
 ## Usage
 

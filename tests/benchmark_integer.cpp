@@ -1,4 +1,4 @@
-#include "albf/almost_linear.hpp"
+#include "../src/solver_internal.hpp"
 
 #include <algorithm>
 #include <array>
@@ -180,6 +180,66 @@ void compare_schedules(const Fixture& fixture, Case test, std::size_t size_index
   }
 }
 
+// Two workloads held out from the schedule comparison: row-major directed
+// grid, and a directed tree with its edge list shuffled before either solve.
+albf::DirectedGraph probe_dag(Vertex n, std::uint64_t graph_seed, bool grid) {
+  std::mt19937_64 random(graph_seed);
+  std::vector<albf::Edge> edges;
+  const auto add = [&](Vertex from, Vertex to) {
+    edges.push_back({from, to, static_cast<Weight>(uniform_below(random, 33)) - 16});
+  };
+  if (grid) {
+    constexpr Vertex width = 128;
+    for (Vertex u = 0; u < n; ++u) {
+      if (u % width + 1 < width && u + 1 < n) add(u, u + 1);
+      if (u + width < n) add(u, u + width);
+    }
+  } else {
+    for (Vertex v = 1; v < n; ++v) add(uniform_below(random, v), v);
+    for (auto i = edges.size(); i > 1; --i)
+      std::swap(edges[i - 1], edges[uniform_below(random, i)]);
+  }
+  albf::DirectedGraph graph(n);
+  for (const auto& edge : edges) graph.add_edge(edge.from, edge.to, edge.weight);
+  return graph;
+}
+
+void measure_probe(const albf::DirectedGraph& fixture, const char* name,
+                   unsigned sample, std::uint64_t graph_seed) {
+  albf::BellmanFordStats stats;
+  const auto reference = albf::bellman_ford(fixture, 0, stats, albf::BellmanFordSchedule::frontier);
+  for (unsigned repeat = 0; repeat < 2; ++repeat) {
+    for (unsigned run = 0; run < 2; ++run) {
+      const bool probe = (sample + repeat + run) % 2;
+      auto graph = fixture;
+      albf::AlmostLinearResult result;
+      const auto time = seconds([&] {
+        result = probe ? albf::almost_linear_bellman_ford(graph, 0)
+                       : albf::detail::dense_from_sparse(graph, 0);
+      });
+      verify(result.sssp, reference, graph.vertex_count());
+      std::cout << name << ',' << graph.vertex_count() << ',' << graph.edge_count()
+                << ',' << sample << ',' << graph_seed << ',' << repeat << ',' << probe
+                << ',' << time << ',' << result.stats.alternating_passes
+                << ',' << result.stats.alternating_scan_solved << '\n';
+    }
+  }
+}
+
+void compare_probe() {
+  constexpr Vertex n = 16384;
+  std::cout << "family,n,m,sample,graph_seed,repeat,probe_enabled,seconds,passes,certified\n";
+  for (unsigned sample = 0; sample < 3; ++sample) {
+    const auto graph_seed = seed(UINT64_C(0x50524f4245), sample);
+    for (const auto test : cases)
+      measure_probe(generate(test.family, n, graph_seed).graph, test.name, sample, graph_seed);
+    measure_probe(generate(Family::shuffled_chain, n, graph_seed).graph, "shuffled-input-chain", sample, graph_seed);
+    measure_probe(generate(Family::random, n, graph_seed).graph, "random-signed", sample, graph_seed);
+    measure_probe(probe_dag(n, graph_seed, true), "grid-dag", sample, graph_seed);
+    measure_probe(probe_dag(n, graph_seed, false), "shuffled-tree", sample, graph_seed);
+  }
+}
+
 void measure(Case test, std::size_t size_index, unsigned sample, bool compare_baselines) {
   const Vertex n = sizes[size_index];
   const auto family_key = order_pair(test.family) ? UINT64_C(0x4f52444552) : UINT64_C(0x434841494e);
@@ -194,7 +254,8 @@ void measure(Case test, std::size_t size_index, unsigned sample, bool compare_ba
   albf::AlmostLinearResult result;
   albf::SsspResult reference;
   albf::BellmanFordStats bf;
-  const auto solve = [&] { result = albf::almost_linear_bellman_ford(fixture.graph, 0); };
+  // The archived CSV measures the DFS/scaling solver, including its counters.
+  const auto solve = [&] { result = albf::detail::dense_from_sparse(fixture.graph, 0); };
   const auto baseline = [&] { reference = albf::bellman_ford(fixture.graph, 0, bf); };
   double solver_time, baseline_time;
   if ((static_cast<unsigned>(test.family) ^ size_index ^ sample) & 1U) {
@@ -222,12 +283,16 @@ void measure(Case test, std::size_t size_index, unsigned sample, bool compare_ba
 
 int main(int argc, char** argv) {
   try {
+    std::cout << std::setprecision(12);
+    if (argc == 2 && std::string(argv[1]) == "--probe") {
+      compare_probe();
+      return std::cout ? 0 : 1;
+    }
     const bool compare_baselines = argc == 2 && std::string(argv[1]) == "--baselines";
-    if (argc != 1 && !compare_baselines) throw std::runtime_error("usage: reproduce_cpp_integer.sh [--baselines]");
+    if (argc != 1 && !compare_baselines) throw std::runtime_error("usage: reproduce_cpp_integer.sh [--baselines|--probe]");
     const auto warmup = generate(Family::chain, 16, seed(UINT64_C(0x5741524d47524150), 0));
     const auto reference = albf::bellman_ford(warmup.graph, 0);
     verify(albf::almost_linear_bellman_ford(warmup.graph, 0).sssp, reference, 16);
-    std::cout << std::setprecision(12);
     if (compare_baselines)
       std::cout << "family,n,m,sample,graph_seed,shuffle_seed,method,seconds,bf_passes,bf_edge_scans\n";
     else

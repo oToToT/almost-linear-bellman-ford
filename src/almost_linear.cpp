@@ -1,4 +1,4 @@
-#include "albf/almost_linear.hpp"
+#include "solver_internal.hpp"
 
 #include <algorithm>
 #include <array>
@@ -588,7 +588,7 @@ almost_linear_bellman_ford_sparse(const DirectedGraph &input, Vertex source) {
 }
 
 AlmostLinearResult
-almost_linear_bellman_ford(const DirectedGraph &graph, Vertex source) {
+detail::dense_from_sparse(const DirectedGraph &graph, Vertex source) {
   SparseAlmostLinearResult sparse =
       almost_linear_bellman_ford_sparse(graph, source);
 
@@ -610,6 +610,26 @@ almost_linear_bellman_ford(const DirectedGraph &graph, Vertex source) {
         DistanceLabel{DistanceKind::finite, label.distance};
   }
   return output;
+}
+
+AlmostLinearResult
+almost_linear_bellman_ford(const DirectedGraph &graph, Vertex source) {
+  if (source >= graph.vertex_count())
+    throw std::out_of_range("source vertex is outside the graph");
+
+  // Keep speculative label storage O(m + 1), even when a sparse graph has
+  // a huge declared universe and a reachable negative cycle returns no labels.
+  AlmostLinearStats probe;
+  if (graph.vertex_count() - 1 <= graph.edge_count()) {
+    AlmostLinearResult candidate;
+    if (detail::try_alternating_scans(graph, source, candidate)) return candidate;
+    probe = candidate.stats;
+  }
+
+  auto result = detail::dense_from_sparse(graph, source);
+  result.stats.alternating_passes = probe.alternating_passes;
+  result.stats.edge_scans += probe.edge_scans;
+  return result;
 }
 
 } // namespace albf

@@ -1,4 +1,4 @@
-#include "albf/sssp.hpp"
+#include "solver_internal.hpp"
 
 #include <limits>
 #include <numeric>
@@ -51,9 +51,11 @@ bool relax(std::vector<DistanceLabel>& labels, Vertex from, Vertex to, Weight we
 }
 
 template <typename Iterator>
-bool sweep(Iterator first, Iterator last, std::vector<DistanceLabel>& labels) {
+bool sweep(Iterator first, Iterator last, std::vector<DistanceLabel>& labels,
+           std::uint64_t* examined = nullptr) {
     bool changed = false;
     for (; first != last; ++first) {
+        if (examined) ++*examined;
         if (relax(labels, first->from, first->to, first->weight)) changed = true;
     }
     return changed;
@@ -181,6 +183,34 @@ SsspResult bellman_ford_impl(const DirectedGraph& graph, Vertex source,
 }
 
 }  // namespace
+
+bool detail::try_alternating_scans(const DirectedGraph& graph, Vertex source,
+                                   AlmostLinearResult& result) {
+    auto& labels = result.sssp.distance;
+    labels.resize(graph.vertex_count());
+    labels[source] = {DistanceKind::finite, 0};
+    const auto& edges = graph.edges();
+    auto& stats = result.stats;
+    stats.peak_vertices = labels.size();
+    stats.peak_edges = edges.size();
+    try {
+        for (unsigned pass = 0; pass < 3; ++pass) {
+            ++stats.alternating_passes;
+            const bool changed = pass == 1
+                ? sweep(edges.rbegin(), edges.rend(), labels, &stats.edge_scans)
+                : sweep(edges.begin(), edges.end(), labels, &stats.edge_scans);
+            if (!changed) {
+                // Every finite label is a walk cost and all edge inequalities hold.
+                stats.alternating_scan_solved = true;
+                return true;
+            }
+        }
+    } catch (const std::overflow_error&) {
+        // An intermediate walk can overflow even when every shortest distance fits.
+        // The full solver decides between finite output, overflow, and a negative cycle.
+    }
+    return false;
+}
 
 SsspResult bellman_ford(const DirectedGraph& graph, Vertex source) {
     return bellman_ford_impl(graph, source, nullptr, BellmanFordSchedule::insertion_order, 1);

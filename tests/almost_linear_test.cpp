@@ -83,7 +83,9 @@ void rounding_and_recursion() {
   for (Vertex i = n - 1; i > 0; --i) g.add_edge(i - 1, i, -1);
   for (Vertex i = 1; i < n; ++i) g.add_edge(i, i - 1, 2);
   g.add_edge(n - 1, 0, n - 1);
-  const auto stats = compare(g, 0);
+  const auto dense = compare(g, 0);
+  check(dense.alternating_scan_solved && dense.alternating_passes == 3, "expected third-pass certificate");
+  const auto stats = almost_linear_bellman_ford_sparse(g, 0).stats;
   check(stats.integer_scales && stats.ordered_merges && !stats.ordered_scan_solved,
         "expected scaling and ordered decomposition");
   g.add_edge(n - 1, 0, n - 2);
@@ -105,6 +107,44 @@ void baseline_schedules() {
   check(frontier.edge_scans == 2 * (n - 1), "frontier missed or rescanned chain arcs");
   check(shuffled.relaxation_passes == replay.relaxation_passes &&
         shuffled.edge_scans == replay.edge_scans, "shuffle seed did not replay");
+}
+
+void bounded_scans() {
+  // From source 2, path edges appear in positions 1, 3, 0, 2. The last
+  // distance improves on the third pass, so the fallback must certify it.
+  DirectedGraph g(5);
+  g.add_edge(0, 1, -1);
+  g.add_edge(2, 3, -1);
+  g.add_edge(1, 4, -1);
+  g.add_edge(3, 0, -1);
+  auto stats = compare(g, 2);
+  check(!stats.alternating_scan_solved && stats.alternating_passes == 3 &&
+        stats.ordered_scan_solved && stats.edge_scans > 3 * g.edge_count(),
+        "uncertified third pass or missing fallback work");
+
+  DirectedGraph easy(4);
+  easy.add_edge(1, 2, -5);
+  easy.add_edge(2, 3, 1);
+  easy.add_edge(0, 0, -1);
+  stats = compare(easy, 1);
+  check(stats.alternating_passes == 2 && stats.alternating_scan_solved &&
+        stats.edge_scans == 2 * easy.edge_count(), "unreachable cycle affected certificate");
+
+  DirectedGraph trivial(1);
+  auto zero = almost_linear_bellman_ford(trivial, 0);
+  check(zero.stats.alternating_scan_solved && zero.stats.alternating_passes == 1 &&
+        zero.sssp.distance[0].value == 0, "empty graph did not certify the source");
+  bool invalid_source = false;
+  try { (void)almost_linear_bellman_ford(trivial, 1); }
+  catch (const std::out_of_range&) { invalid_source = true; }
+  check(invalid_source, "invalid source reached the dense scan");
+
+  DirectedGraph huge(std::numeric_limits<Vertex>::max());
+  huge.add_edge(1, 1, -1);
+  const auto cycle = almost_linear_bellman_ford(huge, 1);
+  check(cycle.sssp.status == SsspStatus::reachable_negative_cycle &&
+        cycle.sssp.distance.empty() && cycle.stats.alternating_passes == 0,
+        "allocated speculative dense labels for a sparse universe");
 }
 
 void index_order(Vertex count) {
@@ -132,6 +172,8 @@ void wide_and_sparse() {
   g.add_edge(2, 3, 0);
   g.add_edge(3, 0, 1);
   const auto exact = almost_linear_bellman_ford(g, 0);
+  check(exact.stats.alternating_passes == 1 && !exact.stats.alternating_scan_solved,
+        "intermediate overflow should abandon the first scan");
   check(exact.sssp.status == SsspStatus::success && exact.stats.integer_scales > 64,
         "expected full-width scaling");
   check(exact.sssp.distance.at(0).value == 0 && exact.sssp.distance.at(1).value == INT64_MIN &&
@@ -169,6 +211,7 @@ int main() {
   try {
     albf::detail::verify_integer_overlap_for_testing();
     baseline_schedules();
+    bounded_scans();
     index_order(3);
     index_order(std::numeric_limits<Vertex>::max());
     differential();
