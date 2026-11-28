@@ -1,5 +1,5 @@
 theory Ball_Model
-  imports Dijkstra_Model "HOL-Library.Extended_Nat"
+  imports Dijkstra_Model "HOL-Library.Extended_Nat" "HOL-Library.While_Combinator"
 begin
 
 text \<open>
@@ -695,6 +695,95 @@ proof -
   show ?thesis
     unfolding binv_def core_inv_def prod.case
     using lab seen c cap sc ns w0 by (auto simp: heap_ok_def)
+qed
+
+subsection \<open>The whole search\<close>
+
+definition bdone :: "bstate \<Rightarrow> bool" where
+  "bdone s \<longleftrightarrow> (case s of (lab, seen, h, pts, bud, inc) \<Rightarrow> h = [] \<or> inc \<noteq> None)"
+
+definition brun :: "bstate \<Rightarrow> bstate option" where
+  "brun = while_option (\<lambda>s. \<not> bdone s) bstep"
+
+definition bmeasure :: "bstate \<Rightarrow> nat" where
+  "bmeasure s = (case s of (lab, seen, h, pts, bud, inc) \<Rightarrow> length h + bud)"
+
+text \<open>One step from a live state: it keeps the invariant, or stops with the result, and the
+  measure \<open>|heap| + budget\<close> drops because a vertex has fewer edges than its mass.\<close>
+
+lemma bstep_live:
+  assumes I: "binv b0 s" and nd: "\<not> bdone s" and md: "\<And>v. v < N \<Longrightarrow> deg st v < mass ! v"
+  shows "(binv b0 (bstep s) \<or> (\<exists>K. snd (snd (snd (snd (snd (bstep s))))) = Some K
+            \<and> ball_post b0 (fst (snd (snd (snd (bstep s))))) (Some K)))
+         \<and> bmeasure (bstep s) < bmeasure s"
+proof -
+  obtain lab seen h pts bud inc where s: "s = (lab, seen, h, pts, bud, inc)" by (cases s)
+  have inc: "inc = None" using I by (simp add: s binv_def)
+  have ne: "h \<noteq> []" using nd inc by (simp add: s bdone_def)
+  note I' = I[unfolded s inc]
+  note F = binv_facts[OF I']
+  obtain k v where hk: "h ! 0 = (k, v)" by (cases "h ! 0")
+  have lp: "length (pop h) = length h - 1" using pop_correct[OF F(4) ne] by simp
+  have h1: "1 \<le> length h" using ne by (cases h) auto
+  show ?thesis
+  proof (cases "k = lab ! v")
+    case kv: True
+    have mem: "(k, v) \<in> set h" using ne hk nth_mem[of 0 h] by auto
+    then have v: "v < N" using F(5) by auto
+    show ?thesis
+    proof (cases "bud < mass ! v")
+      case True
+      note sp = bstep_stop[OF I' ne hk kv True]
+      show ?thesis using sp lp h1 by (simp add: s inc bmeasure_def)
+    next
+      case False
+      note sp = bstep_settle[OF I' ne hk kv]
+      obtain lab' seen' h' pts' bud' inc' where e: "bstep (lab, seen, h, pts, bud, None) = (lab', seen', h', pts', bud', inc')"
+        by (cases "bstep (lab, seen, h, pts, bud, None)")
+      have "length h' + 1 \<le> length h + deg st v" "bud' + mass ! v = bud"
+        using sp(2,3) False e by simp_all
+      then have "bmeasure (bstep s) < bmeasure s" using md[OF v] e by (simp add: s inc bmeasure_def)
+      then show ?thesis using sp(1) False by (simp add: s inc)
+    qed
+  next
+    case False
+    note sp = bstep_stale[OF I' ne hk False]
+    show ?thesis using sp lp h1 by (simp add: s inc bmeasure_def)
+  qed
+qed
+
+theorem brun_post:
+  assumes I: "binv b0 s0" and md: "\<And>v. v < N \<Longrightarrow> deg st v < mass ! v"
+  shows "\<exists>s'. brun s0 = Some s' \<and> ball_post b0 (fst (snd (snd (snd s')))) (snd (snd (snd (snd (snd s')))))"
+proof -
+  define P where "P = (\<lambda>s. binv b0 s \<or> (\<exists>K. snd (snd (snd (snd (snd s)))) = Some K
+                              \<and> ball_post b0 (fst (snd (snd (snd s)))) (Some K)))"
+  have live: "binv b0 s" if "P s" "\<not> bdone s" for s
+  proof -
+    obtain lab seen h pts bud inc where s: "s = (lab, seen, h, pts, bud, inc)" by (cases s)
+    show ?thesis using that by (auto simp: P_def s bdone_def)
+  qed
+  have step: "P (bstep s)" if "P s" "\<not> bdone s" for s
+    using bstep_live[OF live[OF that] that(2) md] by (simp add: P_def)
+  have dec: "bmeasure (bstep s) < bmeasure s" if "P s" "\<not> bdone s" for s
+    using bstep_live[OF live[OF that] that(2) md] by simp
+  have wf: "wf {(t, s). (P s \<and> \<not> bdone s) \<and> t = bstep s}"
+    by (rule wf_subset[OF wf_measure[of bmeasure]]) (auto intro: dec)
+  obtain s' where s': "brun s0 = Some s'"
+    using wf_while_option_Some[OF wf, of s0] step I by (auto simp: brun_def P_def)
+  have Ps': "P s' \<and> bdone s'"
+    using while_option_rule[of P "\<lambda>s. \<not> bdone s" bstep s0 s'] s' step I
+      while_option_stop[of "\<lambda>s. \<not> bdone s" bstep s0 s'] by (auto simp: brun_def P_def)
+  obtain lab seen h pts bud inc where e: "s' = (lab, seen, h, pts, bud, inc)" by (cases s')
+  have "ball_post b0 pts inc"
+  proof (cases "binv b0 s'")
+    case True
+    then have "inc = None" "h = []" using Ps' by (auto simp: e binv_def bdone_def)
+    then show ?thesis using bfinal True by (simp add: e)
+  next
+    case False then show ?thesis using Ps' by (auto simp: P_def e)
+  qed
+  then show ?thesis using s' e by simp
 qed
 
 end
