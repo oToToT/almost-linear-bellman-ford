@@ -787,4 +787,291 @@ qed
 lemma usum_ge: "u < n \<Longrightarrow> \<not> settled s u \<Longrightarrow> deg st u \<le> usum n st s"
   unfolding usum_def by (rule member_le_sum) auto
 
+subsection \<open>Back to the input weights\<close>
+
+text \<open>
+  The pass runs on \<open>sc e = w e \<cdot> 2^s\<close> (lines 495--497) with \<open>2n < 2^s\<close>. Prices telescope, so
+  a walk of \<open>k\<close> arcs weighs \<open>2^s \<cdot> w + 2k\<close> plus the price difference of its ends. A walk can
+  be shortened below \<open>n\<close> arcs without getting heavier when no reachable cycle is negative,
+  and then \<open>2k < 2^s\<close>: rounding down recovers the distance under \<open>w\<close> (lines 542--543).
+\<close>
+
+lemma weight_append [simp]: "weight (p @ q) = weight p + weight q"
+  by (simp add: weight_def)
+
+lemma walk_appendD: "walk A x (p @ q) y \<Longrightarrow> \<exists>z. walk A x p z \<and> walk A z q y"
+proof (induction p arbitrary: x)
+  case Nil then show ?case by auto
+next
+  case (Cons r p) then show ?case by (cases r) auto
+qed
+
+lemma walk_reach: "walk A x p y \<Longrightarrow> reachable A s x \<Longrightarrow> reachable A s y"
+  unfolding reachable_def using walk_append by blast
+
+text \<open>Cut out a closed piece \<open>p[i..j)\<close>; it is a closed walk from a vertex reachable from \<open>x\<close>.\<close>
+
+lemma walk_cut:
+  assumes w: "walk A x p y" and ij: "i \<le> j" "j \<le> length p" and eq: "vtx x p ! i = vtx x p ! j"
+  shows "walk A x (take i p @ drop j p) y" "walk A (vtx x p ! i) (drop i (take j p)) (vtx x p ! i)"
+    "reachable A x (vtx x p ! i)" "weight p = weight (take i p @ drop j p) + weight (drop i (take j p))"
+proof -
+  have s1: "walk A x (take i p) (vtx x p ! i)" using walk_split[OF w, of i] ij by simp
+  have s2: "walk A (vtx x p ! j) (drop j p) y" using walk_split[OF w, of j] ij by simp
+  show "walk A x (take i p @ drop j p) y" using walk_append[OF s1 s2[folded eq]] .
+  show "reachable A x (vtx x p ! i)" using s1 by (auto simp: reachable_def)
+  have tj: "walk A x (take j p) (vtx x p ! j)" using walk_split[OF w, of j] ij by simp
+  have "vtx x (take j p) = take (Suc j) (vtx x p)" by (simp add: vtx_def take_map)
+  then have "vtx x (take j p) ! i = vtx x p ! i" using ij by simp
+  then show "walk A (vtx x p ! i) (drop i (take j p)) (vtx x p ! i)"
+    using walk_split[OF tj, of i] ij eq by simp
+  have t: "take i (take j p) = take i p" using ij by (simp add: min_absorb1)
+  have "take j p = take i p @ drop i (take j p)" using append_take_drop_id[of i "take j p"] t by simp
+  then have "p = (take i p @ drop i (take j p)) @ drop j p" using append_take_drop_id[of j p] by simp
+  then have "weight p = weight ((take i p @ drop i (take j p)) @ drop j p)" by (rule arg_cong)
+  then have "weight p = weight (take i p) + weight (drop i (take j p)) + weight (drop j p)"
+    by (simp only: weight_append)
+  then show "weight p = weight (take i p @ drop j p) + weight (drop i (take j p))" by simp
+qed
+
+lemma repeat_vertex:
+  assumes "walk A x p y" "x < n" "\<forall>(a, b, c) \<in> set A. b < n" "n \<le> length p"
+  obtains i j where "i < j" "j \<le> length p" "vtx x p ! i = vtx x p ! j"
+proof -
+  have sub: "set (vtx x p) \<subseteq> {..<n}" by (rule vtx_bound[OF assms(1-3)])
+  have "card (set (vtx x p)) \<le> n" using card_mono[OF _ sub] by simp
+  then have "\<not> distinct (vtx x p)" using assms(4) distinct_card[of "vtx x p"] by auto
+  then obtain i j where ij: "i < length (vtx x p)" "j < length (vtx x p)" "i \<noteq> j"
+    "vtx x p ! i = vtx x p ! j" unfolding distinct_conv_nth by blast
+  show ?thesis
+  proof (cases "i < j")
+    case True then show ?thesis using that ij by simp
+  next
+    case False then show ?thesis using that[of j i] ij by simp
+  qed
+qed
+
+text \<open>Shortening a walk without making it heavier, when reachable cycles are not negative.\<close>
+
+lemma short_walk_le:
+  assumes "walk A x p y" "x < n" "\<forall>(a, b, c) \<in> set A. b < n"
+    and nn: "\<forall>z q. reachable A x z \<longrightarrow> walk A z q z \<longrightarrow> 0 \<le> weight q"
+  shows "\<exists>q. walk A x q y \<and> length q < n \<and> weight q \<le> weight p"
+  using assms(1)
+proof (induction "length p" arbitrary: p rule: less_induct)
+  case less
+  show ?case
+  proof (cases "length p < n")
+    case True then show ?thesis using less.prems by blast
+  next
+    case False
+    have nl: "n \<le> length p" using False by simp
+    obtain i j where ij: "i < j" "j \<le> length p" "vtx x p ! i = vtx x p ! j"
+      by (rule repeat_vertex[OF less.prems assms(2,3) nl])
+    have ij': "i \<le> j" using ij(1) by simp
+    note cut = walk_cut[OF less.prems ij' ij(2,3)]
+    have "0 \<le> weight (drop i (take j p))" by (rule nn[rule_format, OF cut(3) cut(2)])
+    then have wle: "weight (take i p @ drop j p) \<le> weight p" using cut(4) by simp
+    have lt: "length (take i p @ drop j p) < length p" using ij by simp
+    obtain q where q: "walk A x q y" "length q < n" "weight q \<le> weight (take i p @ drop j p)"
+      using less.hyps[OF lt cut(1)] by blast
+    show ?thesis using q wle by (intro exI[of _ q]) simp
+  qed
+qed
+
+text \<open>A negative closed walk contains a negative closed walk of at most \<open>n\<close> arcs.\<close>
+
+lemma short_negative_cycle:
+  assumes "walk A x c x" "x < n" "\<forall>(a, b, c) \<in> set A. b < n" "weight c < 0"
+  shows "\<exists>y c'. reachable A x y \<and> walk A y c' y \<and> length c' \<le> n \<and> weight c' < 0"
+  using assms(1,2,4)
+proof (induction "length c" arbitrary: x c rule: less_induct)
+  case less
+  show ?case
+  proof (cases "length c \<le> n")
+    case True then show ?thesis using less.prems by (auto simp: reachable_def intro: exI[of _ "[]"])
+  next
+    case False
+    obtain i j where ij: "i < j" "j \<le> length c" "vtx x c ! i = vtx x c ! j" "j < length c"
+    proof -
+      have wb: "walk A x (butlast c) (vtx x c ! (length c - 1))"
+        using walk_split[OF less.prems(1), of "length c - 1"] False by (simp add: butlast_conv_take)
+      have nl: "n \<le> length (butlast c)" using False by simp
+      obtain i j where "i < j" "j \<le> length (butlast c)" "vtx x (butlast c) ! i = vtx x (butlast c) ! j"
+        by (rule repeat_vertex[OF wb less.prems(2) assms(3) nl])
+      moreover have "vtx x (butlast c) ! k = vtx x c ! k" if "k \<le> length (butlast c)" for k
+        using that by (cases k) (simp_all add: vtx_def nth_butlast map_butlast[symmetric])
+      ultimately show ?thesis using that[of i j] False by simp
+    qed
+    have ij': "i \<le> j" using ij(1) by simp
+    note cut = walk_cut[OF less.prems(1) ij' ij(2,3)]
+    consider "weight (take i c @ drop j c) < 0" | "weight (drop i (take j c)) < 0"
+      using cut(4) less.prems(3) by linarith
+    then show ?thesis
+    proof cases
+      case 1
+      have "length (take i c @ drop j c) < length c" using ij by simp
+      then show ?thesis using less.hyps[OF _ cut(1) less.prems(2) 1] by blast
+    next
+      case 2
+      have l: "length (drop i (take j c)) < length c" using ij by simp
+      have "vtx x c ! i \<in> set (vtx x c)" using ij by (intro nth_mem) simp
+      then have y: "vtx x c ! i < n" using vtx_bound[OF less.prems(1,2) assms(3)] by auto
+      obtain z c' where "reachable A (vtx x c ! i) z" "walk A z c' z" "length c' \<le> n" "weight c' < 0"
+        using less.hyps[OF l cut(2) y 2] by blast
+      then show ?thesis using cut(3) unfolding reachable_def by (meson walk_append)
+    qed
+  qed
+qed
+
+locale shifted =
+  fixes n :: nat and st to :: "nat list" and sc pr w :: "int list" and s :: nat
+  assumes pre: "dpre n st to sc pr"
+    and sc: "\<And>e. e < length to \<Longrightarrow> sc ! e = w ! e * 2 ^ s"
+    and s: "2 * n < 2 ^ s"
+begin
+
+abbreviation "A \<equiv> rarcs n st to sc pr"
+abbreviation "W \<equiv> arcs n st to w"
+
+lemma s_int: "2 * int n < 2 ^ s"
+proof -
+  have "int (2 * n) < int (2 ^ s)" using s by (simp only: of_nat_less_iff)
+  then show ?thesis by simp
+qed
+
+lemma W_heads: "(a, b, c) \<in> set W \<Longrightarrow> a < n \<and> b < n"
+  using dpre_head[OF pre] by (auto simp: in_arcs)
+
+lemma W_walk_end: "walk W x p y \<Longrightarrow> x < n \<Longrightarrow> y < n"
+proof (induction p arbitrary: x)
+  case Nil then show ?case by simp
+next
+  case (Cons q p)
+  obtain a b c where q: "q = (a, b, c)" by (cases q)
+  then show ?case using Cons W_heads[of a b c] by auto
+qed
+
+lemma to_A:
+  "walk W x p y \<Longrightarrow> \<exists>q. walk A x q y \<and> length q = length p
+     \<and> weight q = 2 ^ s * weight p + 2 * int (length p) + pr ! x - pr ! y"
+proof (induction p arbitrary: x)
+  case Nil then show ?case by (intro exI[of _ "[]"]) (simp add: weight_def)
+next
+  case (Cons r p)
+  obtain a b c where r: "r = (a, b, c)" by (cases r)
+  have w: "(a, b, c) \<in> set W" "a = x" "walk W b p y" using Cons.prems unfolding r by auto
+  then obtain e where e: "a < n" "e \<in> set (out_edges st a)" "b = to ! e" "c = w ! e"
+    by (auto simp: in_arcs)
+  have el: "e < length to" using dpre_head[OF pre e(1,2)] by simp
+  obtain q where q: "walk A b q y" "length q = length p"
+    "weight q = 2 ^ s * weight p + 2 * int (length p) + pr ! b - pr ! y"
+    using Cons.IH[OF w(3)] by blast
+  have "(a, b, red to sc pr a e) \<in> set A" using e by (auto simp: in_rarcs)
+  moreover have "red to sc pr a e = 2 ^ s * c + 2 + pr ! a - pr ! b"
+    using sc[OF el] e by (simp add: red_def)
+  ultimately show ?case using q w(2)
+    by (intro exI[of _ "(a, b, red to sc pr a e) # q"]) (simp add: r weight_Cons algebra_simps)
+qed
+
+lemma to_W:
+  "walk A x q y \<Longrightarrow> \<exists>p. walk W x p y \<and> length p = length q
+     \<and> weight q = 2 ^ s * weight p + 2 * int (length p) + pr ! x - pr ! y"
+proof (induction q arbitrary: x)
+  case Nil then show ?case by (intro exI[of _ "[]"]) (simp add: weight_def)
+next
+  case (Cons r q)
+  obtain a b c where r: "r = (a, b, c)" by (cases r)
+  have w: "(a, b, c) \<in> set A" "a = x" "walk A b q y" using Cons.prems unfolding r by auto
+  then obtain e where e: "a < n" "e \<in> set (out_edges st a)" "b = to ! e" "c = red to sc pr a e"
+    by (auto simp: in_rarcs)
+  have el: "e < length to" using dpre_head[OF pre e(1,2)] by simp
+  obtain p where p: "walk W b p y" "length p = length q"
+    "weight q = 2 ^ s * weight p + 2 * int (length p) + pr ! b - pr ! y"
+    using Cons.IH[OF w(3)] by blast
+  have "(a, b, w ! e) \<in> set W" using e by (auto simp: in_arcs)
+  moreover have "c = 2 ^ s * (w ! e) + 2 + pr ! a - pr ! b"
+    using sc[OF el] e by (simp add: red_def)
+  ultimately show ?case using p w(2)
+    by (intro exI[of _ "(a, b, w ! e) # p"]) (simp add: r weight_Cons algebra_simps)
+qed
+
+theorem no_negative_cycle: "\<not> reachable_negative_cycle W 0"
+proof
+  assume "reachable_negative_cycle W 0"
+  then obtain v c where v: "reachable W 0 v" "walk W v c v" "weight c < 0"
+    unfolding reachable_negative_cycle_def by blast
+  have n: "0 < n" using pre by (simp add: dpre_def)
+  have vn: "v < n" using v(1) W_walk_end n by (auto simp: reachable_def)
+  have heads: "\<forall>(a, b, c) \<in> set W. b < n" using W_heads by auto
+  obtain y c' where c': "walk W y c' y" "length c' \<le> n" "weight c' < 0"
+    using short_negative_cycle[OF v(2) vn heads v(3)] by blast
+  obtain q where q: "walk A y q y" "weight q = 2 ^ s * weight c' + 2 * int (length c')"
+    using to_A[OF c'(1)] by auto
+  have "2 ^ s * weight c' \<le> 2 ^ s * (-1)" using c'(3) by (intro mult_left_mono) simp_all
+  moreover have "2 * int (length c') < 2 ^ s" using c'(2) s_int by linarith
+  ultimately have "weight q < 0" using q(2) by simp
+  then show False using walk_nonneg[OF pre q(1)] by simp
+qed
+
+theorem reach_iff: "reachable A 0 v \<longleftrightarrow> reachable W 0 v"
+  unfolding reachable_def using to_A to_W by blast
+
+lemma div_shift: "0 \<le> b \<Longrightarrow> b < 2 ^ s \<Longrightarrow> (2 ^ s * a + b) div 2 ^ s = (a :: int)"
+proof -
+  assume b: "0 \<le> b" "b < 2 ^ s"
+  have "(b + a * 2 ^ s) div 2 ^ s = a + b div 2 ^ s" by (rule div_mult_self1) simp
+  moreover have "b div 2 ^ s = 0" using b by (rule div_pos_pos_trivial)
+  ultimately show ?thesis by (simp add: algebra_simps)
+qed
+
+lemma shift_le: "0 \<le> b \<Longrightarrow> b < 2 ^ s \<Longrightarrow> 2 ^ s * c \<le> 2 ^ s * a + b \<Longrightarrow> (c :: int) \<le> a"
+proof (rule ccontr)
+  assume b: "0 \<le> b" "b < 2 ^ s" and le: "2 ^ s * c \<le> 2 ^ s * a + b" and "\<not> c \<le> a"
+  then have "a + 1 \<le> c" by simp
+  then have "2 ^ s * (a + 1) \<le> 2 ^ s * c" by (intro mult_left_mono) simp_all
+  then show False using le b by (simp add: algebra_simps)
+qed
+
+theorem distance:
+  assumes D: "is_distance A 0 v D"
+  shows "is_distance W 0 v ((D + pr ! v - pr ! 0) div 2 ^ s)"
+proof -
+  have n: "0 < n" using pre by (simp add: dpre_def)
+  have hA: "\<forall>(a, b, c) \<in> set A. b < n" using rarcs_props[OF pre] by auto
+  have hW: "\<forall>(a, b, c) \<in> set W. b < n" using W_heads by auto
+  obtain q0 where q0: "walk A 0 q0 v" "weight q0 = D" using D unfolding is_distance_def by blast
+  have nnA: "\<forall>z q. reachable A 0 z \<longrightarrow> walk A z q z \<longrightarrow> 0 \<le> weight q"
+    using walk_nonneg[OF pre] by blast
+  obtain q where q: "walk A 0 q v" "length q < n" "weight q \<le> D"
+    using short_walk_le[OF q0(1) n hA nnA] q0(2) by blast
+  have "D \<le> weight q" using D q(1) unfolding is_distance_def by blast
+  then have qD: "weight q = D" using q(3) by simp
+  obtain p where p: "walk W 0 p v" "length p = length q"
+    "weight q = 2 ^ s * weight p + 2 * int (length p) + pr ! 0 - pr ! v"
+    using to_W[OF q(1)] by blast
+  have b: "0 \<le> 2 * int (length p)" "2 * int (length p) < 2 ^ s" using p(2) q(2) s_int by linarith+
+  have val: "(D + pr ! v - pr ! 0) div 2 ^ s = weight p"
+    using div_shift[OF b, of "weight p"] p(3) qD by simp
+  have nnW: "\<forall>z c. reachable W 0 z \<longrightarrow> walk W z c z \<longrightarrow> 0 \<le> weight c"
+    using no_negative_cycle unfolding reachable_negative_cycle_def by force
+  have low: "weight p \<le> weight p'" if p': "walk W 0 p' v" for p'
+  proof -
+    obtain p'' where p'': "walk W 0 p'' v" "length p'' < n" "weight p'' \<le> weight p'"
+      using short_walk_le[OF p' n hW nnW] by blast
+    obtain q'' where q'': "walk A 0 q'' v"
+      "weight q'' = 2 ^ s * weight p'' + 2 * int (length p'') + pr ! 0 - pr ! v"
+      using to_A[OF p''(1)] by blast
+    have "D \<le> weight q''" using D q''(1) unfolding is_distance_def by blast
+    then have "2 ^ s * weight p \<le> 2 ^ s * weight p'' + 2 * int (length p'')"
+      using q''(2) p(3) qD b(1) by simp
+    moreover have "0 \<le> 2 * int (length p'')" "2 * int (length p'') < 2 ^ s" using p''(2) s_int by linarith+
+    ultimately have "weight p \<le> weight p''" using shift_le by blast
+    then show ?thesis using p''(3) by simp
+  qed
+  show ?thesis unfolding val is_distance_def using p(1) low by blast
+qed
+
+end
+
 end
