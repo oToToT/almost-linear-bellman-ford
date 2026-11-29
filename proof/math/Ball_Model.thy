@@ -786,6 +786,127 @@ proof -
   then show ?thesis using s' e by simp
 qed
 
+text \<open>The search only marks vertices with its own epoch, so the marks stay below it.\<close>
+
+definition marks_le :: "bstate \<Rightarrow> bool" where
+  "marks_le s \<longleftrightarrow> (case s of (lab, seen, h, pts, bud, inc) \<Rightarrow>
+     length lab = N \<and> length seen = N \<and> (\<forall>v<N. seen ! v \<le> t))"
+
+lemma fold_brelax_marks:
+  "length lab = N \<Longrightarrow> length seen = N \<Longrightarrow> \<forall>v<N. seen ! v \<le> t
+     \<Longrightarrow> case fold (brelax k) es (lab, seen, h) of (lab', seen', h') \<Rightarrow>
+           length lab' = N \<and> length seen' = N \<and> (\<forall>v<N. seen' ! v \<le> t)"
+proof (induction es arbitrary: lab seen h)
+  case Nil then show ?case by simp
+next
+  case (Cons e es)
+  obtain lab1 seen1 h1 where r: "brelax k e (lab, seen, h) = (lab1, seen1, h1)"
+    by (cases "brelax k e (lab, seen, h)")
+  have upd: "\<forall>v<N. seen[u := t] ! v \<le> t" for u
+  proof (intro allI impI)
+    fix v assume "v < N"
+    then show "seen[u := t] ! v \<le> t" using Cons.prems by (cases "u = v") simp_all
+  qed
+  have "length lab1 = N \<and> length seen1 = N \<and> (\<forall>v<N. seen1 ! v \<le> t)"
+    using Cons.prems r upd by (auto simp: brelax_def Let_def split: if_splits)
+  then show ?case using Cons.IH r by simp
+qed
+
+lemma bstep_marks: "marks_le s \<Longrightarrow> marks_le (bstep s)"
+proof -
+  assume m: "marks_le s"
+  obtain lab seen h pts bud inc where s: "s = (lab, seen, h, pts, bud, inc)" by (cases s)
+  obtain k v where hk: "h ! 0 = (k, v)" by (cases "h ! 0")
+  have b: "length lab = N" "length seen = N" "\<forall>v<N. seen ! v \<le> t" using m by (simp_all add: marks_le_def s)
+  show ?thesis
+  proof (cases "k \<noteq> lab ! v \<or> bud < mass ! v")
+    case True then show ?thesis using b hk by (auto simp: marks_le_def s bstep_def)
+  next
+    case False
+    obtain lab' seen' h' where fo: "fold (brelax k) (out_edges st v) (lab, seen, pop h) = (lab', seen', h')"
+      by (cases "fold (brelax k) (out_edges st v) (lab, seen, pop h)")
+    have "length lab' = N \<and> length seen' = N \<and> (\<forall>v<N. seen' ! v \<le> t)"
+      using fold_brelax_marks[OF b, of k "out_edges st v" "pop h"] fo by simp
+    then show ?thesis using False hk fo by (simp add: marks_le_def s bstep_def)
+  qed
+qed
+
+lemma brun_marks: "brun s0 = Some s' \<Longrightarrow> marks_le s0 \<Longrightarrow> marks_le s'"
+  unfolding brun_def by (rule while_option_rule[where P = marks_le]) (auto intro: bstep_marks)
+
+text \<open>With a budget covering every admissible vertex, the search never stops early.\<close>
+
+lemma reached_admissible:
+  assumes "core_inv lab seen h" "x < N" "seen ! x = t"
+  shows "x = c \<or> ok x"
+proof -
+  obtain p where p: "walk A c p x" using assms unfolding core_inv_def by blast
+  show ?thesis
+  proof (cases p)
+    case Nil then show ?thesis using p by simp
+  next
+    case (Cons _ _) then show ?thesis using A_walk_ok[OF p] by simp
+  qed
+qed
+
+lemma bstep_full:
+  assumes I: "binv b0 s" and nd: "\<not> bdone s"
+    and Q: "finite Q" "c \<in> Q" "\<And>u. u < N \<Longrightarrow> ok u \<Longrightarrow> u \<in> Q" "sum (\<lambda>v. mass ! v) Q \<le> b0"
+  shows "binv b0 (bstep s)"
+proof -
+  obtain lab seen h pts bud inc where s: "s = (lab, seen, h, pts, bud, inc)" by (cases s)
+  have inc: "inc = None" using I by (simp add: s binv_def)
+  have ne: "h \<noteq> []" using nd inc by (simp add: s bdone_def)
+  note I' = I[unfolded s inc]
+  note F = binv_facts[OF I']
+  obtain k v where hk: "h ! 0 = (k, v)" by (cases "h ! 0")
+  show ?thesis
+  proof (cases "k = lab ! v")
+    case kv: True
+    have mem: "(k, v) \<in> set h" using ne hk nth_mem[of 0 h] by auto
+    then have v: "v < N" "seen ! v = t" using F(5) by auto
+    have C: "core_inv lab seen h" using I' by (simp add: binv_def)
+    have vQ: "v \<in> Q" using reached_admissible[OF C v] Q(2,3) v(1) by blast
+    have ns: "\<not> bsettled lab seen h v" using mem kv by (simp add: bsettled_def)
+    have vp: "v \<notin> set (map snd pts)" using F(13) ns by auto
+    have pq: "set (map snd pts) \<subseteq> Q"
+    proof
+      fix x assume "x \<in> set (map snd pts)"
+      then have "x < N" "seen ! x = t" using F(13) by (auto simp: bsettled_def)
+      then show "x \<in> Q" using reached_admissible[OF C] Q(2,3) by blast
+    qed
+    have sp: "sum_list (map (\<lambda>(k, x). mass ! x) pts) = sum (\<lambda>x. mass ! x) (set (map snd pts))"
+    proof -
+      have "sum_list (map (\<lambda>(k, x). mass ! x) pts) = sum_list (map (\<lambda>x. mass ! x) (map snd pts))"
+        by (induction pts) auto
+      also have "\<dots> = sum (\<lambda>x. mass ! x) (set (map snd pts))" using F(12) by (rule sum_list_distinct_conv_sum_set)
+      finally show ?thesis .
+    qed
+    have "sum (\<lambda>x. mass ! x) (set (map snd pts)) + mass ! v \<le> sum (\<lambda>x. mass ! x) Q"
+    proof -
+      have "sum (\<lambda>x. mass ! x) (insert v (set (map snd pts))) \<le> sum (\<lambda>x. mass ! x) Q"
+        using pq vQ Q(1) by (intro sum_mono2) auto
+      then show ?thesis using vp by (simp add: add.commute)
+    qed
+    then have "mass ! v \<le> bud" using F(16) sp Q(4) by linarith
+    then show ?thesis using bstep_settle(1)[OF I' ne hk kv] by (simp add: s inc)
+  next
+    case False then show ?thesis using bstep_stale(1)[OF I' ne hk False] by (simp add: s inc)
+  qed
+qed
+
+theorem brun_complete:
+  assumes I: "binv b0 s0" and md: "\<And>v. v < N \<Longrightarrow> deg st v < mass ! v"
+    and Q: "finite Q" "c \<in> Q" "\<And>u. u < N \<Longrightarrow> ok u \<Longrightarrow> u \<in> Q" "sum (\<lambda>v. mass ! v) Q \<le> b0"
+  shows "\<exists>s'. brun s0 = Some s' \<and> snd (snd (snd (snd (snd s')))) = None"
+proof -
+  obtain s' where s': "brun s0 = Some s'" using brun_post[OF I md] by blast
+  have "binv b0 s'"
+    using while_option_rule[of "binv b0" "\<lambda>s. \<not> bdone s" bstep s0 s'] s' I bstep_full[OF _ _ Q]
+    by (auto simp: brun_def)
+  then show ?thesis using s' by (auto simp: binv_def)
+qed
+
 end
 
 end
