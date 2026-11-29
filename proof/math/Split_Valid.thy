@@ -663,6 +663,117 @@ proof -
     using a1 a2 a3 a4 a5 a6 a7 cs pcs dpc by blast
 qed
 
+subsection \<open>Light covers\<close>
+
+definition vm :: "nat set \<Rightarrow> nat" where "vm X = sum (\<lambda>v. mass ! v) X"
+
+text \<open>The accepted shells of one side, as distance balls of successive regions.\<close>
+
+definition side_inv :: "nat \<Rightarrow> nat set \<Rightarrow> nat list list \<Rightarrow> bool" where
+  "side_inv s B pads \<longleftrightarrow> (\<exists>cores \<delta>l \<kappa>l \<rho>l. length cores = length pads \<and> B = \<Union> (set cores)
+     \<and> (\<forall>i < length pads.
+          cores ! i = {v \<in> P - \<Union> (set (take i cores)). \<delta>l i v \<le> enat (\<kappa>l i)}
+        \<and> set (pads ! i) = {v \<in> P - \<Union> (set (take i cores)). \<delta>l i v \<le> enat (\<rho>l i)}
+        \<and> \<kappa>l i + (d div (64 * S) + 1) \<le> \<rho>l i + 1
+        \<and> (\<exists>c. c < N \<and> \<delta>l i = \<delta>s s (\<Union> (set (take i cores))) c)
+        \<and> vm (cores ! i) < (T + 7) div 8
+        \<and> vm (set (pads ! i)) - vm (cores ! i)
+            \<le> fraction (vm (cores ! i)) (bits (T div vm (cores ! i)) - 1) (24 * L)
+        \<and> distinct (pads ! i)))"
+
+lemma side_inv_empty: "side_inv s {} []"
+  unfolding side_inv_def by (intro exI[of _ "[]"]) auto
+
+lemma side_inv_extend:
+  assumes I: "side_inv s B pads" and m: "marks_ok m" and c: "c \<in> P" "c \<notin> B"
+    and r: "sh_light s B b c m = (Light cn pn, pts, m')"
+  shows "side_inv s (B \<union> set (map snd (take cn pts))) (pads @ [map snd (take pn pts)])"
+proof -
+  have cN: "c < N" using c PN by auto
+  obtain cores \<delta>l \<kappa>l \<rho>l where I': "length cores = length pads" "B = \<Union> (set cores)"
+    "\<forall>i < length pads.
+          cores ! i = {v \<in> P - \<Union> (set (take i cores)). \<delta>l i v \<le> enat (\<kappa>l i)}
+        \<and> set (pads ! i) = {v \<in> P - \<Union> (set (take i cores)). \<delta>l i v \<le> enat (\<rho>l i)}
+        \<and> \<kappa>l i + (d div (64 * S) + 1) \<le> \<rho>l i + 1
+        \<and> (\<exists>c. c < N \<and> \<delta>l i = \<delta>s s (\<Union> (set (take i cores))) c)
+        \<and> vm (cores ! i) < (T + 7) div 8
+        \<and> vm (set (pads ! i)) - vm (cores ! i)
+            \<le> fraction (vm (cores ! i)) (bits (T div vm (cores ! i)) - 1) (24 * L)
+        \<and> distinct (pads ! i)"
+    using I unfolding side_inv_def by blast
+  obtain \<kappa> \<rho> where l: "set (map snd (take cn pts)) = {v \<in> P - B. \<delta>s s B c v \<le> enat \<kappa>}"
+    "set (map snd (take pn pts)) = {v \<in> P - B. \<delta>s s B c v \<le> enat \<rho>}"
+    "\<kappa> + (d div (64 * S) + 1) \<le> \<rho> + 1"
+    "vol (map snd (take cn pts)) < (T + 7) div 8"
+    "vol (map snd (take pn pts)) - vol (map snd (take cn pts))
+       \<le> fraction (vol (map snd (take cn pts))) (bits (T div vol (map snd (take cn pts))) - 1) (24 * L)"
+    "distinct (map snd (take pn pts))" "distinct (map snd (take cn pts))"
+    using light_sets[OF m c r] by blast
+  define k where "k = length pads"
+  define cores' where "cores' = cores @ [set (map snd (take cn pts))]"
+  define \<delta>l' where "\<delta>l' = (\<lambda>i. if i < k then \<delta>l i else \<delta>s s B c)"
+  define \<kappa>l' where "\<kappa>l' = (\<lambda>i. if i < k then \<kappa>l i else \<kappa>)"
+  define \<rho>l' where "\<rho>l' = (\<lambda>i. if i < k then \<rho>l i else \<rho>)"
+  have vc: "vm (set (map snd (take cn pts))) = vol (map snd (take cn pts))"
+    "vm (set (map snd (take pn pts))) = vol (map snd (take pn pts))"
+    using vol_eq_sum[OF l(7)] vol_eq_sum[OF l(6)] by (simp_all add: vm_def)
+  have tk: "take i cores' = take i cores" if "i < k" for i
+    using that I'(1) by (simp add: cores'_def k_def)
+  have tkk: "take k cores' = cores" using I'(1) by (simp add: cores'_def k_def)
+  have nth: "cores' ! i = cores ! i" "(pads @ [map snd (take pn pts)]) ! i = pads ! i" if "i < k" for i
+    using that I'(1) by (simp_all add: cores'_def k_def nth_append)
+  have nthk: "cores' ! k = set (map snd (take cn pts))" "(pads @ [map snd (take pn pts)]) ! k = map snd (take pn pts)"
+    using I'(1) by (simp_all add: cores'_def k_def nth_append)
+  have len: "length cores' = length (pads @ [map snd (take pn pts)])" using I'(1) by (simp add: cores'_def)
+  have Beq: "B \<union> set (map snd (take cn pts)) = \<Union> (set cores')" using I'(2) by (auto simp: cores'_def)
+  have all: "\<forall>i<length (pads @ [map snd (take pn pts)]).
+        cores' ! i = {v \<in> P - \<Union> (set (take i cores')). \<delta>l' i v \<le> enat (\<kappa>l' i)}
+      \<and> set ((pads @ [map snd (take pn pts)]) ! i) = {v \<in> P - \<Union> (set (take i cores')). \<delta>l' i v \<le> enat (\<rho>l' i)}
+      \<and> \<kappa>l' i + (d div (64 * S) + 1) \<le> \<rho>l' i + 1
+      \<and> (\<exists>c. c < N \<and> \<delta>l' i = \<delta>s s (\<Union> (set (take i cores'))) c)
+      \<and> vm (cores' ! i) < (T + 7) div 8
+      \<and> vm (set ((pads @ [map snd (take pn pts)]) ! i)) - vm (cores' ! i)
+          \<le> fraction (vm (cores' ! i)) (bits (T div vm (cores' ! i)) - 1) (24 * L)
+      \<and> distinct ((pads @ [map snd (take pn pts)]) ! i)"
+    proof (intro allI impI)
+      fix i assume "i < length (pads @ [map snd (take pn pts)])"
+      then consider "i < k" | "i = k" by (fastforce simp: k_def less_Suc_eq)
+      then show "cores' ! i = {v \<in> P - \<Union> (set (take i cores')). \<delta>l' i v \<le> enat (\<kappa>l' i)}
+      \<and> set ((pads @ [map snd (take pn pts)]) ! i) = {v \<in> P - \<Union> (set (take i cores')). \<delta>l' i v \<le> enat (\<rho>l' i)}
+      \<and> \<kappa>l' i + (d div (64 * S) + 1) \<le> \<rho>l' i + 1
+      \<and> (\<exists>c. c < N \<and> \<delta>l' i = \<delta>s s (\<Union> (set (take i cores'))) c)
+      \<and> vm (cores' ! i) < (T + 7) div 8
+      \<and> vm (set ((pads @ [map snd (take pn pts)]) ! i)) - vm (cores' ! i)
+          \<le> fraction (vm (cores' ! i)) (bits (T div vm (cores' ! i)) - 1) (24 * L)
+      \<and> distinct ((pads @ [map snd (take pn pts)]) ! i)"
+      proof cases
+        case 1
+        have e: "\<delta>l' i = \<delta>l i" "\<kappa>l' i = \<kappa>l i" "\<rho>l' i = \<rho>l i"
+          using 1 by (simp_all add: \<delta>l'_def \<kappa>l'_def \<rho>l'_def)
+        have il: "i < length pads" using 1 by (simp add: k_def)
+        show ?thesis unfolding nth[OF 1] tk[OF 1] e by (rule I'(3)[rule_format, OF il])
+      next
+        case 2
+        have e: "\<delta>l' k = \<delta>s s B c" "\<kappa>l' k = \<kappa>" "\<rho>l' k = \<rho>"
+          by (simp_all add: \<delta>l'_def \<kappa>l'_def \<rho>l'_def)
+        have u: "\<Union> (set (take k cores')) = B" using tkk I'(2) by simp
+        show ?thesis unfolding 2 nthk e u
+          apply (intro conjI)
+          subgoal by (rule l(1))
+          subgoal by (rule l(2))
+          subgoal by (rule l(3))
+          subgoal using cN by blast
+          subgoal using l(4) vc(1) by simp
+          subgoal using l(5) vc by simp
+          subgoal by (rule l(6))
+          done
+      qed
+    qed
+  show ?thesis
+    unfolding side_inv_def
+    by (intro exI[of _ cores'] exI[of _ \<delta>l'] exI[of _ \<kappa>l'] exI[of _ \<rho>l'] conjI) (rule len, rule Beq, rule all)
+qed
+
 end
 
 end
