@@ -30,6 +30,7 @@ session ALBF_Math in math = HOL +
     Merge_Model
     Merge_Valid
     Potential_Model
+    Scaling_Model
 
 session ALBF_Verified in thys = Isabelle_LLVM_Time +
   description "
