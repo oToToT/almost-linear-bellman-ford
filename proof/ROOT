@@ -26,6 +26,7 @@ session ALBF_Math in math = HOL +
     Shell_Model
     Split_Model
     Split_Valid
+    Dial_Model
 
 session ALBF_Verified in thys = Isabelle_LLVM_Time +
   description "
