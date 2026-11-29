@@ -514,6 +514,7 @@ text \<open>
   \<^item> the light test itself (262);
   \<^item> \<open>(vol P + 3) div 4 \<le> \<Sum> vol (core i)\<close>: the loop stops once a quarter is removed (311).
   Disjointness holds because each ball skips the vertices already banned on its side (234).
+  An in-cover is returned reversed (line 314), which changes neither sums nor membership.
 \<close>
 
 definition light_split :: "'v set \<Rightarrow> nat \<Rightarrow> 'v call list \<Rightarrow> bool" where
@@ -524,7 +525,8 @@ definition light_split :: "'v set \<Rightarrow> nat \<Rightarrow> 'v call list \
             \<le> fraction (vol (core i)) (bits (vol P div vol (core i)) - 1) (24 * L))
      \<and> (\<forall>i<k. \<forall>j<k. i \<noteq> j \<longrightarrow> core i \<inter> core j = {})
      \<and> (vol P + 3) div 4 \<le> (\<Sum>i<k. vol (core i))
-     \<and> map piece cs = map pad [0..<k] @ [P - (\<Union>i<k. core i)]
+     \<and> (map piece cs = map pad [0..<k] @ [P - (\<Union>i<k. core i)]
+        \<or> map piece cs = rev (map pad [0..<k] @ [P - (\<Union>i<k. core i)]))
      \<and> (\<forall>c\<in>set cs. dpar c \<le> d))"
 
 text \<open>
@@ -794,10 +796,20 @@ proof -
         \<and> vol (pad i) - vol (core i)
             \<le> fraction (vol (core i)) (bits (vol P div vol (core i)) - 1) (24 * L)"
       and disj: "\<forall>i<k. \<forall>j<k. i \<noteq> j \<longrightarrow> core i \<inter> core j = {}"
-      and pieces: "map piece cs = map pad [0..<k] @ [P - (\<Union>i<k. core i)]"
+      and pieces0: "map piece cs = map pad [0..<k] @ [P - (\<Union>i<k. core i)]
+          \<or> map piece cs = rev (map pad [0..<k] @ [P - (\<Union>i<k. core i)])"
       and ds: "\<forall>c\<in>set cs. dpar c \<le> d"
       unfolding light_split_def by blast
     define rest where "rest = P - (\<Union>i<k. core i)"
+    have pieces: "sum_list (map Psi (map piece cs)) = sum_list (map Psi (map pad [0..<k] @ [rest]))"
+    proof (cases "map piece cs = map pad [0..<k] @ [rest]")
+      case True then show ?thesis by (simp only:)
+    next
+      case False
+      then have "map piece cs = rev (map pad [0..<k] @ [rest])" using pieces0 by (simp add: rest_def)
+      then have "map Psi (map piece cs) = rev (map Psi (map pad [0..<k] @ [rest]))" by (simp only: rev_map)
+      then show ?thesis by (simp only: sum_list_rev)
+    qed
     have F0: "0 \<le> F"
       using d by (simp add: F_def)
     have "(\<Sum>c\<leftarrow>cs. phi c) \<le> (\<Sum>c\<leftarrow>cs. Psi (piece c))"
@@ -805,8 +817,7 @@ proof -
     also have "\<dots> = sum_list (map Psi (map piece cs))"
       by (simp add: comp_def)
     also have "\<dots> = (\<Sum>i<k. Psi (pad i)) + Psi rest"
-      by (simp add: pieces rest_def sum_set_upt_conv_sum_list_nat[symmetric] atLeast0LessThan
-          comp_def)
+      unfolding pieces by (simp add: sum_set_upt_conv_sum_list_nat[symmetric] atLeast0LessThan comp_def)
     also have "\<dots> \<le> (\<Sum>i<k. real (vol (core i)) * (1 + A) * F) + real (vol rest) * (1 + A) * F"
     proof (rule add_mono)
       show "(\<Sum>i<k. Psi (pad i)) \<le> (\<Sum>i<k. real (vol (core i)) * (1 + A) * F)"
@@ -944,15 +955,25 @@ proof -
         \<and> vol (core i) < (vol P + 7) div 8
         \<and> vol (pad i) - vol (core i)
             \<le> fraction (vol (core i)) (bits (vol P div vol (core i)) - 1) (24 * L)"
-      and pieces: "map piece cs = map pad [0..<k] @ [P - (\<Union>i<k. core i)]"
+      and pieces0: "map piece cs = map pad [0..<k] @ [P - (\<Union>i<k. core i)]
+          \<or> map piece cs = rev (map pad [0..<k] @ [P - (\<Union>i<k. core i)])"
       and ds: "\<forall>c\<in>set cs. dpar c \<le> d"
       and quarter: "(vol P + 3) div 4 \<le> (\<Sum>i<k. vol (core i))"
       and disj: "\<forall>i<k. \<forall>j<k. i \<noteq> j \<longrightarrow> core i \<inter> core j = {}"
       unfolding light_split_def by blast
+    have sets: "set (map piece cs) = set (map pad [0..<k] @ [P - (\<Union>i<k. core i)])"
+    proof (cases "map piece cs = map pad [0..<k] @ [P - (\<Union>i<k. core i)]")
+      case True then show ?thesis by (simp only:)
+    next
+      case False
+      then have "map piece cs = rev (map pad [0..<k] @ [P - (\<Union>i<k. core i)])" using pieces0 by simp
+      then show ?thesis by (simp only: set_rev)
+    qed
     have "piece c \<in> set (map piece cs)"
       using assms(3) by simp
+    then have "piece c \<in> set (map pad [0..<k] @ [P - (\<Union>i<k. core i)])" unfolding sets .
     then have "(\<exists>i<k. piece c = pad i) \<or> piece c = P - (\<Union>i<k. core i)"
-      unfolding pieces by auto
+      by auto
     then have "8 * vol (piece c) \<le> 7 * vol P"
     proof
       assume "\<exists>i<k. piece c = pad i"
