@@ -500,4 +500,473 @@ qed
 
 end
 
+subsection \<open>Correctness of a call\<close>
+
+text \<open>
+  Calls are on pieces of a root set \<open>U\<close>. A returned labelling is feasible on its piece and
+  within \<open>[-2|P|, 0]\<close>, as \<open>merge\<close> requires of a child, and comes with a well-formed tree
+  for \<open>Recursion_Cost\<close>; a throw is a case of \<open>Correctness.throws\<close>.
+\<close>
+
+locale pot_root = pot_ctx +
+  fixes U :: "nat set"
+  assumes U: "finite U" "U \<subseteq> {..<N}" "sum (\<lambda>v. mass ! v) U \<le> 2 ^ L"
+begin
+
+definition labels_ok :: "nat list \<Rightarrow> int list \<Rightarrow> bool" where
+  "labels_ok vs lab \<longleftrightarrow> length lab = length vs \<and> (\<forall>i<length vs. - 2 * int (length vs) \<le> lab ! i \<and> lab ! i \<le> 0)
+     \<and> (\<forall>a<length vs. \<forall>b<length vs. (vs ! a, vs ! b) \<in> E \<longrightarrow> lab ! b \<le> lab ! a + cw (vs ! a) (vs ! b))"
+
+definition pre :: "nat list \<Rightarrow> nat \<Rightarrow> pst \<Rightarrow> bool" where
+  "pre vs d0 s \<longleftrightarrow> distinct vs \<and> set vs \<subseteq> U \<and> vs \<noteq> [] \<and> 1 \<le> d0 \<and> marks_ok (snd s) \<and> length (fst s) = N"
+
+definition post :: "nat list \<Rightarrow> nat \<Rightarrow> mresult \<Rightarrow> nat call \<Rightarrow> pst \<Rightarrow> bool" where
+  "post vs d0 r t s' \<longleftrightarrow> marks_ok (snd s') \<and> length (fst s') = N \<and> piece t = set vs
+     \<and> (r = NegCycle \<longrightarrow> calls.throws E cw S (set vs) d0)
+     \<and> (\<forall>lab. r = Return lab \<longrightarrow> labels_ok vs lab \<and> recursion.wf U (\<lambda>v. mass ! v) L t
+          \<and> dpar t = min d0 (4 * length vs))"
+
+definition kids_post :: "nat \<Rightarrow> (nat list \<times> bool) list \<Rightarrow> kres \<Rightarrow> bool" where
+  "kids_post d cover kr \<longleftrightarrow> (case kr of
+     KOk chs ts \<Rightarrow> list_all2 (\<lambda>t x. piece t = set (fst x) \<and> dpar t \<le> (if snd x then d div 2 else d)) ts cover
+        \<and> (\<forall>t \<in> set ts. recursion.wf U (\<lambda>v. mass ! v) L t)
+        \<and> map fst chs = filter (\<lambda>p. p \<noteq> []) (map fst cover)
+        \<and> (\<forall>x \<in> set chs. labels_ok (fst x) (snd x))
+   | KNeg ts \<Rightarrow> \<exists>i<length cover. fst (cover ! i) \<noteq> []
+        \<and> calls.throws E cw S (set (fst (cover ! i))) (if snd (cover ! i) then d div 2 else d))"
+
+lemma leaf_wf: "P \<subseteq> U \<Longrightarrow> 1 \<le> d \<Longrightarrow> d \<le> 4 * card U \<Longrightarrow> recursion.wf U (\<lambda>v. mass ! v) L (Call P d [])"
+proof -
+  assume a: "P \<subseteq> U" "1 \<le> d" "d \<le> 4 * card U"
+  have m1: "1 \<le> mass ! v" if "v \<in> U" for v
+    using side_deg[of v 0] that U(2) by fastforce
+  interpret R: recursion U "\<lambda>v. mass ! v" L by unfold_locales (use U L m1 in auto)
+  show ?thesis using a by (intro R.wf.intros) auto
+qed
+
+lemma kids_ok:
+  assumes d: "2 \<le> d" and dU: "d \<le> 4 * card U"
+  shows "(\<And>p h s. (p, h) \<in> set cover \<Longrightarrow> p \<noteq> [] \<Longrightarrow> pre p (if h then d div 2 else d) s
+            \<Longrightarrow> \<exists>r t s'. potential p (if h then d div 2 else d) s = Some (r, t, s')
+                  \<and> post p (if h then d div 2 else d) r t s')
+    \<Longrightarrow> (\<forall>x \<in> set cover. distinct (fst x) \<and> set (fst x) \<subseteq> U) \<Longrightarrow> marks_ok (snd s) \<Longrightarrow> length (fst s) = N
+    \<Longrightarrow> \<exists>kr s'. kids potential d cover s = Some (kr, s') \<and> marks_ok (snd s') \<and> length (fst s') = N
+          \<and> kids_post d cover kr"
+proof (induction cover arbitrary: s)
+  case Nil then show ?case by (simp add: kids_post_def)
+next
+  case (Cons x cover)
+  obtain p h where x: "x = (p, h)" by (cases x)
+  define d' where "d' = (if h then d div 2 else d)"
+  have d': "1 \<le> d'" "d' \<le> d" using d by (auto simp: d'_def)
+  have IH: "\<exists>kr s'. kids potential d cover s0 = Some (kr, s') \<and> marks_ok (snd s') \<and> length (fst s') = N
+          \<and> kids_post d cover kr" if "marks_ok (snd s0)" "length (fst s0) = N" for s0
+    using Cons.IH[OF Cons.prems(1) _ that] Cons.prems(2) by auto
+  have pU: "distinct p" "set p \<subseteq> U" using Cons.prems(2) x by auto
+  show ?case
+  proof (cases "p = []")
+    case True
+    obtain kr s' where k: "kids potential d cover s = Some (kr, s')" "marks_ok (snd s')" "length (fst s') = N"
+      "kids_post d cover kr" using IH[OF Cons.prems(3,4)] by blast
+    have lw: "recursion.wf U (\<lambda>v. mass ! v) L (Call {} d' [])" using leaf_wf d' dU by simp
+    have ks: "kids potential d (x # cover) s = Some (kcons None (Call {} d' []) kr, s')"
+      using k(1) True by (simp add: x d'_def)
+    have "kids_post d (x # cover) (kcons None (Call {} d' []) kr)"
+    proof (cases kr)
+      case (KOk chs ts) then show ?thesis using k(4) lw True by (simp add: kids_post_def x d'_def)
+    next
+      case (KNeg ts)
+      then obtain i where "i < length cover" "fst (cover ! i) \<noteq> []"
+        "calls.throws E cw S (set (fst (cover ! i))) (if snd (cover ! i) then d div 2 else d)"
+        using k(4) by (auto simp: kids_post_def)
+      then show ?thesis using KNeg by (auto simp: kids_post_def intro!: exI[of _ "Suc i"])
+    qed
+    then show ?thesis using ks k(2,3) by blast
+  next
+    case ne: False
+    have "pre p d' s" using pU ne d' Cons.prems(3,4) by (simp add: pre_def)
+    then obtain r t s1 where c: "potential p d' s = Some (r, t, s1)" "post p d' r t s1"
+      using Cons.prems(1)[of p h s] x ne by (auto simp: d'_def)
+    have s1: "marks_ok (snd s1)" "length (fst s1) = N" using c(2) by (simp_all add: post_def)
+    show ?thesis
+    proof (cases r)
+      case NegCycle
+      have "kids potential d (x # cover) s = Some (KNeg [t], s1)" using c(1) ne NegCycle by (simp add: x d'_def)
+      moreover have "kids_post d (x # cover) (KNeg [t])"
+        using c(2) NegCycle ne by (auto simp: kids_post_def post_def x d'_def intro!: exI[of _ 0])
+      ultimately show ?thesis using s1 by blast
+    next
+      case (Return lab)
+      have pl: "labels_ok p lab" "recursion.wf U (\<lambda>v. mass ! v) L t" "dpar t = min d' (4 * length p)" "piece t = set p"
+        using c(2) Return by (simp_all add: post_def)
+      obtain kr s2 where k: "kids potential d cover s1 = Some (kr, s2)" "marks_ok (snd s2)" "length (fst s2) = N"
+        "kids_post d cover kr" using IH[OF s1] by blast
+      have ks: "kids potential d (x # cover) s = Some (kcons (Some (p, lab)) t kr, s2)"
+        using c(1) k(1) ne Return by (simp add: x d'_def)
+      have "kids_post d (x # cover) (kcons (Some (p, lab)) t kr)"
+      proof (cases kr)
+        case (KOk chs ts) then show ?thesis using k(4) pl ne by (simp add: kids_post_def x d'_def)
+      next
+        case (KNeg ts)
+        then obtain i where "i < length cover" "fst (cover ! i) \<noteq> []"
+          "calls.throws E cw S (set (fst (cover ! i))) (if snd (cover ! i) then d div 2 else d)"
+          using k(4) by (auto simp: kids_post_def)
+        then show ?thesis using KNeg by (auto simp: kids_post_def intro!: exI[of _ "Suc i"])
+      qed
+      then show ?thesis using ks k(2,3) by blast
+    qed
+  qed
+qed
+
+lemma mass_pos: "v \<in> U \<Longrightarrow> 1 \<le> mass ! v"
+  using side_deg[of v 0] U(2) by fastforce
+
+lemma rec_U: "recursion U (\<lambda>v. mass ! v) L"
+  by unfold_locales (use U L mass_pos in auto)
+
+lemma calls_S: "calls S" using S L by unfold_locales simp
+
+definition meas :: "nat list \<Rightarrow> nat \<Rightarrow> nat" where
+  "meas vs d0 = min d0 (4 * length vs) * (2 ^ L + 1) + sum_list (map (\<lambda>v. mass ! v) vs)"
+
+lemma vol_list: "distinct xs \<Longrightarrow> sum_list (map (\<lambda>v. mass ! v) xs) = sum (\<lambda>v. mass ! v) (set xs)"
+  by (rule sum_list_distinct_conv_sum_set)
+
+lemma vol_U_le: "set xs \<subseteq> U \<Longrightarrow> sum (\<lambda>v. mass ! v) (set xs) \<le> 2 ^ L"
+  using sum_mono2[OF U(1), of "set xs" "\<lambda>v. mass ! v"] U(3) by simp
+
+text \<open>A child has less mass, or at most half the parameter; either way the measure drops.\<close>
+
+lemma meas_lt:
+  assumes vs: "distinct vs" "set vs \<subseteq> U" "vs \<noteq> []" and p: "distinct p" "set p \<subseteq> U"
+    and D2: "2 \<le> min d0 (4 * length vs)"
+    and sh: "(8 * sum (\<lambda>v. mass ! v) (set p) \<le> 7 * sum (\<lambda>v. mass ! v) (set vs) \<and> d' \<le> min d0 (4 * length vs))
+      \<or> (sum (\<lambda>v. mass ! v) (set p) \<le> sum (\<lambda>v. mass ! v) (set vs) \<and> 2 * d' \<le> min d0 (4 * length vs))"
+  shows "meas p d' < meas vs d0"
+proof -
+  define D where "D = min d0 (4 * length vs)"
+  define D' where "D' = min d' (4 * length p)"
+  define B :: nat where "B = 2 ^ L + 1"
+  define a where "a = sum (\<lambda>v. mass ! v) (set p)"
+  define b where "b = sum (\<lambda>v. mass ! v) (set vs)"
+  have mp: "meas p d' = D' * B + a" "meas vs d0 = D * B + b"
+    using vol_list[OF p(1)] vol_list[OF vs(1)] by (simp_all add: meas_def D_def D'_def B_def a_def b_def)
+  have b1: "1 \<le> b"
+  proof -
+    obtain v where v: "v \<in> set vs" using vs(3) by (cases vs) auto
+    have "mass ! v \<le> b" unfolding b_def by (rule member_le_sum) (use v in auto)
+    then show ?thesis using mass_pos v vs(2) by fastforce
+  qed
+  have aL: "a < B" using vol_U_le[OF p(2)] by (simp add: a_def B_def)
+  have Dd: "D' \<le> d'" by (simp add: D'_def)
+  have sh': "(8 * a \<le> 7 * b \<and> d' \<le> D) \<or> (a \<le> b \<and> 2 * d' \<le> D)" using sh by (simp add: a_def b_def D_def)
+  have D2': "2 \<le> D" using D2 by (simp add: D_def)
+  from sh' show ?thesis
+  proof
+    assume c: "8 * a \<le> 7 * b \<and> d' \<le> D"
+    then have "a < b" using b1 by linarith
+    moreover have "D' * B \<le> D * B" using c Dd by (intro mult_le_mono1) linarith
+    ultimately show ?thesis using mp by linarith
+  next
+    assume c: "a \<le> b \<and> 2 * d' \<le> D"
+    then have "D' \<le> D - 1" using Dd D2' by linarith
+    then have "D' * B \<le> (D - 1) * B" by (rule mult_le_mono1)
+    moreover have "(D - 1) * B + B = D * B" using D2' by (cases D) auto
+    ultimately show ?thesis using mp aL by linarith
+  qed
+qed
+
+lemma filter_set: "map set (filter (\<lambda>p. p \<noteq> []) xs) = filter (\<lambda>X. X \<noteq> {}) (map set xs)"
+  by (induction xs) auto
+
+theorem potential_correct:
+  "pre vs d0 s \<Longrightarrow> \<exists>r t s'. potential vs d0 s = Some (r, t, s') \<and> post vs d0 r t s'"
+proof (induction "meas vs d0" arbitrary: vs d0 s rule: less_induct)
+  case less
+  obtain ix0 m where s: "s = (ix0, m)" by (cases s)
+  have pr: "distinct vs" "set vs \<subseteq> U" "vs \<noteq> []" "1 \<le> d0" "marks_ok m" "length ix0 = N"
+    using less.prems by (simp_all add: pre_def s)
+  have vsN: "set vs \<subseteq> {..<N}" using pr(2) U(2) by blast
+  define n where "n = length vs"
+  define d where "d = min d0 (4 * n)"
+  define ix where "ix = region vs ix0"
+  define k where "k = (if n \<le> 16 then n else 2)"
+  have n1: "1 \<le> n" using pr(3) by (cases vs) (simp_all add: n_def)
+  have d1: "1 \<le> d" using pr(4) n1 by (simp add: d_def)
+  have cardP: "card (set vs) = n" using pr(1) by (simp add: n_def distinct_card)
+  have cU: "n \<le> card U" using card_mono[OF U(1) pr(2)] cardP by simp
+  have dU: "d \<le> 4 * card U" using cU by (simp add: d_def)
+  have rp: "length ix = N" "\<And>i. i < length vs \<Longrightarrow> ix ! (vs ! i) = i"
+    using region_props[OF pr(1) vsN pr(6)] by (simp_all add: ix_def)
+  interpret Pc: pot_piece N st0 to0 eid0 st1 to1 eid1 cst mass L S E cw vs ix
+    by unfold_locales (use pr(1) vsN rp(2) in auto)
+  interpret C: calls E cw S by (rule calls_S)
+  interpret R: recursion U "\<lambda>v. mass ! v" L by (rule rec_U)
+  have Pn: "Pc.P = set vs" "Pc.n = n" by (simp_all add: Pc.P_def Pc.n_def n_def)
+  have npP: "C.np (set vs) = k" by (simp add: C.np_def cardP k_def)
+  have dP: "C.dP (set vs) d0 = d" by (simp add: C.dP_def cardP d_def)
+  have fh: "Pc.floor_hit \<longleftrightarrow> C.floor_hit (set vs)" by (simp add: Pc.floor_hit_def C.floor_hit_def Pc.P_def)
+  have pos: "labels_ok vs lab" if "length lab = n" "\<forall>i<n. - 2 * int n \<le> lab ! i \<and> lab ! i \<le> 0"
+    "\<forall>a<n. \<forall>b<n. (vs ! a, vs ! b) \<in> E \<longrightarrow> lab ! b \<le> lab ! a + cw (vs ! a) (vs ! b)" for lab
+    using that by (simp add: labels_ok_def n_def)
+  note pot = potential.simps[of vs d0 s, unfolded s prod.case Let_def, folded n_def, folded d_def, folded ix_def, folded k_def, folded s]
+  have pa0: "passes E cw (set vs) 0 (\<lambda>_. Pc.lf (replicate n 0)) (\<lambda>_. False)"
+    unfolding passes_def using Pc.ixP by (simp add: Pc.lf_def Pc.P_def Pc.n_def n_def)
+  have gl: "(gs_loop vs ix k (replicate n 0) = GNeg \<longrightarrow> (\<exists>r' Ls' chs'. r' < k \<and> passes E cw (set vs) r' Ls' chs' \<and> Pc.floor_hit))
+    \<and> (gs_loop vs ix k (replicate n 0) = GMore \<longrightarrow> (\<exists>Ls' chs'. passes E cw (set vs) k Ls' chs' \<and> (\<forall>r'<k. chs' r')))
+    \<and> (\<forall>lab'. gs_loop vs ix k (replicate n 0) = GDone lab' \<longrightarrow> length lab' = n
+      \<and> (\<forall>i<n. - 2 * int n \<le> lab' ! i \<and> lab' ! i \<le> 0) \<and> feasible E cw (set vs) (Pc.lf lab'))"
+    using Pc.gs_loop_cases[of 0 "\<lambda>_. Pc.lf (replicate n 0)" "\<lambda>_. False" "replicate n 0" k] pa0
+    by (simp add: Pn)
+  have fpos: "\<forall>a<n. \<forall>b<n. (vs ! a, vs ! b) \<in> E \<longrightarrow> lab ! b \<le> lab ! a + cw (vs ! a) (vs ! b)"
+    if "feasible E cw (set vs) (Pc.lf lab)" for lab
+  proof (intro allI impI)
+    fix a b assume ab: "a < n" "b < n" "(vs ! a, vs ! b) \<in> E"
+    have "vs ! a \<in> set vs" "vs ! b \<in> set vs" using ab by (simp_all add: n_def)
+    then have "lab ! (ix ! (vs ! b)) \<le> lab ! (ix ! (vs ! a)) + cw (vs ! a) (vs ! b)"
+      using that ab(3) unfolding feasible_def Pc.lf_def by blast
+    then show "lab ! b \<le> lab ! a + cw (vs ! a) (vs ! b)" using rp(2) ab by (simp add: n_def)
+  qed
+  have post_triv: "marks_ok (snd (ix, m)) \<and> length (fst (ix, m)) = N" using pr(5) rp(1) by simp
+  show ?case
+  proof (cases "gs_loop vs ix k (replicate n 0)")
+    case GNeg
+    then obtain r' Ls' chs' where g: "r' < k" "passes E cw (set vs) r' Ls' chs'" "Pc.floor_hit" using gl by blast
+    have "C.throws (set vs) d0" using g npP fh by (intro C.in_pass[of "set vs" r' Ls' chs']) simp_all
+    then show ?thesis using GNeg pot post_triv by (simp add: post_def)
+  next
+    case (GDone lab)
+    have g: "length lab = n" "\<forall>i<n. - 2 * int n \<le> lab ! i \<and> lab ! i \<le> 0" "feasible E cw (set vs) (Pc.lf lab)"
+      using gl GDone by simp_all
+    have l: "labels_ok vs lab" by (rule pos[OF g(1,2) fpos[OF g(3)]])
+    have "R.wf (Call (set vs) d [])" using leaf_wf[OF pr(2) d1 dU] by simp
+    then show ?thesis using GDone pot post_triv l by (simp add: post_def d_def n_def)
+  next
+    case GMore
+    obtain Ls chs where pk: "passes E cw (set vs) (C.np (set vs)) Ls chs" "\<forall>r'<C.np (set vs). chs r'"
+      using gl GMore npP by auto
+    show ?thesis
+    proof (cases "n \<le> 16 \<or> d < 2")
+      case True
+      have "C.throws (set vs) d0" using pk True cardP dP by (intro C.exit) simp_all
+      then show ?thesis using GMore True pot post_triv by (simp add: post_def)
+    next
+      case big: False
+      have d2: "2 \<le> d" "16 < n" using big by auto
+      have nb: "\<not> (card (set vs) \<le> 16 \<or> C.dP (set vs) d0 < 2)" using big cardP dP by simp
+      have Tl: "sum_list (map (\<lambda>v. mass ! v) vs) \<le> 2 ^ L" using vol_list[OF pr(1)] vol_U_le[OF pr(2)] by simp
+      have T1: "1 \<le> sum_list (map (\<lambda>v. mass ! v) vs)"
+      proof -
+        obtain v where v: "v \<in> set vs" using pr(3) by (cases vs) auto
+        have "mass ! v \<le> sum_list (map (\<lambda>v. mass ! v) vs)" using v by (simp add: member_le_sum_list)
+        then show ?thesis using mass_pos v pr(2) by fastforce
+      qed
+      have scl: "split_call N st0 to0 eid0 st1 to1 eid1 cst mass L S"
+        by unfold_locales (use csr0 csr1 mdeg mlen S L in auto)
+      interpret Sp: split_graph N st0 to0 eid0 st1 to1 eid1 cst mass L S vs d E cw
+        by unfold_locales (use E0 E1 E0' E1' vsN pr(1) Tl T1 in
+          \<open>auto simp: split_call.P_def[OF scl] split_call.T_def[OF scl] split_call.vol_def[OF scl]\<close>)
+      have Sp_P: "Sp.P = set vs" by (simp add: Sp.P_def)
+      obtain cover m1 where sp: "Sp.split m = (Some cover, m1)"
+        using Sp.split_some[OF pr(5) Sp.dvs Sp.PN Sp.Tl Sp.T1] by (cases "Sp.split m") auto
+      have si: "marks_ok m1" "\<forall>x \<in> set cover. distinct (fst x)"
+        using Sp.split_inv[OF Sp.dvs Sp.PN Sp.Tl Sp.T1 pr(5)] sp by simp_all
+      have cok: "Sp.cover_ok d0 U cover"
+        by (rule Sp.split_ok[OF pr(5) sp]) (use calls_S in \<open>simp_all add: d_def cardP Sp_P calls_def\<close>)
+      have vc: "C.valid_cover (set vs) d0 (map (set \<circ> fst) cover) (map (\<lambda>(_, half). if half then d div 2 else d) cover)"
+        using cok unfolding Sp.cover_ok_def Sp_P by simp
+      have pcP: "\<forall>x \<in> set cover. set (fst x) \<subseteq> set vs" using vc unfolding C.valid_cover_def by auto
+      have pcs: "\<forall>x \<in> set cover. distinct (fst x) \<and> set (fst x) \<subseteq> U" using si(2) pcP pr(2) by blast
+      have spl: "R.light_split (set vs) d cs \<or> R.heavy_split (set vs) d cs"
+        if "map piece cs = map (set \<circ> fst) cover"
+          "\<forall>i<length cover. dpar (cs ! i) \<le> (if snd (cover ! i) then d div 2 else d)" for cs
+        using cok that rec_U unfolding Sp.cover_ok_def Sp_P by blast
+      define dm where "dm = map (\<lambda>x. Call (set (fst x)) (if snd x then d div 2 else d) []) cover"
+      have wf_dm: "R.wf (Call (set vs) d dm)"
+      proof (intro R.wf.intros)
+        show "set vs \<subseteq> U" "1 \<le> d" "d \<le> 4 * card U" by (rule pr(2), rule d1, rule dU)
+        show "dm = [] \<or> 2 \<le> d \<and> set vs \<noteq> {} \<and> (R.light_split (set vs) d dm \<or> R.heavy_split (set vs) d dm)"
+          using spl[of dm] d2 pr(3) by (simp add: dm_def comp_def)
+        show "\<forall>c\<in>set dm. R.wf c"
+          using pcs d2 dU by (auto simp: dm_def intro!: leaf_wf)
+      qed
+      have IHk: "\<exists>r t s'. potential p (if h then d div 2 else d) s0 = Some (r, t, s')
+                  \<and> post p (if h then d div 2 else d) r t s'"
+        if x: "(p, h) \<in> set cover" "p \<noteq> []" "pre p (if h then d div 2 else d) s0" for p h s0
+      proof (rule less.hyps[OF _ x(3)])
+        have "Call (set p) (if h then d div 2 else d) [] \<in> set dm" using x(1) by (force simp: dm_def)
+        then have sh: "(8 * R.vol (set p) \<le> 7 * R.vol (set vs) \<and> (if h then d div 2 else d) \<le> d)
+            \<or> (R.vol (set p) \<le> R.vol (set vs) \<and> 2 * (if h then d div 2 else d) \<le> d)"
+          using R.child_shrinks[OF wf_dm] by fastforce
+        show "meas p (if h then d div 2 else d) < meas vs d0"
+          using meas_lt[OF pr(1-3), of p d0] pcs x(1) d2 sh by (fastforce simp: R.vol_def d_def n_def)
+      qed
+      obtain kr s2 where kk: "kids potential d cover (ix, m1) = Some (kr, s2)" "marks_ok (snd s2)"
+        "length (fst s2) = N" "kids_post d cover kr"
+      proof -
+        have kp: "marks_ok (snd (ix, m1))" "length (fst (ix, m1)) = N" using si(1) rp(1) by simp_all
+        show ?thesis using kids_ok[OF d2(1) dU IHk pcs kp] that by blast
+      qed
+      obtain ix2 m2 where s2: "s2 = (ix2, m2)" by (cases s2)
+      have pot2: "potential vs d0 s = (case kr of
+             KNeg ts \<Rightarrow> Some (NegCycle, Call (set vs) d ts, (ix2, m2))
+           | KOk chs ts \<Rightarrow> Some (merge_ctx.merge st0 to0 eid0 cst vs (region vs ix2) chs (128 * S),
+               Call (set vs) d ts, (region vs ix2, m2)))"
+        using pot GMore big sp kk(1) s2 by (simp add: Let_def)
+      show ?thesis
+      proof (cases kr)
+        case (KNeg ts)
+        obtain i where i: "i < length cover" "fst (cover ! i) \<noteq> []"
+          "C.throws (set (fst (cover ! i))) (if snd (cover ! i) then d div 2 else d)"
+          using kk(4) KNeg by (auto simp: kids_post_def)
+        have "C.throws (set vs) d0"
+        proof (rule C.child[OF pk nb vc])
+          show "i < length (map (set \<circ> fst) cover)" using i(1) by simp
+          show "map (set \<circ> fst) cover ! i \<noteq> {}" using i(1,2) by simp
+          show "C.throws (map (set \<circ> fst) cover ! i) (map (\<lambda>(_, half). if half then d div 2 else d) cover ! i)"
+            using i(1,3) by (simp add: case_prod_beta)
+        qed
+        then show ?thesis using pot2 KNeg kk(2,3) s2 by (simp add: post_def)
+      next
+        case (KOk chs ts)
+        have ko: "list_all2 (\<lambda>t x. piece t = set (fst x) \<and> dpar t \<le> (if snd x then d div 2 else d)) ts cover"
+          "\<forall>t \<in> set ts. R.wf t" "map fst chs = filter (\<lambda>p. p \<noteq> []) (map fst cover)"
+          "\<forall>x \<in> set chs. labels_ok (fst x) (snd x)"
+          using kk(4) KOk by (simp_all add: kids_post_def)
+        define ix3 where "ix3 = region vs ix2"
+        have rp3: "length ix3 = N" "\<And>i. i < length vs \<Longrightarrow> ix3 ! (vs ! i) = i"
+          using region_props[OF pr(1) vsN] kk(3) s2 by (simp_all add: ix3_def)
+        have chv: "distinct (fst x) \<and> set (fst x) \<subseteq> set vs \<and> fst x \<noteq> []" if "x \<in> set chs" for x
+        proof -
+          have "fst x \<in> set (map fst chs)" using that by simp
+          then have "fst x \<in> set (filter (\<lambda>p. p \<noteq> []) (map fst cover))" using ko(3) by simp
+          then obtain y where y: "y \<in> set cover" "fst y = fst x" "fst x \<noteq> []" by auto
+          show ?thesis using si(2) pcP y by metis
+        qed
+        interpret M: merge_graph N st0 to0 eid0 cst vs ix3 chs "128 * S" E cw
+        proof unfold_locales
+          show "length st0 = Suc N" "sorted st0" "st0 ! N = length to0" "length eid0 = length to0"
+            using csr0 by simp_all
+          show "\<And>e. e < length to0 \<Longrightarrow> to0 ! e < N \<and> eid0 ! e < length cst" using csr0 by simp
+          show "\<And>x e. x < N \<Longrightarrow> e \<in> set (out_edges st0 x) \<Longrightarrow> (x, to0 ! e) \<in> E \<and> cst ! (eid0 ! e) = cw x (to0 ! e)"
+            by (rule E0)
+          show "\<And>x y. (x, y) \<in> E \<Longrightarrow> x < N \<and> (\<exists>e\<in>set (out_edges st0 x). to0 ! e = y)" by (rule E0')
+          show "\<And>x y. (x, y) \<in> E \<Longrightarrow> - 2 \<le> cw x y" by (rule lowc)
+          show "distinct vs" "set vs \<subseteq> {..<N}" "length ix3 = N" by (rule pr(1), rule vsN, rule rp3(1))
+          show "\<And>i. i < merge_ctx.n vs \<Longrightarrow> ix3 ! (vs ! i) = i" using rp3(2) by (simp add: merge_ctx.n_def)
+          show "\<And>j. j < merge_ctx.m chs \<Longrightarrow> length (merge_ctx.cys chs j) = length (merge_ctx.cvs chs j)
+              \<and> distinct (merge_ctx.cvs chs j) \<and> set (merge_ctx.cvs chs j) \<subseteq> set vs \<and> merge_ctx.cvs chs j \<noteq> []"
+            using chv ko(4) by (auto simp: merge_ctx.m_def merge_ctx.cvs_def merge_ctx.cys_def labels_ok_def)
+          show "\<And>j a. j < merge_ctx.m chs \<Longrightarrow> a < length (merge_ctx.cvs chs j)
+              \<Longrightarrow> - 2 * int (length (merge_ctx.cvs chs j)) \<le> merge_ctx.cys chs j ! a \<and> merge_ctx.cys chs j ! a \<le> 0"
+            using ko(4) by (auto simp: merge_ctx.m_def merge_ctx.cvs_def merge_ctx.cys_def labels_ok_def)
+          show "\<And>j a b. j < merge_ctx.m chs \<Longrightarrow> a < length (merge_ctx.cvs chs j) \<Longrightarrow> b < length (merge_ctx.cvs chs j)
+              \<Longrightarrow> (merge_ctx.cvs chs j ! a, merge_ctx.cvs chs j ! b) \<in> E
+              \<Longrightarrow> merge_ctx.cys chs j ! b \<le> merge_ctx.cys chs j ! a + cw (merge_ctx.cvs chs j ! a) (merge_ctx.cvs chs j ! b)"
+            using ko(4) by (auto simp: merge_ctx.m_def merge_ctx.cvs_def merge_ctx.cys_def labels_ok_def)
+        qed
+        have Mn: "M.n = n" "M.P = set vs" by (simp_all add: M.n_def M.P_def n_def)
+        have pot3: "potential vs d0 s = Some (M.merge, Call (set vs) d ts, (ix3, m2))"
+          using pot2 KOk by (simp add: ix3_def)
+        have tl: "map piece ts = map (set \<circ> fst) cover"
+          "\<forall>i<length cover. dpar (ts ! i) \<le> (if snd (cover ! i) then d div 2 else d)"
+          using ko(1) by (simp_all add: list_all2_conv_all_nth list_eq_iff_nth_eq)
+        show ?thesis
+        proof (cases M.merge)
+          case (Return lab)
+          note mv = M.merge_valid(1)[OF _ Return, unfolded Mn]
+          have lab: "labels_ok vs lab"
+          proof (rule pos)
+            show "length lab = n" "\<forall>i<n. - 2 * int n \<le> lab ! i \<and> lab ! i \<le> 0" using mv n1 by simp_all
+            show "\<forall>a<n. \<forall>b<n. (vs ! a, vs ! b) \<in> E \<longrightarrow> lab ! b \<le> lab ! a + cw (vs ! a) (vs ! b)"
+            proof (intro allI impI)
+              fix a b assume ab: "a < n" "b < n" "(vs ! a, vs ! b) \<in> E"
+              have "vs ! a \<in> set vs" "vs ! b \<in> set vs" using ab by (simp_all add: n_def)
+              then have "lab ! (ix3 ! (vs ! b)) \<le> lab ! (ix3 ! (vs ! a)) + cw (vs ! a) (vs ! b)"
+                using mv n1 ab(3) unfolding feasible_def M.lf_def Mn by blast
+              then show "lab ! b \<le> lab ! a + cw (vs ! a) (vs ! b)" using rp3(2) ab by (simp add: n_def)
+            qed
+          qed
+          have "R.wf (Call (set vs) d ts)"
+          proof (intro R.wf.intros)
+            show "set vs \<subseteq> U" "1 \<le> d" "d \<le> 4 * card U" by (rule pr(2), rule d1, rule dU)
+            show "ts = [] \<or> 2 \<le> d \<and> set vs \<noteq> {} \<and> (R.light_split (set vs) d ts \<or> R.heavy_split (set vs) d ts)"
+              using spl[OF tl] d2 pr(3) by simp
+            show "\<forall>c\<in>set ts. R.wf c" by (rule ko(2))
+          qed
+          then show ?thesis using pot3 Return kk(2) s2 rp3(1) lab by (simp add: post_def d_def n_def)
+        next
+          case NegCycle
+          have cs': "M.cs' = nonempty (map (set \<circ> fst) cover)"
+          proof -
+            have "M.cs' = map (set \<circ> fst) chs"
+              by (rule nth_equalityI) (simp_all add: M.cs'_def M.cvs_def M.m_def)
+            also have "\<dots> = map set (map fst chs)" by simp
+            also have "\<dots> = nonempty (map (set \<circ> fst) cover)"
+              unfolding ko(3) filter_set nonempty_def by (simp add: comp_def)
+            finally show ?thesis .
+          qed
+          have cap: "min (Suc (128 * S)) M.n = C.cap (set vs)" by (simp add: C.cap_def C.B_def cardP Mn)
+          have mv2: "M.below_floor \<or> (\<exists>L M'. rounds E cw M.P M.cs' (min (Suc (128 * S)) M.n) L M'
+                \<and> (\<forall>r<min (Suc (128 * S)) M.n. \<exists>v\<in>M.P. L (Suc r) v \<noteq> M' r v))"
+            using M.merge_valid(2)[OF _ NegCycle] n1 Mn by simp
+          have "C.throws (set vs) d0"
+            using mv2
+          proof (elim disjE)
+            assume "M.below_floor"
+            then show ?thesis using M.below_floor_iff Mn
+              by (intro C.merge_floor[OF pk nb vc]) (simp add: C.floor_hit_def)
+          next
+            assume "\<exists>L M'. rounds E cw M.P M.cs' (min (Suc (128 * S)) M.n) L M'
+                \<and> (\<forall>r<min (Suc (128 * S)) M.n. \<exists>v\<in>M.P. L (Suc r) v \<noteq> M' r v)"
+            then obtain L' M' where r: "rounds E cw M.P M.cs' (min (Suc (128 * S)) M.n) L' M'"
+              "\<forall>r<min (Suc (128 * S)) M.n. \<exists>v\<in>M.P. L' (Suc r) v \<noteq> M' r v" by blast
+            have r': "rounds E cw (set vs) (nonempty (map (set \<circ> fst) cover)) (C.cap (set vs)) L' M'"
+              using r(1) unfolding cs' cap Mn(2) .
+            have c': "\<forall>r<C.cap (set vs). \<exists>v\<in>set vs. L' (Suc r) v \<noteq> M' r v"
+              using r(2) unfolding cap Mn(2) .
+            show ?thesis by (rule C.merge_cap[OF pk nb vc r' c'])
+          qed
+          then show ?thesis using pot3 NegCycle kk(2) s2 rp3(1) by (simp add: post_def)
+        qed
+      qed
+    qed
+  qed
+qed
+
+text \<open>
+  At the root, with every cycle costing at least its length (\<open>restricted\<close>, which the scaled
+  costs have), \<open>never_throws\<close> rules the throw out: the call returns feasible labels.
+\<close>
+
+corollary potential_root:
+  assumes R: "restricted E cw" and vs: "distinct vs" "set vs = U" "vs \<noteq> []"
+    and s: "marks_ok m" "length ix = N"
+  shows "\<exists>lab t s'. potential vs (4 * length vs) (ix, m) = Some (Return lab, t, s') \<and> labels_ok vs lab
+    \<and> recursion.wf U (\<lambda>v. mass ! v) L t \<and> piece t = U \<and> marks_ok (snd s') \<and> length (fst s') = N"
+proof -
+  interpret C: calls E cw S by (rule calls_S)
+  have "pre vs (4 * length vs) (ix, m)" using vs s by (cases vs) (auto simp: pre_def)
+  then obtain r t s' where r: "potential vs (4 * length vs) (ix, m) = Some (r, t, s')"
+    "post vs (4 * length vs) r t s'" using potential_correct by blast
+  have cP: "card (set vs) = length vs" using vs(1) by (simp add: distinct_card)
+  have nt: "\<not> C.throws (set vs) (4 * length vs)"
+  proof
+    assume th: "C.throws (set vs) (4 * length vs)"
+    have ci: "call_inv E cw (set vs) (C.dP (set vs) (4 * length vs))"
+      unfolding call_inv_def C.dP_def cP by (intro disjI2) linarith
+    have l1: "1 \<le> length vs" using vs(3) by (cases vs) auto
+    show False
+      by (rule C.never_throws[OF th R _ _ _ _ ci]) (use lowc vs l1 in \<open>auto simp: C.dP_def\<close>)
+  qed
+  show ?thesis
+  proof (cases r)
+    case NegCycle then show ?thesis using r(2) nt by (simp add: post_def)
+  next
+    case (Return lab) then show ?thesis using r vs(2) by (auto simp: post_def)
+  qed
+qed
+
+end
+
 end
