@@ -308,6 +308,196 @@ next
   ultimately show ?case by blast
 qed
 
+subsection \<open>Heavy covers\<close>
+
+definition heavy_fact :: "nat \<Rightarrow> nat set \<Rightarrow> nat \<Rightarrow> bool" where
+  "heavy_fact s B c \<longleftrightarrow> (T + 7) div 8 \<le> sum (\<lambda>v. mass ! v) {v \<in> P - B. \<delta>s s B c v \<le> enat (d div 64)}"
+
+lemma S_pos: "0 < S" using L by (simp add: S)
+
+lemma rad_le: "j \<le> S \<Longrightarrow> int (fraction d j (64 * S)) \<le> int (d div 64)"
+proof -
+  assume "j \<le> S"
+  then have "d * j div (64 * S) \<le> d * S div (64 * S)" by (intro div_le_mono) simp
+  then show ?thesis using S_pos by (simp add: fraction_eq)
+qed
+
+lemma vol_set_upto:
+  assumes "distinct (map snd ps)" "set (map snd (upto r ps)) = X"
+  shows "vol_pts mass (upto r ps) = sum (\<lambda>v. mass ! v) X"
+proof -
+  have "distinct (map snd (upto r ps))"
+    using assms(1) take_upto[of r ps] by (metis distinct_take take_map)
+  then show ?thesis using assms(2) vol_eq_sum vol_map_snd by metis
+qed
+
+lemma sh_heavy:
+  assumes m: "marks_ok m" and c: "c \<in> P" "c \<notin> B" and r: "sh_light s B b c m = (Heavy, pts, m')"
+  shows "heavy_fact s B c"
+proof -
+  have cN: "c < N" using c PN by auto
+  obtain inc where bl: "ball s (\<lambda>u. u \<in> P \<and> u \<notin> B) (int (d div 64)) b c m = (m', pts, inc)"
+    and res: "Heavy = shells.lsearch mass pts inc d S L T 0"
+    using r by (cases "ball s (\<lambda>u. u \<in> P \<and> u \<notin> B) (int (d div 64)) b c m") (simp add: sh_light_def)
+  interpret Sh: shells mass pts inc d S L T .
+  obtain i where i: "i \<le> S" "\<not> inc_le inc (Sh.rad i)" "(T + 7) div 8 \<le> Sh.sz i"
+    using Sh.lsearch_heavy[OF res[symmetric]] by auto
+  have ri: "0 \<le> Sh.rad i" "Sh.rad i \<le> int (d div 64)" using rad_le[OF i(1)] by (simp_all add: Sh.rad_def)
+  have cap0: "0 \<le> int (d div 64)" by simp
+  note bu = ball_upto_set[OF m c cap0 bl ri(1) ri(2) i(2)]
+  have "Sh.sz i = sum (\<lambda>v. mass ! v) {v \<in> P - B. \<delta>s s B c v \<le> enat (nat (Sh.rad i))}"
+    unfolding Sh.sz_def by (rule vol_set_upto[OF bu(3) bu(1)])
+  also have "\<dots> \<le> sum (\<lambda>v. mass ! v) {v \<in> P - B. \<delta>s s B c v \<le> enat (d div 64)}"
+  proof (rule sum_mono2)
+    show "finite {v \<in> P - B. \<delta>s s B c v \<le> enat (d div 64)}" by (simp add: P_def)
+    show "{v \<in> P - B. \<delta>s s B c v \<le> enat (nat (Sh.rad i))} \<subseteq> {v \<in> P - B. \<delta>s s B c v \<le> enat (d div 64)}"
+      using ri(2) order_trans[of _ "enat (nat (Sh.rad i))" "enat (d div 64)"] by fastforce
+  qed simp
+  finally show ?thesis using i(3) by (simp add: heavy_fact_def)
+qed
+
+lemma try_heavy:
+  assumes c: "c < N" "c \<in> P" "c \<notin> B0" "c \<notin> B1"
+  shows "marks_ok m \<Longrightarrow> (h0 \<Longrightarrow> heavy_fact 0 B0 c) \<Longrightarrow> (h1 \<Longrightarrow> heavy_fact 1 B1 c)
+    \<Longrightarrow> try_center f h0 h1 b c B0 B1 m = (BothHeavy, m') \<Longrightarrow> heavy_fact 0 B0 c \<and> heavy_fact 1 B1 c"
+proof (induction f arbitrary: h0 h1 b m)
+  case 0 then show ?case by simp
+next
+  case (Suc f)
+  note m = Suc.prems(1)
+  obtain r0 p0 m1 where e0: "(if h0 then (Heavy, [], m) else sh_light 0 B0 b c m) = (r0, p0, m1)"
+    by (cases "if h0 then (Heavy, [], m) else sh_light 0 B0 b c m")
+  note s0 = side_step[OF m c(1,2) dvs PN Tl e0]
+  have f0: "h0 \<or> r0 = Heavy \<Longrightarrow> heavy_fact 0 B0 c"
+  proof -
+    assume "h0 \<or> r0 = Heavy"
+    then show ?thesis
+    proof
+      assume "h0" then show ?thesis by (rule Suc.prems(2))
+    next
+      assume r0: "r0 = Heavy"
+      show ?thesis
+      proof (cases h0)
+        case True then show ?thesis by (rule Suc.prems(2))
+      next
+        case False then show ?thesis using sh_heavy[OF m c(2,3)] e0 r0 by simp
+      qed
+    qed
+  qed
+  have nl0: "\<not> (\<exists>cn pn. r0 = Light cn pn)"
+  proof
+    assume "\<exists>cn pn. r0 = Light cn pn"
+    then obtain cn pn where r0: "r0 = Light cn pn" by blast
+    show False using Suc.prems(4) e0 r0 by simp
+  qed
+  obtain r1 p1 m2 where e1: "(if h1 then (Heavy, [], m1) else sh_light 1 B1 b c m1) = (r1, p1, m2)"
+    by (cases "if h1 then (Heavy, [], m1) else sh_light 1 B1 b c m1")
+  note s1 = side_step[OF s0(1) c(1,2) dvs PN Tl e1]
+  have f1: "h1 \<or> r1 = Heavy \<Longrightarrow> heavy_fact 1 B1 c"
+  proof -
+    assume "h1 \<or> r1 = Heavy"
+    then show ?thesis
+    proof
+      assume "h1" then show ?thesis by (rule Suc.prems(3))
+    next
+      assume r1: "r1 = Heavy"
+      show ?thesis
+      proof (cases h1)
+        case True then show ?thesis by (rule Suc.prems(3))
+      next
+        case False then show ?thesis using sh_heavy[OF s0(1) c(2,4)] e1 r1 by simp
+      qed
+    qed
+  qed
+  have X: "try_center (Suc f) h0 h1 b c B0 B1 m
+      = (case r1 of Light cn pn \<Rightarrow> (Accept 1 (map snd (take cn p1)) (map snd (take pn p1)), m2)
+         | Fail \<Rightarrow> (Stuck, m2)
+         | _ \<Rightarrow> (if (h0 \<or> r0 = Heavy) \<and> (h1 \<or> r1 = Heavy) then (BothHeavy, m2)
+                else try_center f (h0 \<or> r0 = Heavy) (h1 \<or> r1 = Heavy) (min (2 * b) T) c B0 B1 m2))"
+  proof (cases r0)
+    case Heavy then show ?thesis using e0 e1 unfolding Heavy by simp
+  next
+    case Unfinished
+    then have h0F: "h0 = False" using s0(3) by auto
+    show ?thesis using e0 e1 unfolding Unfinished h0F by simp
+  qed (use nl0 s0(2) in auto)
+  show ?case
+  proof (cases "(h0 \<or> r0 = Heavy) \<and> (h1 \<or> r1 = Heavy)")
+    case True then show ?thesis using f0 f1 by simp
+  next
+    case False
+    have rec: "try_center f (h0 \<or> r0 = Heavy) (h1 \<or> r1 = Heavy) (min (2 * b) T) c B0 B1 m2 = (BothHeavy, m')"
+      using Suc.prems(4) unfolding X using False s1(2) by (cases r1) auto
+    show ?thesis by (rule Suc.IH[OF s1(1) f0 f1 rec])
+  qed
+qed
+
+lemma heavy_ball_sets:
+  assumes m: "marks_ok m" and c: "c \<in> P"
+    and bl: "ball s (\<lambda>u. u \<in> P) (int (d div 32)) T c m = (m', pts, inc)"
+    and hs: "hshells.hsearch mass pts d (384 * L) T 1 = Some (cn, pn)"
+  shows "\<exists>\<kappa> \<rho>. set (map snd (take cn pts)) = {v \<in> P. \<delta>s s {} c v \<le> enat \<kappa>}
+     \<and> set (map snd (take pn pts)) = {v \<in> P. \<delta>s s {} c v \<le> enat \<rho>}
+     \<and> \<kappa> + (d div (64 * S) + 1) \<le> \<rho> + 1 \<and> d div 64 \<le> \<kappa> \<and> \<rho> \<le> d div 32
+     \<and> sum (\<lambda>v. mass ! v) (set (map snd (take pn pts))) - sum (\<lambda>v. mass ! v) (set (map snd (take cn pts)))
+         \<le> T div (384 * L)"
+proof -
+  have cN: "c < N" using c PN by auto
+  define h where "h = 384 * L"
+  have h0: "0 < h" using L by (simp add: h_def)
+  have hS: "h \<le> S" using L by (simp add: h_def S)
+  have bl': "ball s (\<lambda>u. u \<in> P \<and> u \<notin> {}) (int (d div 32)) T c m = (m', pts, inc)" using bl by simp
+  have cap0: "0 \<le> int (d div 32)" by simp
+  have "sum (\<lambda>v. mass ! v) P \<le> T" using vol_eq_sum[OF dvs] by (simp add: T_def P_def)
+  then have inc: "inc = None"
+    using ball_call_complete[OF m cN cap0 _ c _ _ bl] PN by (auto simp: P_def)
+  interpret Hs: hshells mass pts d h T .
+  obtain i where i: "1 \<le> i" "i \<le> h" "cn = Hs.hcnt (i - 1)" "pn = Hs.hcnt i" "Hs.hsz i - Hs.hsz (i - 1) \<le> T div h"
+    using Hs.hsearch_some[of 1 cn pn] hs by (auto simp: h_def)
+  have hr0: "Hs.hrad 0 = int (d div 64)" using Hs.hrad_0[OF h0] .
+  have hrh: "Hs.hrad h = int (d div 32)"
+  proof -
+    have "d * (h + h) div (64 * h) = d div 32"
+    proof -
+      have e: "d * (h + h) = (2 * d) * h" by (simp add: algebra_simps)
+      have "d * (h + h) div (64 * h) = (2 * d) * h div (64 * h)" by (simp only: e)
+      also have "\<dots> = (2 * d) div 64" using h0 by (intro div_mult_mult2) simp
+      also have "\<dots> = (2 * d) div (2 * 32)" by simp
+      also have "\<dots> = d div 32" by (intro div_mult_mult1) simp
+      finally show ?thesis .
+    qed
+    then show ?thesis by (simp add: Hs.hrad_def fraction_eq)
+  qed
+  define r1 where "r1 = Hs.hrad (i - 1)"
+  define r2 where "r2 = Hs.hrad i"
+  have r: "int (d div 64) \<le> r1" "r1 \<le> r2" "r2 \<le> int (d div 32)"
+    using Hs.hrad_mono[of 0 "i - 1"] Hs.hrad_mono[of "i - 1" i] Hs.hrad_mono[of i h] i(2) hr0 hrh
+    by (auto simp: r1_def r2_def)
+  have nl: "\<not> inc_le inc r" for r using inc by (simp add: inc_le_def)
+  have r0: "0 \<le> r1" using r by linarith
+  have cne: "c \<notin> {}" by simp
+  have r1c: "r1 \<le> int (d div 32)" using r by linarith
+  have r20: "0 \<le> r2" using r r0 by linarith
+  note bu1 = ball_upto_set[OF m c cne cap0 bl' r0 r1c nl] and bu2 = ball_upto_set[OF m c cne cap0 bl' r20 r(3) nl]
+  have s1: "set (map snd (upto r1 pts)) = {v \<in> P. \<delta>s s {} c v \<le> enat (nat r1)}" using bu1 r by simp
+  have s2: "set (map snd (upto r2 pts)) = {v \<in> P. \<delta>s s {} c v \<le> enat (nat r2)}" using bu2 r r0 by simp
+  have tc: "take cn pts = upto r1 pts" "take pn pts = upto r2 pts"
+    using i(3,4) take_upto by (simp_all add: Hs.hcnt_def r1_def r2_def)
+  have step: "fraction d (h + (i - 1)) (64 * h) + d div (64 * h) \<le> fraction d (h + i) (64 * h)"
+    using rad_step[of "h + i" "64 * h"] i(1) by simp
+  have "d div (64 * S) \<le> d div (64 * h)" using hS h0 by (intro div_le_mono2) simp_all
+  then have w: "nat r1 + (d div (64 * S) + 1) \<le> nat r2 + 1" using step by (simp add: r1_def r2_def Hs.hrad_def)
+  have dist: "distinct (map snd pts)" using bu1(3) .
+  have "Hs.hsz i = sum (\<lambda>v. mass ! v) (set (map snd (take pn pts)))"
+    unfolding Hs.hsz_def using vol_set_upto[OF dist] tc r2_def by simp
+  moreover have "Hs.hsz (i - 1) = sum (\<lambda>v. mass ! v) (set (map snd (take cn pts)))"
+    unfolding Hs.hsz_def using vol_set_upto[OF dist] tc r1_def by simp
+  ultimately have vols: "sum (\<lambda>v. mass ! v) (set (map snd (take pn pts))) - sum (\<lambda>v. mass ! v) (set (map snd (take cn pts)))
+      \<le> T div (384 * L)" using i(5) by (simp add: h_def)
+  show ?thesis
+    using s1 s2 tc w r vols by (intro exI[of _ "nat r1"] exI[of _ "nat r2"]) auto
+qed
+
 end
 
 end
