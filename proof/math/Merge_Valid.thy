@@ -211,6 +211,263 @@ proof -
   qed
 qed
 
+subsection \<open>The sweep\<close>
+
+lemma edges_mem:
+  "(u, v, w) \<in> set edges \<longleftrightarrow> u < n \<and> (\<exists>e \<in> set (region_edges u). v = index ! (to ! e) \<and> w = cst ! (eid ! e))"
+  unfolding edges_def by auto
+
+lemma edges_E:
+  assumes "(u, v, w) \<in> set edges"
+  shows "u < n" "v < n" "(vs ! u, vs ! v) \<in> E" "w = cw (vs ! u) (vs ! v)"
+proof -
+  obtain e where e: "u < n" "e \<in> set (region_edges u)" "v = index ! (to ! e)" "w = cst ! (eid ! e)"
+    using assms edges_mem by blast
+  have er: "e \<in> set (out_edges st (vs ! u))" "to ! e \<in> set vs" using region_edge[OF e(1,2)] by auto
+  have "vs ! u \<in> set vs" using e(1) by (simp add: n_def)
+  then have uN: "vs ! u < N" using vsN by auto
+  have vv: "v < n" "vs ! v = to ! e" using vs_index[OF er(2)] e(3) by auto
+  show "u < n" "v < n" by (rule e(1), rule vv(1))
+  show "(vs ! u, vs ! v) \<in> E" "w = cw (vs ! u) (vs ! v)" using E0[OF uN er(1)] e(4) vv(2) by simp_all
+qed
+
+lemma E_edges:
+  assumes "(x, y) \<in> E" "x \<in> P" "y \<in> P"
+  shows "(index ! x, index ! y, cw x y) \<in> set edges"
+proof -
+  obtain e where e: "e \<in> set (out_edges st x)" "to ! e = y" using E0'[OF assms(1)] by blast
+  have x: "index ! x < n" "vs ! (index ! x) = x" using vs_index assms(2) by (auto simp: P_def)
+  have xN: "x < N" using E0'[OF assms(1)] by simp
+  have er: "e \<in> set (region_edges (index ! x))" using e x assms(3) by (simp add: region_edges_def member_def P_def)
+  have cc: "cst ! (eid ! e) = cw x y" using E0[OF xN e(1)] e(2) by simp
+  have "index ! x < n \<and> (\<exists>e' \<in> set (region_edges (index ! x)). index ! y = index ! (to ! e') \<and> cw x y = cst ! (eid ! e'))"
+    using x(1) er e(2) cc by auto
+  then show ?thesis unfolding edges_mem .
+qed
+
+lemma fold_sweep:
+  fixes nx l1 :: "int list" and es :: "(nat \<times> nat \<times> int) list"
+  shows "length nx = n \<Longrightarrow> (\<forall>(u, v, w) \<in> set es. u < n \<and> v < n) \<Longrightarrow> v < n \<Longrightarrow>
+   length (fold (\<lambda>(u, v, w) nx. nx[v := min (nx ! v) (l1 ! u + w)]) es nx) = n
+   \<and> fold (\<lambda>(u, v, w) nx. nx[v := min (nx ! v) (l1 ! u + w)]) es nx ! v \<le> nx ! v
+   \<and> (\<forall>(u, v', w) \<in> set es. v' = v \<longrightarrow> fold (\<lambda>(u, v, w) nx. nx[v := min (nx ! v) (l1 ! u + w)]) es nx ! v \<le> l1 ! u + w)
+   \<and> (fold (\<lambda>(u, v, w) nx. nx[v := min (nx ! v) (l1 ! u + w)]) es nx ! v = nx ! v
+      \<or> (\<exists>(u, v', w) \<in> set es. v' = v \<and> fold (\<lambda>(u, v, w) nx. nx[v := min (nx ! v) (l1 ! u + w)]) es nx ! v = l1 ! u + w))"
+proof (induction es arbitrary: nx)
+  case Nil then show ?case by simp
+next
+  case (Cons e es)
+  obtain a b w where e: "e = (a, b, w)" by (cases e)
+  have ab: "a < n" "b < n" using Cons.prems(2) e by auto
+  define nx1 where "nx1 = nx[b := min (nx ! b) (l1 ! a + w)]"
+  have l1: "length nx1 = n" using Cons.prems(1) by (simp add: nx1_def)
+  note IH = Cons.IH[OF l1 _ Cons.prems(3)]
+  have IH': "length (fold (\<lambda>(u, v, w) nx. nx[v := min (nx ! v) (l1 ! u + w)]) es nx1) = n
+   \<and> fold (\<lambda>(u, v, w) nx. nx[v := min (nx ! v) (l1 ! u + w)]) es nx1 ! v \<le> nx1 ! v
+   \<and> (\<forall>(u, v', w) \<in> set es. v' = v \<longrightarrow> fold (\<lambda>(u, v, w) nx. nx[v := min (nx ! v) (l1 ! u + w)]) es nx1 ! v \<le> l1 ! u + w)
+   \<and> (fold (\<lambda>(u, v, w) nx. nx[v := min (nx ! v) (l1 ! u + w)]) es nx1 ! v = nx1 ! v
+      \<or> (\<exists>(u, v', w) \<in> set es. v' = v \<and> fold (\<lambda>(u, v, w) nx. nx[v := min (nx ! v) (l1 ! u + w)]) es nx1 ! v = l1 ! u + w))"
+    using IH Cons.prems(2) by simp
+  have n1: "nx1 ! v = (if v = b then min (nx ! v) (l1 ! a + w) else nx ! v)"
+    using Cons.prems(1,3) ab by (simp add: nx1_def nth_list_update)
+  show ?case using IH' n1 unfolding e by (auto simp: nx1_def min_def split: if_splits)
+qed
+
+theorem sweep_valid:
+  assumes l1: "length l1 = n"
+  shows "length (sweep l1) = n" "sweep_ok E cw P (lf l1) (lf (sweep l1))"
+proof -
+  have ok: "\<forall>(u, v, w) \<in> set edges. u < n \<and> v < n" using edges_E by auto
+  note fs = fold_sweep[of l1 edges _ l1, OF l1 ok]
+  have "length (fold (\<lambda>(u, v, w) nx. nx[v := min (nx ! v) (l1 ! u + w)]) es nx) = length nx"
+    for es :: "(nat \<times> nat \<times> int) list" and nx :: "int list"
+    by (induction es arbitrary: nx) auto
+  then show "length (sweep l1) = n" using l1 by (simp add: sweep_def)
+  show "sweep_ok E cw P (lf l1) (lf (sweep l1))"
+    unfolding sweep_ok_def
+  proof (intro ballI)
+    fix v assume v: "v \<in> P"
+    have u: "index ! v < n" "vs ! (index ! v) = v" using vs_index v by (auto simp: P_def)
+    note f = fs[OF u(1), folded sweep_def]
+    have c1: "lf (sweep l1) v \<le> lf l1 v" using f by (simp add: lf_def)
+    have c2: "\<forall>u\<in>P. (u, v) \<in> E \<longrightarrow> lf (sweep l1) v \<le> lf l1 u + cw u v"
+    proof (intro ballI impI)
+      fix u assume uv: "u \<in> P" "(u, v) \<in> E"
+      have "(index ! u, index ! v, cw u v) \<in> set edges" by (rule E_edges[OF uv(2) uv(1) v])
+      then show "lf (sweep l1) v \<le> lf l1 u + cw u v" using f by (fastforce simp: lf_def)
+    qed
+    have c3: "lf (sweep l1) v = lf l1 v \<or> (\<exists>u\<in>P. (u, v) \<in> E \<and> lf (sweep l1) v = lf l1 u + cw u v)"
+    proof (cases "sweep l1 ! (index ! v) = l1 ! (index ! v)")
+      case True then show ?thesis by (simp add: lf_def)
+    next
+      case False
+      then obtain a b w where abw: "(a, b, w) \<in> set edges" "b = index ! v" "sweep l1 ! (index ! v) = l1 ! a + w"
+        using f by auto
+      note ee = edges_E[OF abw(1)]
+      have "vs ! b = v" using abw(2) u(2) by simp
+      moreover have "index ! (vs ! a) = a" using idx ee(1) by simp
+      moreover have "vs ! a \<in> P" using ee(1) by (simp add: P_def n_def)
+      ultimately show ?thesis using abw ee by (intro disjI2 bexI[of _ "vs ! a"]) (simp_all add: lf_def)
+    qed
+    show "lf (sweep l1) v \<le> lf l1 v \<and> (\<forall>u\<in>P. (u, v) \<in> E \<longrightarrow> lf (sweep l1) v \<le> lf l1 u + cw u v)
+        \<and> (lf (sweep l1) v = lf l1 v \<or> (\<exists>u\<in>P. (u, v) \<in> E \<and> lf (sweep l1) v = lf l1 u + cw u v))"
+      using c1 c2 c3 by blast
+  qed
+qed
+
+subsection \<open>The rounds\<close>
+
+text \<open>Every label is at least the cost of a walk of the piece ending at its vertex.\<close>
+
+definition witnessed :: "int list \<Rightarrow> bool" where
+  "witnessed ls \<longleftrightarrow> (\<forall>v\<in>P. \<exists>W. Correctness.walk E W \<and> set W \<subseteq> P \<and> last W = v \<and> cost cw W \<le> lf ls v)"
+
+definition linv :: "int list \<Rightarrow> bool" where
+  "linv ls \<longleftrightarrow> length ls = n \<and> (\<forall>u<n. floor \<le> ls ! u \<and> ls ! u \<le> 0) \<and> witnessed ls"
+
+lemma witnessed_closure: "linv ls \<Longrightarrow> witnessed (closure ls)"
+proof -
+  assume I: "linv ls"
+  have b: "length ls = n" "\<And>u. u < n \<Longrightarrow> floor \<le> ls ! u \<and> ls ! u \<le> 0" using I by (auto simp: linv_def)
+  have cl: "closure_ok E cw P cs' (lf ls) (lf (closure ls))" by (rule closure_valid[OF b])
+  show ?thesis unfolding witnessed_def
+  proof
+    fix v assume v: "v \<in> P"
+    obtain X where X: "Correctness.walk E X" "set X \<subseteq> P" "last X = v" "lf ls (hd X) + cost cw X \<le> lf (closure ls) v"
+      using cl v unfolding closure_ok_def by blast
+    have hX: "hd X \<in> P" using X(1,2) by (cases X) (auto simp: Correctness.walk_def)
+    obtain W where W: "Correctness.walk E W" "set W \<subseteq> P" "last W = hd X" "cost cw W \<le> lf ls (hd X)"
+      using I hX unfolding linv_def witnessed_def by blast
+    note g = glue_walk[OF W(1) X(1) W(3)]
+    show "\<exists>W. Correctness.walk E W \<and> set W \<subseteq> P \<and> last W = v \<and> cost cw W \<le> lf (closure ls) v"
+      using g W(2,4) X(2,3,4) by (intro exI[of _ "W @ tl X"]) auto
+  qed
+qed
+
+lemma witnessed_sweep: "length l1 = n \<Longrightarrow> witnessed l1 \<Longrightarrow> witnessed (sweep l1)"
+proof -
+  assume l: "length l1 = n" and w: "witnessed l1"
+  note sw = sweep_valid(2)[OF l]
+  show ?thesis unfolding witnessed_def
+  proof
+    fix v assume v: "v \<in> P"
+    have c: "lf (sweep l1) v = lf l1 v \<or> (\<exists>u\<in>P. (u, v) \<in> E \<and> lf (sweep l1) v = lf l1 u + cw u v)"
+      using sw v unfolding sweep_ok_def by blast
+    then show "\<exists>W. Correctness.walk E W \<and> set W \<subseteq> P \<and> last W = v \<and> cost cw W \<le> lf (sweep l1) v"
+    proof
+      assume "lf (sweep l1) v = lf l1 v" then show ?thesis using w v unfolding witnessed_def by auto
+    next
+      assume "\<exists>u\<in>P. (u, v) \<in> E \<and> lf (sweep l1) v = lf l1 u + cw u v"
+      then obtain u where u: "u \<in> P" "(u, v) \<in> E" "lf (sweep l1) v = lf l1 u + cw u v" by blast
+      obtain W where W: "Correctness.walk E W" "set W \<subseteq> P" "last W = u" "cost cw W \<le> lf l1 u"
+        using w u(1) unfolding witnessed_def by blast
+      have ne: "W \<noteq> []" using W(1) by (simp add: Correctness.walk_def)
+      have "Correctness.walk E (W @ [v])" using W(1,3) u(2) ne by (simp add: walk_snoc)
+      moreover have "cost cw (W @ [v]) = cost cw W + cw u v" using cost_snoc[OF ne] W(3) by simp
+      ultimately show ?thesis using W(2,4) u(3) v ne by (intro exI[of _ "W @ [v]"]) auto
+    qed
+  qed
+qed
+
+definition below_floor :: bool where
+  "below_floor \<longleftrightarrow> (\<exists>W. Correctness.walk E W \<and> set W \<subseteq> P \<and> cost cw W < floor)"
+
+lemma floor_witness: "witnessed ls \<Longrightarrow> u < n \<Longrightarrow> ls ! u < floor \<Longrightarrow> below_floor"
+proof -
+  assume w: "witnessed ls" and u: "u < n" and lt: "ls ! u < floor"
+  have vP: "vs ! u \<in> P" "index ! (vs ! u) = u" using u idx by (simp_all add: P_def n_def)
+  obtain W where "Correctness.walk E W" "set W \<subseteq> P" "cost cw W \<le> lf ls (vs ! u)"
+    using w vP(1) unfolding witnessed_def by blast
+  then show ?thesis using lt vP(2) unfolding below_floor_def lf_def by auto
+qed
+
+definition iter :: "nat \<Rightarrow> int list \<Rightarrow> int list" where
+  "iter r ls = ((\<lambda>l. sweep (closure l)) ^^ r) ls"
+
+lemma rounds_from_cases:
+  "linv ls \<Longrightarrow>
+   (rounds_from k ls = Return lab \<longrightarrow> length lab = n \<and> (\<forall>u<n. floor \<le> lab ! u \<and> lab ! u \<le> 0)
+      \<and> (\<forall>x\<in>P. \<forall>y\<in>P. (x, y) \<in> E \<longrightarrow> lf lab y \<le> lf lab x + cw x y))
+ \<and> (rounds_from k ls = NegCycle \<longrightarrow> below_floor \<or> (\<forall>r<k. linv (iter r ls)
+      \<and> (\<exists>v\<in>P. lf (sweep (closure (iter r ls))) v \<noteq> lf (closure (iter r ls)) v)))"
+proof (induction k arbitrary: ls)
+  case 0 then show ?case by simp
+next
+  case (Suc k)
+  have I: "length ls = n" "\<And>u. u < n \<Longrightarrow> floor \<le> ls ! u \<and> ls ! u \<le> 0" "witnessed ls"
+    using Suc.prems by (auto simp: linv_def)
+  define l1 where "l1 = closure ls"
+  obtain key where c: "length (closure ls) = n" "\<And>u. u < n \<Longrightarrow> closure ls ! u \<le> ls ! u"
+    using closure_props[OF I(1,2)] by blast
+  have w1: "witnessed l1" using witnessed_closure[OF Suc.prems] by (simp add: l1_def)
+  show ?case
+  proof (cases "\<exists>u<n. l1 ! u < floor")
+    case True
+    then have "below_floor" using floor_witness[OF w1] by blast
+    then show ?thesis using True by (simp add: l1_def)
+  next
+    case nf1: False
+    have L1: "length l1 = n" "\<And>u. u < n \<Longrightarrow> floor \<le> l1 ! u \<and> l1 ! u \<le> 0"
+      using c(1) c(2) I(2) nf1 by (fastforce simp: l1_def)+
+    define l2 where "l2 = sweep l1"
+    have len2: "length l2 = n" using sweep_valid(1)[OF L1(1)] by (simp add: l2_def)
+    have w2: "witnessed l2" using witnessed_sweep[OF L1(1) w1] by (simp add: l2_def)
+    note sw = sweep_valid(2)[OF L1(1)]
+    show ?thesis
+    proof (cases "\<exists>u<n. l2 ! u < floor")
+      case True
+      then have "below_floor" using floor_witness[OF w2] by blast
+      then show ?thesis using True nf1 by (simp add: l1_def l2_def Let_def)
+    next
+      case nf2: False
+      have le2: "l2 ! u \<le> l1 ! u" if "u < n" for u
+      proof -
+        have "vs ! u \<in> P" "index ! (vs ! u) = u" using that idx by (simp_all add: P_def n_def)
+        then show ?thesis using sw unfolding sweep_ok_def lf_def l2_def by fastforce
+      qed
+      show ?thesis
+      proof (cases "l2 = l1")
+        case True
+        have feas: "\<forall>x\<in>P. \<forall>y\<in>P. (x, y) \<in> E \<longrightarrow> lf l1 y \<le> lf l1 x + cw x y"
+          using sw True unfolding sweep_ok_def l2_def by auto
+        show ?thesis using True nf1 nf2 L1 feas by (auto simp: l1_def l2_def Let_def)
+      next
+        case False
+        have L2: "linv l2" using len2 nf2 le2 L1(2) w2 unfolding linv_def by (meson not_less order_trans)
+        note IH = Suc.IH[OF L2]
+        have rf: "rounds_from (Suc k) ls = rounds_from k l2" using nf1 nf2 False by (auto simp: l1_def l2_def Let_def)
+        have ch: "\<exists>v\<in>P. lf (sweep (closure ls)) v \<noteq> lf (closure ls) v"
+        proof -
+          obtain u where u: "u < n" "l2 ! u \<noteq> l1 ! u" using False len2 L1(1) nth_equalityI by metis
+          then show ?thesis using idx[OF u(1)] by (intro bexI[of _ "vs ! u"]) (simp_all add: lf_def l1_def l2_def P_def n_def)
+        qed
+        have it: "iter (Suc r) ls = iter r l2" for r
+          unfolding iter_def funpow_Suc_right comp_def by (simp add: l1_def l2_def)
+        have "rounds_from k l2 = NegCycle \<longrightarrow> below_floor \<or> (\<forall>r<Suc k. linv (iter r ls)
+            \<and> (\<exists>v\<in>P. lf (sweep (closure (iter r ls))) v \<noteq> lf (closure (iter r ls)) v))"
+        proof
+          assume "rounds_from k l2 = NegCycle"
+          then have "below_floor \<or> (\<forall>r<k. linv (iter r l2)
+              \<and> (\<exists>v\<in>P. lf (sweep (closure (iter r l2))) v \<noteq> lf (closure (iter r l2)) v))" using IH by simp
+          then show "below_floor \<or> (\<forall>r<Suc k. linv (iter r ls)
+              \<and> (\<exists>v\<in>P. lf (sweep (closure (iter r ls))) v \<noteq> lf (closure (iter r ls)) v))"
+          proof
+            assume a: "\<forall>r<k. linv (iter r l2) \<and> (\<exists>v\<in>P. lf (sweep (closure (iter r l2))) v \<noteq> lf (closure (iter r l2)) v)"
+            have "\<forall>r<Suc k. linv (iter r ls) \<and> (\<exists>v\<in>P. lf (sweep (closure (iter r ls))) v \<noteq> lf (closure (iter r ls)) v)"
+            proof (intro allI impI)
+              fix r assume "r < Suc k"
+              then show "linv (iter r ls) \<and> (\<exists>v\<in>P. lf (sweep (closure (iter r ls))) v \<noteq> lf (closure (iter r ls)) v)"
+                using a ch Suc.prems it by (cases r) (simp_all add: iter_def)
+            qed
+            then show ?thesis by blast
+          qed blast
+        qed
+        then show ?thesis using IH rf by simp
+      qed
+    qed
+  qed
+qed
+
 end
 
 end
