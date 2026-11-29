@@ -440,6 +440,85 @@ proof
   qed
 qed
 
+lemma fold_min:
+  "fold (\<lambda>i acc. min acc (f i)) xs a \<le> a \<and> (\<forall>i \<in> set xs. fold (\<lambda>i acc. min acc (f i)) xs a \<le> f i)
+   \<and> (fold (\<lambda>i acc. min acc (f i)) xs a = a \<or> (\<exists>i \<in> set xs. fold (\<lambda>i acc. min acc (f i)) xs a = f i))"
+  for f :: "nat \<Rightarrow> int"
+proof (induction xs arbitrary: a)
+  case Nil then show ?case by simp
+next
+  case (Cons x xs)
+  note IH = Cons.IH[of "min a (f x)"]
+  show ?case
+  proof (cases "fold (\<lambda>i acc. min acc (f i)) xs (min a (f x)) = min a (f x)")
+    case True then show ?thesis using IH by (auto simp: min_def)
+  next
+    case False then show ?thesis using IH by (auto simp: min_def)
+  qed
+qed
+
+definition key0_of :: "int list \<Rightarrow> int list" where
+  "key0_of ls = map (\<lambda>i. ls ! (orig ! i) - off ! i) [0..<K]"
+
+lemma closure_props:
+  assumes ls: "length ls = n" "\<And>u. u < n \<Longrightarrow> floor \<le> ls ! u \<and> ls ! u \<le> 0"
+  obtains key where "length key = K"
+    "\<And>i. i < K \<Longrightarrow> \<exists>s p. s < K \<and> walk (dial.carcs K down) s p i \<and> key ! i = key0_of ls ! s + weight p"
+    "\<And>i s p. i < K \<Longrightarrow> s < K \<Longrightarrow> walk (dial.carcs K down) s p i \<Longrightarrow> key ! i \<le> key0_of ls ! s + weight p"
+    "length (closure ls) = n"
+    "\<And>u. u < n \<Longrightarrow> closure ls ! u \<le> ls ! u"
+    "\<And>u i. u < n \<Longrightarrow> i < K \<Longrightarrow> orig ! i = u \<Longrightarrow> closure ls ! u \<le> key ! i + off ! i"
+    "\<And>u. u < n \<Longrightarrow> closure ls ! u = ls ! u \<or> (\<exists>i<K. orig ! i = u \<and> closure ls ! u = key ! i + off ! i)"
+proof -
+  interpret D: dial K down "key0_of ls" low nbk using dial_ok[OF ls] by (simp add: key0_of_def)
+  obtain key bk j where r: "D.drun = Some (key, bk, j)" "length key = K"
+    "\<forall>v<K. D.achieved key v \<and> (\<forall>s p. s < K \<longrightarrow> walk D.carcs s p v \<longrightarrow> key ! v \<le> key0_of ls ! s + weight p)"
+    using D.drun_result by blast
+  have cl: "closure ls = map (\<lambda>u. fold (\<lambda>i acc. min acc (key ! i + off ! i)) (map snd (copies u)) (ls ! u)) [0..<n]"
+    using r(1) by (simp add: closure_def key0_of_def[symmetric] D.drun_def)
+  have cps: "set (map snd (copies u)) = {i. i < K \<and> orig ! i = u}" for u
+    by (auto simp: copies_def)
+  show ?thesis
+  proof (rule that)
+    show "length key = K" by (rule r(2))
+    show "\<exists>s p. s < K \<and> walk D.carcs s p i \<and> key ! i = key0_of ls ! s + weight p" if "i < K" for i
+      using r(3) that unfolding D.achieved_def by blast
+    show "key ! i \<le> key0_of ls ! s + weight p" if "i < K" "s < K" "walk D.carcs s p i" for i s p
+      using r(3) that by blast
+    show "length (closure ls) = n" by (simp add: cl)
+    fix u assume u: "u < n"
+    note fm = fold_min[of "\<lambda>i. key ! i + off ! i" "map snd (copies u)" "ls ! u"]
+    have cu: "closure ls ! u = fold (\<lambda>i acc. min acc (key ! i + off ! i)) (map snd (copies u)) (ls ! u)"
+      using u by (simp add: cl)
+    show "closure ls ! u \<le> ls ! u" using fm cu by simp
+    show "closure ls ! u \<le> key ! i + off ! i" if "i < K" "orig ! i = u" for i
+    proof -
+      have mem: "i \<in> set (map snd (copies u))" using cps[of u] that by blast
+      have "fold (\<lambda>i acc. min acc (key ! i + off ! i)) (map snd (copies u)) (ls ! u) \<le> key ! i + off ! i"
+        using fm mem by blast
+      then show ?thesis using cu by simp
+    qed
+    show "closure ls ! u = ls ! u \<or> (\<exists>i<K. orig ! i = u \<and> closure ls ! u = key ! i + off ! i)"
+    proof -
+      have "fold (\<lambda>i acc. min acc (key ! i + off ! i)) (map snd (copies u)) (ls ! u) = ls ! u
+          \<or> (\<exists>i \<in> set (map snd (copies u)). fold (\<lambda>i acc. min acc (key ! i + off ! i)) (map snd (copies u)) (ls ! u)
+                 = key ! i + off ! i)" using fm by blast
+      then show ?thesis
+      proof
+        assume "fold (\<lambda>i acc. min acc (key ! i + off ! i)) (map snd (copies u)) (ls ! u) = ls ! u"
+        then show ?thesis using cu by simp
+      next
+        assume "\<exists>i \<in> set (map snd (copies u)). fold (\<lambda>i acc. min acc (key ! i + off ! i)) (map snd (copies u)) (ls ! u)
+                 = key ! i + off ! i"
+        then obtain i where i: "i \<in> set (map snd (copies u))"
+          "fold (\<lambda>i acc. min acc (key ! i + off ! i)) (map snd (copies u)) (ls ! u) = key ! i + off ! i" by blast
+        have "i < K" "orig ! i = u" using i(1) cps[of u] by auto
+        then show ?thesis using i(2) cu by (intro disjI2 exI[of _ i]) simp
+      qed
+    qed
+  qed
+qed
+
 end
 
 end
