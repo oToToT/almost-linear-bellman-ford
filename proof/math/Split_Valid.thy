@@ -498,6 +498,171 @@ proof -
     using s1 s2 tc w r vols by (intro exI[of _ "nat r1"] exI[of _ "nat r2"]) auto
 qed
 
+lemma walk_join:
+  assumes "Correctness.walk E R1" "last R1 = z" "Correctness.walk E R2" "hd R2 = z"
+  shows "Correctness.walk E (butlast R1 @ R2) \<and> hd (butlast R1 @ R2) = hd R1 \<and> last (butlast R1 @ R2) = last R2
+    \<and> posc cw (butlast R1 @ R2) = posc cw R1 + posc cw R2"
+proof -
+  have n1: "R1 \<noteq> []" "R2 \<noteq> []" using assms(1,3) by (auto simp: Correctness.walk_def)
+  obtain R2' where r2: "R2 = z # R2'" using n1(2) assms(4) by (cases R2) auto
+  have r1: "R1 = butlast R1 @ [z]" using append_butlast_last_id[OF n1(1)] assms(2) by simp
+  have "Correctness.walk E (butlast R1 @ z # R2')"
+    using assms(1,3) r1 r2 Correctness.walk_append[of E "butlast R1" z R2'] by simp
+  moreover have "posc cw (butlast R1 @ z # R2') = posc cw R1 + posc cw R2"
+    using posc_append[of cw "butlast R1" z R2'] r1 r2 by simp
+  moreover have "hd (butlast R1 @ z # R2') = hd R1" using r1 by (cases "butlast R1") simp_all
+  moreover have "last (butlast R1 @ z # R2') = last R2" using r2 by simp
+  ultimately show ?thesis using r2 by simp
+qed
+
+lemma ball_walk:
+  assumes cN: "c < N" and v: "\<delta>s s B c v \<le> enat r"
+  shows "s = 0 \<Longrightarrow> \<exists>R. Correctness.walk E R \<and> hd R = c \<and> last R = v \<and> posc cw R \<le> r"
+    "s = 1 \<Longrightarrow> \<exists>R. Correctness.walk E R \<and> hd R = v \<and> last R = c \<and> posc cw R \<le> r"
+proof -
+  interpret Bs: bsearch N "sst s" "sto s" "seid s" cst "\<lambda>u. u \<in> P \<and> u \<notin> B" mass c 0 0
+    by unfold_locales (use side_csr cN in auto)
+  obtain k where k: "Bs.\<delta> v = enat k" "k \<le> r" using v by (cases "Bs.\<delta> v") (auto simp: \<delta>s_def)
+  obtain p where p: "SSSP_Spec.walk Bs.A c p v" "nat (weight p) = k" using Bs.\<delta>_attained[OF k(1)] by blast
+  show "s = 0 \<Longrightarrow> \<exists>R. Correctness.walk E R \<and> hd R = c \<and> last R = v \<and> posc cw R \<le> r"
+    using walk_out[OF cN, of "\<lambda>u. u \<in> P \<and> u \<notin> B" p v] p k by (auto simp: sst_def sto_def seid_def Bs.A_def)
+  show "s = 1 \<Longrightarrow> \<exists>R. Correctness.walk E R \<and> hd R = v \<and> last R = c \<and> posc cw R \<le> r"
+    using walk_in[OF cN, of "\<lambda>u. u \<in> P \<and> u \<notin> B" p v] p k by (auto simp: sst_def sto_def seid_def Bs.A_def)
+qed
+
+theorem heavy_valid:
+  assumes m: "marks_ok m" and c: "c \<in> P" and hf: "heavy_fact 0 B0 c" "heavy_fact 1 B1 c"
+    and hc: "heavy_cover c m = (Some cover, m')"
+    and dd: "d = min d0 (4 * card P)" and S1: "1 \<le> S"
+  shows "calls.valid_cover E cw S P d0 (map (set \<circ> fst) cover) (map (\<lambda>(_, half). if half then d div 2 else d) cover)"
+    "recursion U (\<lambda>v. mass ! v) L \<Longrightarrow> map piece cs = map (set \<circ> fst) cover
+       \<Longrightarrow> (\<forall>i<length cover. dpar (cs ! i) \<le> (if snd (cover ! i) then d div 2 else d))
+       \<Longrightarrow> recursion.heavy_split (\<lambda>v. mass ! v) L P d cs"
+proof -
+  have cN: "c < N" using c PN by auto
+  obtain m1 pso inco where b0: "ball 0 (\<lambda>u. u \<in> P) (int (d div 32)) T c m = (m1, pso, inco)"
+    by (cases "ball 0 (\<lambda>u. u \<in> P) (int (d div 32)) T c m")
+  obtain ocn opn where h0: "hshells.hsearch mass pso d (384 * L) T 1 = Some (ocn, opn)"
+    using hc b0 by (cases "hshells.hsearch mass pso d (384 * L) T 1") (auto simp: heavy_cover_def)
+  have cap0: "0 \<le> int (d div 32)" by simp
+  have m1: "marks_ok m1" using ball_call[OF m cN cap0 b0] by simp
+  obtain m2 psi inci where b1: "ball 1 (\<lambda>u. u \<in> P) (int (d div 32)) T c m1 = (m2, psi, inci)"
+    by (cases "ball 1 (\<lambda>u. u \<in> P) (int (d div 32)) T c m1")
+  obtain icn ipn where h1: "hshells.hsearch mass psi d (384 * L) T 1 = Some (icn, ipn)"
+    using hc b0 h0 b1 by (cases "hshells.hsearch mass psi d (384 * L) T 1") (auto simp: heavy_cover_def)
+  define ocv where "ocv = map snd (take ocn pso)"
+  define opv where "opv = map snd (take opn pso)"
+  define icv where "icv = map snd (take icn psi)"
+  define ipv where "ipv = map snd (take ipn psi)"
+  have cov: "cover = [(filter (\<lambda>v. v \<notin> set icv) opv, False), (filter (\<lambda>v. v \<in> set ipv) opv, True),
+                      (filter (\<lambda>v. v \<notin> set ocv) vs, False)]"
+    using hc b0 h0 b1 h1 by (simp add: heavy_cover_def Let_def ocv_def opv_def icv_def ipv_def)
+  obtain \<kappa>o \<rho>o where so: "set ocv = {v \<in> P. \<delta>s 0 {} c v \<le> enat \<kappa>o}" "set opv = {v \<in> P. \<delta>s 0 {} c v \<le> enat \<rho>o}"
+    "\<kappa>o + (d div (64 * S) + 1) \<le> \<rho>o + 1" "d div 64 \<le> \<kappa>o" "\<rho>o \<le> d div 32"
+    "sum (\<lambda>v. mass ! v) (set opv) - sum (\<lambda>v. mass ! v) (set ocv) \<le> T div (384 * L)"
+    using heavy_ball_sets[OF m c b0 h0] unfolding ocv_def opv_def by blast
+  obtain \<kappa>i \<rho>i where si: "set icv = {v \<in> P. \<delta>s 1 {} c v \<le> enat \<kappa>i}" "set ipv = {v \<in> P. \<delta>s 1 {} c v \<le> enat \<rho>i}"
+    "\<kappa>i + (d div (64 * S) + 1) \<le> \<rho>i + 1" "d div 64 \<le> \<kappa>i" "\<rho>i \<le> d div 32"
+    "sum (\<lambda>v. mass ! v) (set ipv) - sum (\<lambda>v. mass ! v) (set icv) \<le> T div (384 * L)"
+    using heavy_ball_sets[OF m1 c b1 h1] unfolding icv_def ipv_def by blast
+  define t where "t = d div (64 * S) + 1"
+  interpret HB: heavy_balls E cw P "\<delta>s 0 {} c" "\<delta>s 1 {} c" \<kappa>o \<rho>o \<kappa>i \<rho>i t
+  proof
+    show "\<kappa>o + t \<le> \<rho>o + 1" "\<kappa>i + t \<le> \<rho>i + 1" "1 \<le> t" using so(3) si(3) by (simp_all add: t_def)
+    show "\<delta>s 0 {} c y \<le> \<delta>s 0 {} c x + enat (nat (cw x y))" if "x \<in> P" "y \<in> P" "(x, y) \<in> E" for x y
+      using tri0[OF cN that(3) that(2)] by simp
+    show "\<delta>s 1 {} c x \<le> enat (nat (cw x y)) + \<delta>s 1 {} c y" if "x \<in> P" "y \<in> P" "(x, y) \<in> E" for x y
+      using tri1[OF cN that(3) that(1)] by simp
+  qed
+  have sets: "map (set \<circ> fst) cover = HB.cs"
+    unfolding cov HB.cs_def HB.oc_def HB.op_def HB.ic_def HB.ip_def using so(1,2) si(1,2)
+    by (auto simp: P_def)
+  interpret Cl: calls E cw S using S1 by unfold_locales
+  have dP: "Cl.dP P d0 = d" by (simp add: Cl.dP_def dd)
+  have wd: "wd_le E cw (HB.op \<inter> HB.ip) (d div 2)"
+    unfolding wd_le_def
+  proof (intro ballI)
+    fix x y assume x: "x \<in> HB.op \<inter> HB.ip" and y: "y \<in> HB.op \<inter> HB.ip"
+    have xi: "\<delta>s 1 {} c x \<le> enat \<rho>i" using x unfolding HB.ip_def by blast
+    have yo: "\<delta>s 0 {} c y \<le> enat \<rho>o" using y unfolding HB.op_def by blast
+    obtain R1 where R1: "Correctness.walk E R1" "hd R1 = x" "last R1 = c" "posc cw R1 \<le> \<rho>i"
+      using ball_walk(2)[OF cN xi refl] by blast
+    obtain R2 where R2: "Correctness.walk E R2" "hd R2 = c" "last R2 = y" "posc cw R2 \<le> \<rho>o"
+      using ball_walk(1)[OF cN yo refl] by blast
+    note j = walk_join[OF R1(1,3) R2(1,2)]
+    have "\<rho>i + \<rho>o \<le> d div 2" using so(5) si(5) by linarith
+    then show "\<exists>R. Correctness.walk E R \<and> hd R = x \<and> last R = y \<and> posc cw R \<le> d div 2"
+      using j R1(2,4) R2(3,4) by (intro exI[of _ "butlast R1 @ R2"]) auto
+  qed
+  show "Cl.valid_cover P d0 (map (set \<circ> fst) cover) (map (\<lambda>(_, half). if half then d div 2 else d) cover)"
+    unfolding Cl.valid_cover_def dP sets[symmetric]
+  proof (intro conjI)
+    show "\<forall>X\<in>set (map (set \<circ> fst) cover). X \<subseteq> P"
+      unfolding sets HB.cs_def HB.op_def HB.oc_def by auto
+    show "length (map (\<lambda>(_, half). if half then d div 2 else d) cover) = length (map (set \<circ> fst) cover)" by simp
+    show "covers P (map (set \<circ> fst) cover)" using HB.covers_cs sets by simp
+    show "breaks_cost E cw P (map (set \<circ> fst) cover) (d div (64 * S) + 1)" using HB.breaks sets by (simp add: t_def)
+    show "\<forall>i<length (map (set \<circ> fst) cover). map (\<lambda>(_, half). if half then d div 2 else d) cover ! i = d
+        \<or> map (\<lambda>(_, half). if half then d div 2 else d) cover ! i = d div 2
+          \<and> wd_le E cw (map (set \<circ> fst) cover ! i) (d div 2)"
+    proof (intro allI impI)
+      fix i assume i: "i < length (map (set \<circ> fst) cover)"
+      then have "i = 0 \<or> i = 1 \<or> i = 2" by (auto simp: cov)
+      moreover have w1: "wd_le E cw (map (set \<circ> fst) cover ! 1) (d div 2)"
+        using wd unfolding sets HB.cs_simps(4) .
+      ultimately show "map (\<lambda>(_, half). if half then d div 2 else d) cover ! i = d
+        \<or> map (\<lambda>(_, half). if half then d div 2 else d) cover ! i = d div 2
+          \<and> wd_le E cw (map (set \<circ> fst) cover ! i) (d div 2)"
+        using w1 by (auto simp: cov)
+    qed
+  qed
+  assume rec: "recursion U (\<lambda>v. mass ! v) L" and pc: "map piece cs = map (set \<circ> fst) cover"
+    and dps: "\<forall>i<length cover. dpar (cs ! i) \<le> (if snd (cover ! i) then d div 2 else d)"
+  have l3: "length cs = 3" using arg_cong[OF pc, of length] by (simp add: cov)
+  then obtain c0 c1 c2 where cs: "cs = [c0, c1, c2]"
+    by (metis One_nat_def length_0_conv length_Suc_conv numeral_3_eq_3)
+  have e: "[piece c0, piece c1, piece c2] = HB.cs" using pc sets cs by simp
+  have pcs: "piece c0 = HB.op - HB.ic" "piece c1 = HB.op \<inter> HB.ip" "piece c2 = P - HB.oc"
+    using arg_cong[OF e, of "\<lambda>l. l ! 0"] arg_cong[OF e, of "\<lambda>l. l ! 1"] arg_cong[OF e, of "\<lambda>l. l ! 2"]
+    unfolding HB.cs_simps by simp_all
+  have dpc: "dpar c0 \<le> d" "dpar c1 \<le> d div 2" "dpar c2 \<le> d"
+    using dps[rule_format, of 0] dps[rule_format, of 1] dps[rule_format, of 2] by (simp_all add: cs cov)
+  have volP: "recursion.vol (\<lambda>v. mass ! v) P = T"
+    using vol_eq_sum[OF dvs] by (simp add: recursion.vol_def[OF rec] T_def P_def)
+  have big: "(T + 7) div 8 \<le> recursion.vol (\<lambda>v. mass ! v) {v \<in> P. \<delta>s s {} c v \<le> enat \<kappa>}"
+    if hfs: "heavy_fact s B c" and k: "d div 64 \<le> \<kappa>" for s B \<kappa>
+  proof -
+    have "{v \<in> P - B. \<delta>s s B c v \<le> enat (d div 64)} \<subseteq> {v \<in> P. \<delta>s s {} c v \<le> enat \<kappa>}"
+    proof
+      fix v assume "v \<in> {v \<in> P - B. \<delta>s s B c v \<le> enat (d div 64)}"
+      then have v: "v \<in> P" "\<delta>s s B c v \<le> enat (d div 64)" by auto
+      have "\<delta>s s {} c v \<le> \<delta>s s B c v" by (rule \<delta>s_mono[OF cN])
+      also have "\<dots> \<le> enat (d div 64)" by (rule v(2))
+      also have "\<dots> \<le> enat \<kappa>" using k by simp
+      finally show "v \<in> {v \<in> P. \<delta>s s {} c v \<le> enat \<kappa>}" using v(1) by simp
+    qed
+    then have "sum (\<lambda>v. mass ! v) {v \<in> P - B. \<delta>s s B c v \<le> enat (d div 64)}
+        \<le> sum (\<lambda>v. mass ! v) {v \<in> P. \<delta>s s {} c v \<le> enat \<kappa>}" by (intro sum_mono2) (simp_all add: P_def)
+    then show ?thesis using hfs by (simp add: heavy_fact_def recursion.vol_def[OF rec])
+  qed
+  have a1: "HB.oc \<subseteq> HB.op" "HB.ic \<subseteq> HB.ip" using HB.sub by simp_all
+  have a2: "HB.op \<subseteq> P" unfolding HB.op_def by auto
+  have a3: "HB.ip \<subseteq> P" unfolding HB.ip_def by auto
+  have a4: "(recursion.vol (\<lambda>v. mass ! v) P + 7) div 8 \<le> recursion.vol (\<lambda>v. mass ! v) HB.oc"
+    using big[OF hf(1) so(4)] volP unfolding HB.oc_def by simp
+  have a5: "(recursion.vol (\<lambda>v. mass ! v) P + 7) div 8 \<le> recursion.vol (\<lambda>v. mass ! v) HB.ic"
+    using big[OF hf(2) si(4)] volP unfolding HB.ic_def by simp
+  have a6: "recursion.vol (\<lambda>v. mass ! v) HB.op - recursion.vol (\<lambda>v. mass ! v) HB.oc
+      \<le> recursion.vol (\<lambda>v. mass ! v) P div recursion.h L"
+    using so(1,2,6) volP unfolding HB.oc_def HB.op_def by (simp add: recursion.vol_def[OF rec] recursion.h_def[OF rec])
+  have a7: "recursion.vol (\<lambda>v. mass ! v) HB.ip - recursion.vol (\<lambda>v. mass ! v) HB.ic
+      \<le> recursion.vol (\<lambda>v. mass ! v) P div recursion.h L"
+    using si(1,2,6) volP unfolding HB.ic_def HB.ip_def by (simp add: recursion.vol_def[OF rec] recursion.h_def[OF rec])
+  show "recursion.heavy_split (\<lambda>v. mass ! v) L P d cs"
+    unfolding recursion.heavy_split_def[OF rec]
+    using a1 a2 a3 a4 a5 a6 a7 cs pcs dpc by blast
+qed
+
 end
 
 end
