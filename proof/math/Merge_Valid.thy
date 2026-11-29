@@ -468,6 +468,77 @@ next
   qed
 qed
 
+subsection \<open>The result of \<open>merge\<close>\<close>
+
+lemma card_P: "card P = n" using vsd by (simp add: P_def n_def distinct_card)
+
+lemma below_floor_iff: "below_floor \<longleftrightarrow> (\<exists>W. Correctness.walk E W \<and> set W \<subseteq> P \<and> cost cw W < -2 * int (card P))"
+  by (simp add: below_floor_def floor_def card_P)
+
+lemma linv_zero: "linv (replicate n 0)"
+proof -
+  have "lf (replicate n 0) v = 0" if "v \<in> P" for v using that vs_index by (simp add: lf_def P_def)
+  then have "witnessed (replicate n 0)"
+    unfolding witnessed_def by (auto intro!: exI[where x = "[_]"] simp: Correctness.walk_def)
+  then show ?thesis by (simp add: linv_def floor_def)
+qed
+
+lemma len_closure: "linv ls \<Longrightarrow> length (closure ls) = n"
+proof -
+  assume "linv ls"
+  then have "length ls = n" "\<And>u. u < n \<Longrightarrow> floor \<le> ls ! u \<and> ls ! u \<le> 0" by (auto simp: linv_def)
+  from closure_props[OF this] show ?thesis by blast
+qed
+
+text \<open>
+  A returned labelling is feasible and within \<open>[-2|P|, 0]\<close>. Otherwise some walk of the piece
+  costs less than \<open>-2|P|\<close>, or all \<open>min(bound + 1, |P|)\<close> rounds change a label; these are
+  the cases \<open>merge_floor\<close> and \<open>merge_cap\<close> of \<open>Correctness.throws\<close>.
+\<close>
+
+theorem merge_valid:
+  assumes n1: "1 \<le> n"
+  shows "merge = Return lab \<Longrightarrow> length lab = n \<and> (\<forall>u<n. -2 * int n \<le> lab ! u \<and> lab ! u \<le> 0)
+           \<and> feasible E cw P (lf lab)"
+    and "merge = NegCycle \<Longrightarrow> below_floor \<or> (\<exists>L M. rounds E cw P cs' (min (Suc bound) n) L M
+           \<and> (\<forall>r<min (Suc bound) n. \<exists>v\<in>P. L (Suc r) v \<noteq> M r v))"
+proof -
+  define ls0 where "ls0 = replicate n (0::int)"
+  have k: "Suc (min bound (n - 1)) = min (Suc bound) n" using n1 by simp
+  have mg: "merge = rounds_from (min (Suc bound) n) ls0" unfolding merge_def ls0_def k ..
+  note rc = rounds_from_cases[OF linv_zero, of "min (Suc bound) n", folded ls0_def, folded mg]
+  show "merge = Return lab \<Longrightarrow> length lab = n \<and> (\<forall>u<n. -2 * int n \<le> lab ! u \<and> lab ! u \<le> 0)
+           \<and> feasible E cw P (lf lab)"
+    using rc by (simp add: feasible_def floor_def)
+  assume neg: "merge = NegCycle"
+  show "below_floor \<or> (\<exists>L M. rounds E cw P cs' (min (Suc bound) n) L M
+           \<and> (\<forall>r<min (Suc bound) n. \<exists>v\<in>P. L (Suc r) v \<noteq> M r v))"
+  proof (cases below_floor)
+    case False
+    then have all: "\<forall>r<min (Suc bound) n. linv (iter r ls0)
+        \<and> (\<exists>v\<in>P. lf (sweep (closure (iter r ls0))) v \<noteq> lf (closure (iter r ls0)) v)"
+      using rc neg by blast
+    define L where "L r = lf (iter r ls0)" for r
+    define M where "M r = lf (closure (iter r ls0))" for r
+    have Ls: "L (Suc r) = lf (sweep (closure (iter r ls0)))" for r by (simp add: L_def iter_def)
+    have "rounds E cw P cs' (min (Suc bound) n) L M"
+      unfolding rounds_def
+    proof (intro conjI ballI allI impI)
+      fix v assume "v \<in> P"
+      then show "L 0 v = 0" using vs_index by (simp add: L_def iter_def ls0_def lf_def P_def)
+    next
+      fix r assume r: "r < min (Suc bound) n"
+      have I: "linv (iter r ls0)" using all r by blast
+      then have b: "length (iter r ls0) = n" "\<And>u. u < n \<Longrightarrow> floor \<le> iter r ls0 ! u \<and> iter r ls0 ! u \<le> 0"
+        by (auto simp: linv_def)
+      show "closure_ok E cw P cs' (L r) (M r)" unfolding L_def M_def by (rule closure_valid[OF b])
+      show "sweep_ok E cw P (M r) (L (Suc r))" unfolding Ls M_def by (rule sweep_valid(2)[OF len_closure[OF I]])
+    qed
+    moreover have "\<forall>r<min (Suc bound) n. \<exists>v\<in>P. L (Suc r) v \<noteq> M r v" using all by (simp add: Ls M_def)
+    ultimately show ?thesis by blast
+  qed simp
+qed
+
 end
 
 end
