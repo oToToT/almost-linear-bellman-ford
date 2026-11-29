@@ -37,10 +37,13 @@ lemma side_csr:
 lemma side_deg: "v < N \<Longrightarrow> deg (sst s) v < mass ! v"
   using mdeg[of v] by (auto simp: sst_def)
 
-text \<open>\<open>renew\<close> (line 188): a fresh epoch, clearing the marks only when the counter is exhausted.\<close>
+text \<open>
+  \<open>renew\<close> (line 188): a fresh epoch, clearing the marks only when the counter is exhausted. The
+  counter stops below \<open>2^63\<close> so that it fits a signed 64-bit word.
+\<close>
 
 definition renew :: "nat list \<Rightarrow> nat \<Rightarrow> nat list \<times> nat" where
-  "renew marks e = (if e = 2 ^ 64 - 1 then (replicate N 0, 1) else (marks, Suc e))"
+  "renew marks e = (if e = 2 ^ 63 - 1 then (replicate N 0, 1) else (marks, Suc e))"
 
 definition ball :: "nat \<Rightarrow> (nat \<Rightarrow> bool) \<Rightarrow> int \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> marks
                      \<Rightarrow> marks \<times> helem list \<times> int option" where
@@ -51,11 +54,13 @@ definition ball :: "nat \<Rightarrow> (nat \<Rightarrow> bool) \<Rightarrow> int
      | None \<Rightarrow> ((lab, seen1, t), [], None))"
 
 definition marks_ok :: "marks \<Rightarrow> bool" where
-  "marks_ok m \<longleftrightarrow> (case m of (lab, seen, be) \<Rightarrow> length lab = N \<and> length seen = N \<and> (\<forall>v<N. seen ! v \<le> be))"
+  "marks_ok m \<longleftrightarrow> (case m of (lab, seen, be) \<Rightarrow> length lab = N \<and> length seen = N \<and> (\<forall>v<N. seen ! v \<le> be)
+     \<and> be < 2 ^ 63)"
 
 lemma renew_fresh:
   assumes "marks_ok (lab, seen, be)"
   shows "length (fst (renew seen be)) = N" "\<forall>v<N. fst (renew seen be) ! v < snd (renew seen be)"
+    "snd (renew seen be) < 2 ^ 63"
   using assms by (auto simp: renew_def marks_ok_def less_Suc_eq_le)
 
 text \<open>One ball search: the marks stay well formed and the result satisfies \<open>ball_post\<close>.\<close>
@@ -68,7 +73,7 @@ proof -
   obtain lab seen be where m0: "m = (lab, seen, be)" by (cases m)
   obtain seen1 t where rn: "renew seen be = (seen1, t)" by (cases "renew seen be")
   have ml: "length lab = N" "length seen = N" "\<forall>v<N. seen ! v \<le> be" using m by (simp_all add: m0 marks_ok_def)
-  have fr: "length seen1 = N" "\<forall>v<N. seen1 ! v < t"
+  have fr: "length seen1 = N" "\<forall>v<N. seen1 ! v < t" "t < 2 ^ 63"
     using renew_fresh[of lab seen be] m rn by (simp_all add: m0)
   interpret B: bsearch N "sst s" "sto s" "seid s" cst ok mass c cap t
     by unfold_locales (use side_csr c cap in auto)
@@ -86,7 +91,7 @@ proof -
   obtain lab' seen' h' pts' bud' inc' where e: "s' = (lab', seen', h', pts', bud', inc')" by (cases s')
   have res: "m' = (lab', seen', t)" "pts = pts'" "inc = inc'"
     using r s'(1) rn unfolding ball_def m0 s0_def e by auto
-  show "marks_ok m'" using ms by (simp add: res B.marks_le_def marks_ok_def e)
+  show "marks_ok m'" using ms fr(3) by (simp add: res B.marks_le_def marks_ok_def e)
   show "bsearch.ball_post N (sst s) (sto s) (seid s) cst ok mass c cap budget pts inc"
     using s'(2) by (simp add: res e)
 qed
@@ -100,7 +105,7 @@ proof -
   obtain lab seen be where m0: "m = (lab, seen, be)" by (cases m)
   obtain seen1 t where rn: "renew seen be = (seen1, t)" by (cases "renew seen be")
   have ml: "length lab = N" "length seen = N" using m by (simp_all add: m0 marks_ok_def)
-  have fr: "length seen1 = N" "\<forall>v<N. seen1 ! v < t"
+  have fr: "length seen1 = N" "\<forall>v<N. seen1 ! v < t" "t < 2 ^ 63"
     using renew_fresh[of lab seen be] m rn by (simp_all add: m0)
   interpret B: bsearch N "sst s" "sto s" "seid s" cst ok mass c cap t
     by unfold_locales (use side_csr c cap in auto)
