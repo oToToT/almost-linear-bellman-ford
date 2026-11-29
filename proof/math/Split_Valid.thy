@@ -774,6 +774,182 @@ proof -
     by (intro exI[of _ cores'] exI[of _ \<delta>l'] exI[of _ \<kappa>l'] exI[of _ \<rho>l'] conjI) (rule len, rule Beq, rule all)
 qed
 
+theorem light_valid:
+  assumes I: "side_inv s B pads" and s01: "s = 0 \<or> s = 1" and q: "(T + 3) div 4 \<le> vm B"
+    and dd: "d = min d0 (4 * card P)" and S1: "1 \<le> S"
+  shows "calls.valid_cover E cw S P d0 (map (set \<circ> fst) (light_cover s B pads))
+           (map (\<lambda>(_, half). if half then d div 2 else d) (light_cover s B pads))"
+    "recursion U (\<lambda>v. mass ! v) L \<Longrightarrow> map piece cs = map (set \<circ> fst) (light_cover s B pads)
+       \<Longrightarrow> (\<forall>c\<in>set cs. dpar c \<le> d) \<Longrightarrow> recursion.light_split (\<lambda>v. mass ! v) L P d cs"
+proof -
+  obtain cores \<delta>l \<kappa>l \<rho>l where I': "length cores = length pads" "B = \<Union> (set cores)"
+    "\<forall>i < length pads.
+          cores ! i = {v \<in> P - \<Union> (set (take i cores)). \<delta>l i v \<le> enat (\<kappa>l i)}
+        \<and> set (pads ! i) = {v \<in> P - \<Union> (set (take i cores)). \<delta>l i v \<le> enat (\<rho>l i)}
+        \<and> \<kappa>l i + (d div (64 * S) + 1) \<le> \<rho>l i + 1
+        \<and> (\<exists>c. c < N \<and> \<delta>l i = \<delta>s s (\<Union> (set (take i cores))) c)
+        \<and> vm (cores ! i) < (T + 7) div 8
+        \<and> vm (set (pads ! i)) - vm (cores ! i)
+            \<le> fraction (vm (cores ! i)) (bits (T div vm (cores ! i)) - 1) (24 * L)
+        \<and> distinct (pads ! i)"
+    using I unfolding side_inv_def by blast
+  define k where "k = length pads"
+  define t where "t = d div (64 * S) + 1"
+  interpret LB: light_balls E cw P cores "map set pads" \<delta>l \<kappa>l \<rho>l t
+  proof
+    show "length (map set pads) = length cores" using I'(1) by simp
+    show "cores ! i = {v \<in> P - \<Union> (set (take i cores)). \<delta>l i v \<le> enat (\<kappa>l i)}" if "i < length cores" for i
+      using I'(3) that I'(1) by simp
+    show "map set pads ! i = {v \<in> P - \<Union> (set (take i cores)). \<delta>l i v \<le> enat (\<rho>l i)}" if "i < length cores" for i
+      using I'(3) that I'(1) by simp
+    show "\<kappa>l i + t \<le> \<rho>l i + 1" if "i < length cores" for i using I'(3) that I'(1) by (simp add: t_def)
+    show "1 \<le> t" by (simp add: t_def)
+  qed
+  have tri: "\<exists>c. c < N \<and> \<delta>l i = \<delta>s s (\<Union> (set (take i cores))) c" if "i < k" for i
+    using I'(3) that by (simp add: k_def)
+  have rest: "set (filter (\<lambda>v. v \<notin> B) vs) = LB.rest" unfolding LB.rest_def I'(2) by (auto simp: P_def)
+  have m0: "map (set \<circ> fst) (map (\<lambda>p. (p, False)) (pads @ [filter (\<lambda>v. v \<notin> B) vs])) = map set pads @ [LB.rest]"
+    using rest by simp
+  have cov: "map (set \<circ> fst) (light_cover s B pads) = (if s = 1 then rev (map set pads @ [LB.rest]) else map set pads @ [LB.rest])"
+    using m0 by (simp add: light_cover_def Let_def rev_map)
+  have nohalf: "\<forall>p \<in> set (light_cover s B pads). snd p = False" by (auto simp: light_cover_def Let_def)
+  have ds: "map (\<lambda>(_, half). if half then d div 2 else d) (light_cover s B pads) ! i = d"
+    if "i < length (light_cover s B pads)" for i
+  proof -
+    have "snd (light_cover s B pads ! i) = False" using nohalf that nth_mem by blast
+    then show ?thesis using that by (cases "light_cover s B pads ! i") simp
+  qed
+  have breaks: "breaks_cost E cw P (map (set \<circ> fst) (light_cover s B pads)) t \<and> covers P (map (set \<circ> fst) (light_cover s B pads))"
+  proof (cases "s = 1")
+    case False
+    then have s0: "s = 0" using s01 by simp
+    interpret LO: light_out E cw P cores "map set pads" \<delta>l \<kappa>l \<rho>l t
+    proof
+      fix i x y assume i: "i < length cores" and x: "x \<in> LB.region i" and y: "y \<in> LB.region i" and xy: "(x, y) \<in> E"
+      obtain c where c: "c < N" "\<delta>l i = \<delta>s s (\<Union> (set (take i cores))) c" using tri[of i] i I'(1) by (auto simp: k_def)
+      have "y \<in> P" "y \<notin> \<Union> (set (take i cores))" using y by (auto simp: LB.region_def)
+      then show "\<delta>l i y \<le> \<delta>l i x + enat (nat (cw x y))" using tri0[OF c(1) xy] c(2) s0 by simp
+    qed
+    have "map (set \<circ> fst) (light_cover s B pads) = LO.cs" using cov False by (simp add: LO.cs_def)
+    then show ?thesis using LO.breaks LO.covers_cs by simp
+  next
+    case True
+    interpret LI: light_in E cw P cores "map set pads" \<delta>l \<kappa>l \<rho>l t
+    proof
+      fix i x y assume i: "i < length cores" and x: "x \<in> LB.region i" and y: "y \<in> LB.region i" and xy: "(x, y) \<in> E"
+      obtain c where c: "c < N" "\<delta>l i = \<delta>s s (\<Union> (set (take i cores))) c" using tri[of i] i I'(1) by (auto simp: k_def)
+      have "x \<in> P" "x \<notin> \<Union> (set (take i cores))" using x by (auto simp: LB.region_def)
+      then show "\<delta>l i x \<le> enat (nat (cw x y)) + \<delta>l i y" using tri1[OF c(1) xy] c(2) True by simp
+    qed
+    have "map (set \<circ> fst) (light_cover s B pads) = LI.cs" using cov True by (simp add: LI.cs_def rev_map)
+    then show ?thesis using LI.breaks LI.covers_cs by simp
+  qed
+  interpret Cl: calls E cw S using S1 by unfold_locales
+  have dP: "Cl.dP P d0 = d" by (simp add: Cl.dP_def dd)
+  have sub: "\<forall>X\<in>set (map (set \<circ> fst) (light_cover s B pads)). X \<subseteq> P"
+  proof -
+    have "set (map set pads @ [LB.rest]) \<subseteq> Pow P"
+    proof
+      fix X assume "X \<in> set (map set pads @ [LB.rest])"
+      then consider "X = LB.rest" | i where "i < length pads" "X = set (pads ! i)" by (auto simp: in_set_conv_nth)
+      then show "X \<in> Pow P"
+      proof cases
+        case 1 then show ?thesis by (auto simp: LB.rest_def)
+      next
+        case 2 then show ?thesis using I'(3) by auto
+      qed
+    qed
+    then show ?thesis using cov by (auto split: if_splits)
+  qed
+  show "Cl.valid_cover P d0 (map (set \<circ> fst) (light_cover s B pads)) (map (\<lambda>(_, half). if half then d div 2 else d) (light_cover s B pads))"
+    unfolding Cl.valid_cover_def dP
+  proof (intro conjI)
+    show "\<forall>X\<in>set (map (set \<circ> fst) (light_cover s B pads)). X \<subseteq> P" by (rule sub)
+    show "length (map (\<lambda>(_, half). if half then d div 2 else d) (light_cover s B pads)) = length (map (set \<circ> fst) (light_cover s B pads))"
+      by simp
+    show "covers P (map (set \<circ> fst) (light_cover s B pads))" using breaks by simp
+    show "breaks_cost E cw P (map (set \<circ> fst) (light_cover s B pads)) (d div (64 * S) + 1)" using breaks by (simp add: t_def)
+    show "\<forall>i<length (map (set \<circ> fst) (light_cover s B pads)).
+        map (\<lambda>(_, half). if half then d div 2 else d) (light_cover s B pads) ! i = d
+        \<or> map (\<lambda>(_, half). if half then d div 2 else d) (light_cover s B pads) ! i = d div 2
+          \<and> wd_le E cw (map (set \<circ> fst) (light_cover s B pads) ! i) (d div 2)"
+      using ds by simp
+  qed
+  assume rec: "recursion U (\<lambda>v. mass ! v) L" and pc: "map piece cs = map (set \<circ> fst) (light_cover s B pads)"
+    and dps: "\<forall>c\<in>set cs. dpar c \<le> d"
+  have volP: "recursion.vol (\<lambda>v. mass ! v) P = T"
+    using vol_eq_sum[OF dvs] by (simp add: recursion.vol_def[OF rec] T_def P_def)
+  have vm: "recursion.vol (\<lambda>v. mass ! v) X = vm X" for X by (simp add: recursion.vol_def[OF rec] vm_def)
+  have vmP: "vm P = T" using volP vm by simp
+  have disj: "\<forall>i<k. \<forall>j<k. i \<noteq> j \<longrightarrow> cores ! i \<inter> cores ! j = {}"
+  proof (intro allI impI)
+    fix i j assume ij: "i < k" "j < k" "i \<noteq> j"
+    have no: "x \<notin> cores ! b" if "a < b" "b < k" "x \<in> cores ! a" for a b x
+      using LB.core_later[of a x b] LB.core_region[of b x] that I'(1) by (auto simp: k_def)
+    show "cores ! i \<inter> cores ! j = {}"
+    proof (cases "i < j")
+      case True then show ?thesis using no[of i j] ij by blast
+    next
+      case False
+      then have "j < i" using ij(3) by simp
+      then show ?thesis using no[of j i] ij by blast
+    qed
+  qed
+  have Bu: "B = (\<Union>i\<in>{..<k}. cores ! i)"
+  proof -
+    have "set cores = (\<lambda>i. cores ! i) ` {..<k}" using I'(1) by (auto simp: k_def set_conv_nth image_def)
+    then show ?thesis using I'(2) by simp
+  qed
+  have Bsum: "vm B = (\<Sum>i<k. vm (cores ! i))"
+  proof -
+    have "B = (\<Union>i\<in>{..<k}. cores ! i)" by (rule Bu)
+    moreover have fin: "\<forall>i\<in>{..<k}. finite (cores ! i)"
+    proof
+      fix i assume "i \<in> {..<k}"
+      then have "cores ! i \<subseteq> P" using LB.core_region I'(1) by (auto simp: k_def LB.region_def)
+      then show "finite (cores ! i)" using finite_subset by (auto simp: P_def)
+    qed
+    moreover have "\<forall>i\<in>{..<k}. \<forall>j\<in>{..<k}. i \<noteq> j \<longrightarrow> cores ! i \<inter> cores ! j = {}" using disj by blast
+    ultimately show ?thesis unfolding vm_def by (simp add: sum.UNION_disjoint)
+  qed
+  have A1: "\<forall>i<k. cores ! i \<subseteq> set (pads ! i) \<and> set (pads ! i) \<subseteq> P
+        \<and> recursion.vol (\<lambda>v. mass ! v) (cores ! i) < (recursion.vol (\<lambda>v. mass ! v) P + 7) div 8
+        \<and> recursion.vol (\<lambda>v. mass ! v) (set (pads ! i)) - recursion.vol (\<lambda>v. mass ! v) (cores ! i)
+          \<le> fraction (recursion.vol (\<lambda>v. mass ! v) (cores ! i))
+               (bits (recursion.vol (\<lambda>v. mass ! v) P div recursion.vol (\<lambda>v. mass ! v) (cores ! i)) - 1) (24 * L)"
+    proof (intro allI impI)
+      fix i assume i: "i < k"
+      have il: "i < length pads" using i by (simp add: k_def)
+      obtain Fc Fp Fw Fd Fv Fg Fdi where F: "cores ! i = {v \<in> P - \<Union> (set (take i cores)). \<delta>l i v \<le> enat (\<kappa>l i)}"
+        "set (pads ! i) = {v \<in> P - \<Union> (set (take i cores)). \<delta>l i v \<le> enat (\<rho>l i)}"
+        "vm (cores ! i) < (T + 7) div 8"
+        "vm (set (pads ! i)) - vm (cores ! i) \<le> fraction (vm (cores ! i)) (bits (T div vm (cores ! i)) - 1) (24 * L)"
+        using I'(3)[rule_format, OF il] by blast
+      have "cores ! i \<subseteq> set (pads ! i)" using LB.core_pad[of i] i I'(1) by (auto simp: k_def)
+      moreover have "set (pads ! i) \<subseteq> P" unfolding F(2) by blast
+      ultimately show "cores ! i \<subseteq> set (pads ! i) \<and> set (pads ! i) \<subseteq> P
+        \<and> recursion.vol (\<lambda>v. mass ! v) (cores ! i) < (recursion.vol (\<lambda>v. mass ! v) P + 7) div 8
+        \<and> recursion.vol (\<lambda>v. mass ! v) (set (pads ! i)) - recursion.vol (\<lambda>v. mass ! v) (cores ! i)
+          \<le> fraction (recursion.vol (\<lambda>v. mass ! v) (cores ! i))
+               (bits (recursion.vol (\<lambda>v. mass ! v) P div recursion.vol (\<lambda>v. mass ! v) (cores ! i)) - 1) (24 * L)"
+        unfolding vm vmP using F(3,4) by blast
+    qed
+  have A3: "(recursion.vol (\<lambda>v. mass ! v) P + 3) div 4 \<le> (\<Sum>i<k. recursion.vol (\<lambda>v. mass ! v) (cores ! i))"
+      using q Bsum unfolding vm vmP by simp
+  have A4: "map piece cs = map (\<lambda>i. set (pads ! i)) [0..<k] @ [P - (\<Union>i<k. cores ! i)]
+        \<or> map piece cs = rev (map (\<lambda>i. set (pads ! i)) [0..<k] @ [P - (\<Union>i<k. cores ! i)])"
+  proof -
+    have up: "(\<Union>i<k. cores ! i) = B" using Bu by simp
+    have mp: "map (\<lambda>i. set (pads ! i)) [0..<k] = map set pads" by (rule nth_equalityI) (simp_all add: k_def)
+    have "P - (\<Union>i<k. cores ! i) = LB.rest" using up I'(2) by (simp add: LB.rest_def)
+    then show ?thesis using pc cov mp by (auto split: if_splits)
+  qed
+  show "recursion.light_split (\<lambda>v. mass ! v) L P d cs"
+    unfolding recursion.light_split_def[OF rec]
+    apply (rule exI[of _ k], rule exI[of _ "\<lambda>i. cores ! i"], rule exI[of _ "\<lambda>i. set (pads ! i)"])
+    using A1 disj A3 A4 dps by simp
+qed
+
 end
 
 end
