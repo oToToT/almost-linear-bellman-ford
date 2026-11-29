@@ -950,6 +950,146 @@ proof -
     using A1 disj A3 A4 dps by simp
 qed
 
+subsection \<open>The covers of \<open>split\<close>\<close>
+
+definition cover_ok :: "nat \<Rightarrow> nat set \<Rightarrow> (nat list \<times> bool) list \<Rightarrow> bool" where
+  "cover_ok d0 U cover \<longleftrightarrow>
+     calls.valid_cover E cw S P d0 (map (set \<circ> fst) cover) (map (\<lambda>(_, half). if half then d div 2 else d) cover)
+   \<and> (\<forall>cs. recursion U (\<lambda>v. mass ! v) L \<longrightarrow> map piece cs = map (set \<circ> fst) cover
+        \<longrightarrow> (\<forall>i<length cover. dpar (cs ! i) \<le> (if snd (cover ! i) then d div 2 else d))
+        \<longrightarrow> recursion.light_split (\<lambda>v. mass ! v) L P d cs \<or> recursion.heavy_split (\<lambda>v. mass ! v) L P d cs)"
+
+lemma light_cover_ok:
+  assumes "side_inv s B pads" "s = 0 \<or> s = 1" "(T + 3) div 4 \<le> vm B"
+    and dd: "d = min d0 (4 * card P)" and S1: "1 \<le> S"
+  shows "cover_ok d0 U (light_cover s B pads)"
+proof -
+  note lv = light_valid[OF assms]
+  have nohalf: "\<forall>p \<in> set (light_cover s B pads). snd p = False" by (auto simp: light_cover_def Let_def)
+  have "recursion.light_split (\<lambda>v. mass ! v) L P d cs"
+    if "recursion U (\<lambda>v. mass ! v) L" "map piece cs = map (set \<circ> fst) (light_cover s B pads)"
+      "\<forall>i<length (light_cover s B pads). dpar (cs ! i) \<le> (if snd (light_cover s B pads ! i) then d div 2 else d)"
+    for cs
+  proof -
+    have l: "length cs = length (light_cover s B pads)" using arg_cong[OF that(2), of length] by simp
+    have "\<forall>c\<in>set cs. dpar c \<le> d"
+    proof
+      fix c assume "c \<in> set cs"
+      then obtain i where i: "i < length cs" "c = cs ! i" by (auto simp: in_set_conv_nth)
+      have "snd (light_cover s B pads ! i) = False" using nohalf i(1) l nth_mem by fastforce
+      then show "dpar c \<le> d" using that(3) i l by auto
+    qed
+    then show ?thesis using lv(2)[OF that(1,2)] by simp
+  qed
+  then show ?thesis using lv(1) by (simp add: cover_ok_def)
+qed
+
+lemma split_loop_ok:
+  assumes dd: "d = min d0 (4 * card P)" and S1: "1 \<le> S"
+  shows "marks_ok m \<Longrightarrow> set cs \<subseteq> P \<Longrightarrow> side_inv 0 B0 p0 \<Longrightarrow> side_inv 1 B1 p1 \<Longrightarrow> B0 \<subseteq> P \<Longrightarrow> B1 \<subseteq> P
+    \<Longrightarrow> r0 = vm B0 \<Longrightarrow> r1 = vm B1
+    \<Longrightarrow> split_loop cs (B0, B1, r0, r1, p0, p1) m = (Some cover, m') \<Longrightarrow> cover_ok d0 U cover"
+proof (induction cs arbitrary: B0 B1 r0 r1 p0 p1 m)
+  case Nil then show ?case by simp
+next
+  case (Cons c cs)
+  have cP: "c \<in> P" "c < N" using Cons.prems(2) PN by auto
+  show ?case
+  proof (cases "c \<in> B0 \<or> c \<in> B1")
+    case True
+    then show ?thesis using Cons.IH[OF Cons.prems(1) _ Cons.prems(3-8)] Cons.prems(2,9) by simp
+  next
+    case nb: False
+    have fuel: "T \<le> 1 * 2 ^ (bits T + 1)" using less_two_power_bits[of T] by simp
+    obtain res m1 where e: "try_center (bits T + 2) False False 1 c B0 B1 m = (res, m1)"
+      by (cases "try_center (bits T + 2) False False 1 c B0 B1 m")
+    have m1: "marks_ok m1"
+      using try_center_ok[OF cP(2,1) dvs PN Tl _ _ fuel Cons.prems(1), of False False B0 B1] e T1
+      by (simp add: numeral_2_eq_2)
+    have fin: "finite B0" "finite B1" using Cons.prems(5,6) finite_subset by (auto simp: P_def)
+    show ?thesis
+    proof (cases res)
+      case (Accept s core pad)
+      obtain b' cn pn pts m0 where a: "marks_ok m0" "s = 0 \<or> s = 1"
+        "sh_light s (if s = 0 then B0 else B1) b' c m0 = (Light cn pn, pts, m1)"
+        "core = map snd (take cn pts)" "pad = map snd (take pn pts)"
+        using try_accept[OF cP(2,1) dvs PN Tl Cons.prems(1)] e Accept by blast
+      have cB: "c \<notin> (if s = 0 then B0 else B1)" using nb by auto
+      note ll = sh_light_light[OF a(1) cP(2,1) cB PN a(3)]
+      have core: "set core \<subseteq> P - (if s = 0 then B0 else B1)" "distinct core" using ll a(4) by auto
+      have vc: "vol core = vm (set core)" using vol_eq_sum[OF core(2)] by (simp add: vm_def)
+      show ?thesis
+      proof (cases "s = 0")
+        case s0: True
+        have si: "side_inv 0 (B0 \<union> set core) (p0 @ [pad])"
+          using side_inv_extend[OF Cons.prems(3) a(1) cP(1)] a(3,4,5) cB s0 by simp
+        have disj: "B0 \<inter> set core = {}" using core(1) s0 by auto
+        have vmB: "vm (B0 \<union> set core) = r0 + vol core"
+          using sum.union_disjoint[OF fin(1) _ disj] Cons.prems(7) vc by (simp add: vm_def)
+        show ?thesis
+        proof (cases "(T + 3) div 4 \<le> r0 + vol core")
+          case True
+          then have "cover = light_cover 0 (B0 \<union> set core) (p0 @ [pad])"
+            using Cons.prems(9) e Accept s0 nb by simp
+          then show ?thesis using light_cover_ok[OF si _ _ dd S1] vmB True by simp
+        next
+          case False
+          have rec: "split_loop cs (B0 \<union> set core, B1, r0 + vol core, r1, p0 @ [pad], p1) m1 = (Some cover, m')"
+            using Cons.prems(9) e Accept s0 nb False by simp
+          have sub: "B0 \<union> set core \<subseteq> P" using Cons.prems(5) core(1) by auto
+          show ?thesis
+            using Cons.IH[OF m1 _ si Cons.prems(4) sub Cons.prems(6) vmB[symmetric] Cons.prems(8) rec] Cons.prems(2)
+            by simp
+        qed
+      next
+        case s1: False
+        then have s1': "s = 1" using a(2) by simp
+        have si: "side_inv 1 (B1 \<union> set core) (p1 @ [pad])"
+          using side_inv_extend[OF Cons.prems(4) a(1) cP(1)] a(3,4,5) cB s1 s1' by simp
+        have disj: "B1 \<inter> set core = {}" using core(1) s1 by auto
+        have vmB: "vm (B1 \<union> set core) = r1 + vol core"
+          using sum.union_disjoint[OF fin(2) _ disj] Cons.prems(8) vc by (simp add: vm_def)
+        show ?thesis
+        proof (cases "(T + 3) div 4 \<le> r1 + vol core")
+          case True
+          then have "cover = light_cover 1 (B1 \<union> set core) (p1 @ [pad])"
+            using Cons.prems(9) e Accept s1' nb by simp
+          then show ?thesis using light_cover_ok[OF si _ _ dd S1] vmB True by simp
+        next
+          case False
+          have rec: "split_loop cs (B0, B1 \<union> set core, r0, r1 + vol core, p0, p1 @ [pad]) m1 = (Some cover, m')"
+            using Cons.prems(9) e Accept s1' nb False by simp
+          have sub: "B1 \<union> set core \<subseteq> P" using Cons.prems(6) core(1) by auto
+          show ?thesis
+            using Cons.IH[OF m1 _ Cons.prems(3) si Cons.prems(5) sub Cons.prems(7) vmB[symmetric] rec] Cons.prems(2)
+            by simp
+        qed
+      qed
+    next
+      case BothHeavy
+      have cB: "c \<notin> B0" "c \<notin> B1" using nb by auto
+      have e': "try_center (bits T + 2) False False 1 c B0 B1 m = (BothHeavy, m1)" using e BothHeavy by simp
+      have hf: "heavy_fact 0 B0 c \<and> heavy_fact 1 B1 c"
+        by (rule try_heavy[OF cP(2,1) cB Cons.prems(1) _ _ e']) simp_all
+      have hc: "heavy_cover c m1 = (Some cover, m')" using Cons.prems(9) e BothHeavy nb by simp
+      note hv = heavy_valid[OF m1 cP(1) hf[THEN conjunct1] hf[THEN conjunct2] hc dd S1]
+      show ?thesis using hv by (auto simp: cover_ok_def)
+    next
+      case Stuck then show ?thesis using Cons.prems(9) e nb by simp
+    qed
+  qed
+qed
+
+theorem split_ok:
+  assumes m: "marks_ok m" and r: "split m = (Some cover, m')"
+    and dd: "d = min d0 (4 * card P)" and S1: "1 \<le> S"
+  shows "cover_ok d0 U cover"
+proof -
+  have eq: "split_loop vs ({}, {}, 0, 0, [], []) m = (Some cover, m')" using r by (simp add: split_def)
+  show ?thesis
+    by (rule split_loop_ok[OF dd S1 m _ side_inv_empty side_inv_empty _ _ _ _ eq]) (simp_all add: P_def vm_def)
+qed
+
 end
 
 end
