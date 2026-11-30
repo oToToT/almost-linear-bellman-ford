@@ -232,4 +232,49 @@ proof -
     by (rule order_trans[OF W L])
 qed
 
+lemma sum_credits_add:
+  fixes x y :: "(string,nat) acost"
+  assumes "wfR2 x" "wfR2 y"
+  shows "Sum_any (the_acost (x + y)) = Sum_any (the_acost x) + Sum_any (the_acost y)"
+  using assms unfolding the_acost_propagate wfR2_def by (rule Sum_any.distrib)
+
+lemma sum_credits_single: "Sum_any (the_acost (cost op (n::nat))) = n"
+  by (simp add: cost_def zero_acost_def)
+
+lemma sum_credits_mult:
+  fixes c :: "(string,nat) acost"
+  shows "Sum_any (the_acost (n *m c)) = n * Sum_any (the_acost c)"
+  unfolding costmult_def by (cases "finite {x. the_acost c x \<noteq> 0}"; cases "n=0")
+    (simp_all add: Sum_any_right_distrib)
+
+lemma llvm_costed_refinement:
+  assumes impl: "hn_refine A f B R m"
+    and spec: "m \<le> SPECT (emb P (lift_acost T))"
+  shows "llvm_htriple ($lift_acost T ** A) f (\<lambda>r. (EXS x. \<up>(P x) ** R x r) ** B)"
+proof -
+  have H: "hn_refine A f B (hr_comp R Id) (SPECT (emb P (lift_acost T)))"
+    apply (rule hn_refine_result[OF impl])
+    subgoal using spec by simp
+    subgoal by (rule attains_sup_sv) simp
+    done
+  show ?thesis
+    apply (rule ht_from_hnr[where \<Phi>=True and E=TId, simplified timerefineA_TId_eq])
+    using H by (simp_all add: timerefine_id)
+qed
+
+lemma store_refined_result:
+  assumes run: "llvm_htriple P f Q"
+  shows "llvm_htriple (P ** ($$ ''store'' 1 ** \<upharpoonleft>ll_pto old out))
+    (doM { r \<leftarrow> f; ll_store r out })
+    (\<lambda>_. EXS r. Q r ** \<upharpoonleft>ll_pto r out)"
+proof -
+  have store: "llvm_htriple (($$ ''store'' 1 ** \<upharpoonleft>ll_pto old out) ** Q r)
+    (ll_store r out) (\<lambda>_. EXS x. Q x ** \<upharpoonleft>ll_pto x out)" for r
+    apply (rule cons_post_rule[OF frame_rule[OF llvm_prim_mem_setup.ll_store_rule]])
+    by (auto simp: sep_conj_exists sep_conj_ac)
+  show ?thesis
+    supply [vcg_rules] = run store
+    by vcg
+qed
+
 end

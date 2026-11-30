@@ -124,12 +124,19 @@ fun kcons :: "(nat list \<times> int list) option \<Rightarrow> nat call \<Right
 
 text \<open>The loop over the cover (lines 459--463): empty pieces are skipped, a throw propagates.\<close>
 
+text \<open>When a child throws, the siblings that follow it contribute leaves to the cost
+  bound. The search never visits these siblings. Including their pieces lets the bound use
+  the same complete cover on an early exit as on a normal return.\<close>
+
+definition cover_leaves :: "nat \<Rightarrow> (nat list \<times> bool) list \<Rightarrow> nat call list" where
+  "cover_leaves d = map (\<lambda>(p,h). Call (set p) (if h then d div 2 else d) [])"
+
 primrec kids :: "(nat list \<Rightarrow> nat \<Rightarrow> pst \<Rightarrow> (mresult \<times> nat call \<times> pst) option) \<Rightarrow> nat
                   \<Rightarrow> (nat list \<times> bool) list \<Rightarrow> pst \<Rightarrow> (kres \<times> pst) option" where
   "kids f d [] s = Some (KOk [] [], s)"
 | "kids f d (p # ps) s = (let d' = if snd p then d div 2 else d in
      if fst p = [] then Option.bind (kids f d ps s) (\<lambda>(kr, s'). Some (kcons None (Call {} d' []) kr, s'))
-     else Option.bind (f (fst p) d' s) (\<lambda>(r, t, s1). case r of NegCycle \<Rightarrow> Some (KNeg [t], s1)
+     else Option.bind (f (fst p) d' s) (\<lambda>(r, t, s1). case r of NegCycle \<Rightarrow> Some (KNeg (t # cover_leaves d ps), s1)
        | Return lab \<Rightarrow> Option.bind (kids f d ps s1) (\<lambda>(kr, s2). Some (kcons (Some (fst p, lab)) t kr, s2))))"
 
 lemma kids_mono [partial_function_mono]:
@@ -523,8 +530,8 @@ definition pre :: "nat list \<Rightarrow> nat \<Rightarrow> pst \<Rightarrow> bo
 definition post :: "nat list \<Rightarrow> nat \<Rightarrow> mresult \<Rightarrow> nat call \<Rightarrow> pst \<Rightarrow> bool" where
   "post vs d0 r t s' \<longleftrightarrow> marks_ok (snd s') \<and> length (fst s') = N \<and> piece t = set vs
      \<and> (r = NegCycle \<longrightarrow> calls.throws E cw S (set vs) d0)
-     \<and> (\<forall>lab. r = Return lab \<longrightarrow> labels_ok vs lab \<and> recursion.wf U (\<lambda>v. mass ! v) L t
-          \<and> dpar t = min d0 (4 * length vs))"
+     \<and> recursion.wf U (\<lambda>v. mass ! v) L t \<and> dpar t = min d0 (4 * length vs)
+     \<and> (\<forall>lab. r = Return lab \<longrightarrow> labels_ok vs lab)"
 
 definition kids_post :: "nat \<Rightarrow> (nat list \<times> bool) list \<Rightarrow> kres \<Rightarrow> bool" where
   "kids_post d cover kr \<longleftrightarrow> (case kr of
@@ -532,8 +539,10 @@ definition kids_post :: "nat \<Rightarrow> (nat list \<times> bool) list \<Right
         \<and> (\<forall>t \<in> set ts. recursion.wf U (\<lambda>v. mass ! v) L t)
         \<and> map fst chs = filter (\<lambda>p. p \<noteq> []) (map fst cover)
         \<and> (\<forall>x \<in> set chs. labels_ok (fst x) (snd x))
-   | KNeg ts \<Rightarrow> \<exists>i<length cover. fst (cover ! i) \<noteq> []
-        \<and> calls.throws E cw S (set (fst (cover ! i))) (if snd (cover ! i) then d div 2 else d))"
+   | KNeg ts \<Rightarrow> list_all2 (\<lambda>t x. piece t = set (fst x) \<and> dpar t \<le> (if snd x then d div 2 else d)) ts cover
+        \<and> (\<forall>t \<in> set ts. recursion.wf U (\<lambda>v. mass ! v) L t)
+        \<and> (\<exists>i<length cover. fst (cover ! i) \<noteq> []
+        \<and> calls.throws E cw S (set (fst (cover ! i))) (if snd (cover ! i) then d div 2 else d)))"
 
 lemma leaf_wf: "P \<subseteq> U \<Longrightarrow> 1 \<le> d \<Longrightarrow> d \<le> 4 * card U \<Longrightarrow> recursion.wf U (\<lambda>v. mass ! v) L (Call P d [])"
 proof -
@@ -579,7 +588,7 @@ next
       then obtain i where "i < length cover" "fst (cover ! i) \<noteq> []"
         "calls.throws E cw S (set (fst (cover ! i))) (if snd (cover ! i) then d div 2 else d)"
         using k(4) by (auto simp: kids_post_def)
-      then show ?thesis using KNeg by (auto simp: kids_post_def intro!: exI[of _ "Suc i"])
+      then show ?thesis using KNeg k(4) lw True by (auto simp: kids_post_def x d'_def intro!: exI[of _ "Suc i"])
     qed
     then show ?thesis using ks k(2,3) by blast
   next
@@ -591,9 +600,21 @@ next
     show ?thesis
     proof (cases r)
       case NegCycle
-      have "kids potential d (x # cover) s = Some (KNeg [t], s1)" using c(1) ne NegCycle by (simp add: x d'_def)
-      moreover have "kids_post d (x # cover) (KNeg [t])"
-        using c(2) NegCycle ne by (auto simp: kids_post_def post_def x d'_def intro!: exI[of _ 0])
+      have leaves: "list_all2 (\<lambda>t x. piece t = set (fst x) \<and> dpar t \<le> (if snd x then d div 2 else d))
+              (cover_leaves d cover) cover"
+        unfolding cover_leaves_def by (simp add: list_all2_conv_all_nth case_prod_beta)
+      have wleaves: "\<forall>t \<in> set (cover_leaves d cover). recursion.wf U (\<lambda>v. mass ! v) L t"
+        proof (intro ballI)
+        fix t assume "t \<in> set (cover_leaves d cover)"
+        then obtain a b where ab: "(a,b) \<in> set cover" "t = Call (set a) (if b then d div 2 else d) []"
+          by (auto simp: cover_leaves_def)
+        have "set a \<subseteq> U" using Cons.prems(2) ab(1) by (auto dest!: bspec[where x="(a,b)"])
+        then show "recursion.wf U (\<lambda>v. mass ! v) L t" using d dU unfolding ab(2)
+          by (intro leaf_wf) auto
+      qed
+      have "kids potential d (x # cover) s = Some (KNeg (t # cover_leaves d cover), s1)" using c(1) ne NegCycle by (simp add: x d'_def)
+      moreover have "kids_post d (x # cover) (KNeg (t # cover_leaves d cover))"
+        using c(2) NegCycle ne leaves wleaves by (auto simp: kids_post_def post_def x d'_def intro!: exI[of _ 0])
       ultimately show ?thesis using s1 by blast
     next
       case (Return lab)
@@ -611,7 +632,7 @@ next
         then obtain i where "i < length cover" "fst (cover ! i) \<noteq> []"
           "calls.throws E cw S (set (fst (cover ! i))) (if snd (cover ! i) then d div 2 else d)"
           using k(4) by (auto simp: kids_post_def)
-        then show ?thesis using KNeg by (auto simp: kids_post_def intro!: exI[of _ "Suc i"])
+        then show ?thesis using KNeg k(4) pl by (auto simp: kids_post_def x d'_def intro!: exI[of _ "Suc i"])
       qed
       then show ?thesis using ks k(2,3) by blast
     qed
@@ -728,19 +749,19 @@ proof (induction "meas vs d0" arbitrary: vs d0 s rule: less_induct)
     then show "lab ! b \<le> lab ! a + cw (vs ! a) (vs ! b)" using rp(2) ab by (simp add: n_def)
   qed
   have post_triv: "marks_ok (snd (ix, m)) \<and> length (fst (ix, m)) = N" using pr(5) rp(1) by simp
+  have leaf: "R.wf (Call (set vs) d [])" by (rule leaf_wf[OF pr(2) d1 dU])
   show ?case
   proof (cases "gs_loop vs ix k (replicate n 0)")
     case GNeg
     then obtain r' Ls' chs' where g: "r' < k" "passes E cw (set vs) r' Ls' chs'" "Pc.floor_hit" using gl by blast
     have "C.throws (set vs) d0" using g npP fh by (intro C.in_pass[of "set vs" r' Ls' chs']) simp_all
-    then show ?thesis using GNeg pot post_triv by (simp add: post_def)
+    then show ?thesis using GNeg pot post_triv leaf by (simp add: post_def d_def n_def)
   next
     case (GDone lab)
     have g: "length lab = n" "\<forall>i<n. - 2 * int n \<le> lab ! i \<and> lab ! i \<le> 0" "feasible E cw (set vs) (Pc.lf lab)"
       using gl GDone by simp_all
     have l: "labels_ok vs lab" by (rule pos[OF g(1,2) fpos[OF g(3)]])
-    have "R.wf (Call (set vs) d [])" using leaf_wf[OF pr(2) d1 dU] by simp
-    then show ?thesis using GDone pot post_triv l by (simp add: post_def d_def n_def)
+    show ?thesis using leaf GDone pot post_triv l by (simp add: post_def d_def n_def)
   next
     case GMore
     obtain Ls chs where pk: "passes E cw (set vs) (C.np (set vs)) Ls chs" "\<forall>r'<C.np (set vs). chs r'"
@@ -749,7 +770,7 @@ proof (induction "meas vs d0" arbitrary: vs d0 s rule: less_induct)
     proof (cases "n \<le> 16 \<or> d < 2")
       case True
       have "C.throws (set vs) d0" using pk True cardP dP by (intro C.exit) simp_all
-      then show ?thesis using GMore True pot post_triv by (simp add: post_def)
+      then show ?thesis using GMore True pot post_triv leaf by (simp add: post_def d_def n_def)
     next
       case big: False
       have d2: "2 \<le> d" "16 < n" using big by auto
@@ -813,6 +834,18 @@ proof (induction "meas vs d0" arbitrary: vs d0 s rule: less_induct)
            | KOk chs ts \<Rightarrow> Some (merge_ctx.merge st0 to0 eid0 cst vs (region vs ix2) chs (128 * S),
                Call (set vs) d ts, (region vs ix2, m2)))"
         using pot GMore big sp kk(1) s2 by (simp add: Let_def)
+      have full: "R.wf (Call (set vs) d ts)"
+        if shape: "list_all2 (\<lambda>t x. piece t = set (fst x) \<and> dpar t \<le> (if snd x then d div 2 else d)) ts cover"
+          and sub: "\<forall>c\<in>set ts. R.wf c" for ts
+      proof (intro R.wf.intros)
+        show "set vs \<subseteq> U" "1 \<le> d" "d \<le> 4 * card U" by (rule pr(2), rule d1, rule dU)
+        have tl: "map piece ts = map (set \<circ> fst) cover"
+          "\<forall>i<length cover. dpar (ts ! i) \<le> (if snd (cover ! i) then d div 2 else d)"
+          using shape by (simp_all add: list_all2_conv_all_nth list_eq_iff_nth_eq)
+        show "ts = [] \<or> 2 \<le> d \<and> set vs \<noteq> {} \<and> (R.light_split (set vs) d ts \<or> R.heavy_split (set vs) d ts)"
+          using spl[OF tl] d2 pr(3) by simp
+        show "\<forall>c\<in>set ts. R.wf c" by (rule sub)
+      qed
       show ?thesis
       proof (cases kr)
         case (KNeg ts)
@@ -826,7 +859,8 @@ proof (induction "meas vs d0" arbitrary: vs d0 s rule: less_induct)
           show "C.throws (map (set \<circ> fst) cover ! i) (map (\<lambda>(_, half). if half then d div 2 else d) cover ! i)"
             using i(1,3) by (simp add: case_prod_beta)
         qed
-        then show ?thesis using pot2 KNeg kk(2,3) s2 by (simp add: post_def)
+        moreover have "R.wf (Call (set vs) d ts)" using kk(4) KNeg full[of ts] by (auto simp: kids_post_def)
+        ultimately show ?thesis using pot2 KNeg kk(2,3) s2 by (simp add: post_def d_def n_def)
       next
         case (KOk chs ts)
         have ko: "list_all2 (\<lambda>t x. piece t = set (fst x) \<and> dpar t \<le> (if snd x then d div 2 else d)) ts cover"
@@ -868,9 +902,7 @@ proof (induction "meas vs d0" arbitrary: vs d0 s rule: less_induct)
         have Mn: "M.n = n" "M.P = set vs" by (simp_all add: M.n_def M.P_def n_def)
         have pot3: "potential vs d0 s = Some (M.merge, Call (set vs) d ts, (ix3, m2))"
           using pot2 KOk by (simp add: ix3_def)
-        have tl: "map piece ts = map (set \<circ> fst) cover"
-          "\<forall>i<length cover. dpar (ts ! i) \<le> (if snd (cover ! i) then d div 2 else d)"
-          using ko(1) by (simp_all add: list_all2_conv_all_nth list_eq_iff_nth_eq)
+        note tree = full[OF ko(1,2)]
         show ?thesis
         proof (cases M.merge)
           case (Return lab)
@@ -887,14 +919,7 @@ proof (induction "meas vs d0" arbitrary: vs d0 s rule: less_induct)
               then show "lab ! b \<le> lab ! a + cw (vs ! a) (vs ! b)" using rp3(2) ab by (simp add: n_def)
             qed
           qed
-          have "R.wf (Call (set vs) d ts)"
-          proof (intro R.wf.intros)
-            show "set vs \<subseteq> U" "1 \<le> d" "d \<le> 4 * card U" by (rule pr(2), rule d1, rule dU)
-            show "ts = [] \<or> 2 \<le> d \<and> set vs \<noteq> {} \<and> (R.light_split (set vs) d ts \<or> R.heavy_split (set vs) d ts)"
-              using spl[OF tl] d2 pr(3) by simp
-            show "\<forall>c\<in>set ts. R.wf c" by (rule ko(2))
-          qed
-          then show ?thesis using pot3 Return kk(2) s2 rp3(1) lab by (simp add: post_def d_def n_def)
+          show ?thesis using tree pot3 Return kk(2) s2 rp3(1) lab by (simp add: post_def d_def n_def)
         next
           case NegCycle
           have cs': "M.cs' = nonempty (map (set \<circ> fst) cover)"
@@ -927,7 +952,7 @@ proof (induction "meas vs d0" arbitrary: vs d0 s rule: less_induct)
               using r(2) unfolding cap Mn(2) .
             show ?thesis by (rule C.merge_cap[OF pk nb vc r' c'])
           qed
-          then show ?thesis using pot3 NegCycle kk(2) s2 rp3(1) by (simp add: post_def)
+          then show ?thesis using tree pot3 NegCycle kk(2) s2 rp3(1) by (simp add: post_def d_def n_def)
         qed
       qed
     qed

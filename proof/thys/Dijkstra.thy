@@ -604,4 +604,24 @@ declare heap_push_impl_def [llvm_inline] heap_pop_impl_def [llvm_inline]
 
 export_llvm dijkstra_impl file "../generated/albf_dijkstra.ll"
 
+abbreviation "dijkstra_input n st to sc pr ni sti toi sci pri \<equiv>
+    vid_assn n ni ** array_assn vid_assn st sti ** array_assn vid_assn to toi
+    ** array_assn key_assn sc sci ** array_assn key_assn pr pri"
+
+abbreviation "dijkstra_post n st to sc pr \<equiv> \<lambda>(lab, fin).
+    length lab = n \<and> length fin = n \<and> (\<forall>v<n.
+    (fin ! v \<longleftrightarrow> reachable (rarcs n st to sc pr) 0 v) \<and>
+    (fin ! v \<longrightarrow> is_distance (rarcs n st to sc pr) 0 v (lab ! v)))"
+
+theorem dijkstra_impl_correct:
+  assumes pre: "dpre n st to sc pr"
+  shows "llvm_htriple
+    ($lift_acost (dijkstra_cost n (length to)) ** dijkstra_input n st to sc pr ni sti toi sci pri)
+    (dijkstra_impl ni sti toi sci pri)
+    (\<lambda>r. (EXS res. \<up>(dijkstra_post n st to sc pr res) **
+                  (array_assn key_assn \<times>\<^sub>a array_assn bool1_assn) res r)
+              ** dijkstra_input n st to sc pr ni sti toi sci pri)"
+  by (rule llvm_costed_refinement[OF dijkstra_impl.refine[to_hnr, unfolded APP_def hn_ctxt_def]
+         dijkstra_correct[OF pre]])
+
 end

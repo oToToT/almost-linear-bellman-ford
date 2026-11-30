@@ -10,8 +10,8 @@ session ALBF_Spec in spec = HOL +
 
 session ALBF_Math in math = HOL +
   description "
-    Plain-HOL facts about the solver's recursion: its volume, depth and per-round cost,
-    and why it never reports a negative cycle that is not there.
+    Correctness of the dense and sparse algorithms from the input edge list,
+    ball-search budgets and cost aggregation across all scaling rounds.
   "
   sessions
     "HOL-Library"
@@ -25,12 +25,32 @@ session ALBF_Math in math = HOL +
     Ball_Model
     Shell_Model
     Split_Model
+    Ball_Budget
+    Center_Budget
     Split_Valid
+    Split_Budget
     Dial_Model
     Merge_Model
+    Merge_Copy_Work
+    Merge_Closure_Work
     Merge_Valid
     Potential_Model
     Scaling_Model
+    Compact_Solver
+    Reachable_Compaction
+    DFS_Model
+    Adjacency_Rows
+    Stable_Rows
+    Merge_Incidence
+    Input_Graph
+    Coalesce_Row
+    Solver
+    Probe_Sweep_Model
+    Dense_Probe
+    Sparse_Solver
+    Public_Solver
+    DFS_Work
+    DFS_Frames
 
 session ALBF_Verified in thys = Isabelle_LLVM_Time +
   description "
@@ -48,3 +68,32 @@ session ALBF_Verified in thys = Isabelle_LLVM_Time +
     Ordered_Scan
     Heap
     Dijkstra
+    Ball
+    Ball_LLVM
+    Split_Ball
+    Shell_Cursor
+    Heavy_Search
+    Light_Trials
+    Light_Predicate
+    Light_Search
+    Light_Trial
+    Merge_Cursor
+    Build_Rows
+    Dial_Buckets
+    Merge_Buckets
+    Merge_Rounds
+    Merge_Children
+    Merge_Links
+    Merge_Pack
+    Merge_Region
+    Merge_Region_Work
+    Region_Scan
+    Probe_Sweep
+    Dense_Probe_LLVM
+    Public_Dense_Probe
+    Sparse_Index
+    Sparse_Row_Search
+    DFS_Vertices
+    DFS_Execute
+    DFS_Prepare
+    Compact_Edges

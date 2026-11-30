@@ -336,11 +336,16 @@ proof (rule scaled_restricted[where V = "{..<N}" and W = Wf and j = k and pr = "
   show "3 * int (card {..<N}) \<le> limit + 2" by (simp add: limit_def)
 qed
 
+definition round_tree :: "nat call \<Rightarrow> bool" where
+  "round_tree t \<longleftrightarrow> recursion.wf {..<N} (\<lambda>v. mass ! v) L t \<and> piece t = {..<N}"
+
 lemma sloop_ok:
   "red_ok k pr \<Longrightarrow> pbound t pr \<Longrightarrow> sok s \<Longrightarrow>
    fst (sloop (rev [0..<k]) pr s) \<noteq> SBug
    \<and> (\<forall>pr'. fst (sloop (rev [0..<k]) pr s) = SPrice pr' \<longrightarrow> red_ok 0 pr' \<and> pbound (t + k) pr')
-   \<and> (nonneg \<longrightarrow> fst (sloop (rev [0..<k]) pr s) \<noteq> SNeg)"
+   \<and> (nonneg \<longrightarrow> fst (sloop (rev [0..<k]) pr s) \<noteq> SNeg)
+   \<and> length (snd (sloop (rev [0..<k]) pr s)) \<le> k
+   \<and> list_all round_tree (snd (sloop (rev [0..<k]) pr s))"
 proof (induction k arbitrary: pr t s)
   case 0 then show ?case by simp
 next
@@ -365,6 +370,7 @@ next
     show ?thesis using r(1) by (cases r) (simp_all only: sloop.simps ru pr2_def[symmetric] Let_def c if_False,
       simp_all)
   qed
+  have tree: "round_tree t'" using r(2) unfolding P.post_def round_tree_def order(2) by blast
   show ?case
   proof (cases r)
     case NegCycle
@@ -375,7 +381,7 @@ next
         using P.potential_root[OF restricted_scale[OF nn cl] order(1) order(2) ne sk] by blast
       then show False using r(1) NegCycle s len_order by simp
     qed
-    then show ?thesis using sl NegCycle by simp
+    then show ?thesis using sl NegCycle tree by simp
   next
     case (Return corr)
     have po: "P.labels_ok order corr" "P.marks_ok (snd s')" "length (fst s') = N"
@@ -386,9 +392,9 @@ next
     note so = step_ok[OF Suc.prems(2) lo[unfolded pr2_def]]
     have sk': "sok s'" using po(2,3) by (simp add: sok_def)
     note IH = Suc.IH[OF so[folded pr2_def] sk']
-    have "fst (sloop (rev [0..<Suc k]) pr s) = fst (sloop (rev [0..<k]) (add_corr pr2 corr) s')"
-      using sl Return by (simp split: prod.splits)
-    then show ?thesis using IH by simp
+    obtain res ts where tail: "sloop (rev [0..<k]) (add_corr pr2 corr) s' = (res, ts)" by (cases "sloop (rev [0..<k]) (add_corr pr2 corr) s'")
+    have whole: "sloop (rev [0..<Suc k]) pr s = (res, t' # ts)" using sl Return tail by simp
+    show ?thesis using IH tree by (simp only: whole tail fst_conv snd_conv list_all_simps length_Cons) simp
   qed
 qed
 
@@ -475,6 +481,55 @@ theorem scaling_ok:
 proof -
   have "pbound 0 (replicate N 0)" by (simp add: pbound_def)
   then show ?thesis using sloop_ok[OF red0 _ sok0, of 0] by (simp add: scaling_def)
+qed
+
+lemma scaling_trees: "length (snd scaling) \<le> scales" "list_all round_tree (snd scaling)"
+proof -
+  have "pbound 0 (replicate N 0)" by (simp add: pbound_def)
+  then show "length (snd scaling) \<le> scales" "list_all round_tree (snd scaling)"
+    using sloop_ok[OF red0 _ sok0, of 0] by (simp_all add: scaling_def)
+qed
+
+text \<open>Sum the local work over all calls in all scales, including an interrupted last
+  scale. The volume is the number of compact vertices plus the sizes of both adjacency
+  arrays. The local cost premise is where the component implementation bounds enter.\<close>
+
+abbreviation "call_volume P \<equiv> sum (\<lambda>v. mass ! v) P"
+
+theorem scaling_recursion_cost:
+  fixes work :: "nat call \<Rightarrow> real" and K :: real
+  defines "V \<equiv> real (N + length to0 + length to1)"
+  assumes K: "0 \<le> K"
+    and local_work: "\<And>t s. t \<in> set (snd scaling) \<Longrightarrow> s \<in> subtrees t \<Longrightarrow>
+      work s \<le> K * (real (call_volume (piece s)) * log 2 (real (call_volume (piece s)))
+        + real (128 * S + 1) * (real (call_volume (piece s)) +
+                                (\<Sum>c\<leftarrow>children s. real (call_volume (piece c)))))"
+  shows "sum_list (map (tsum work) (snd scaling))
+     \<le> 127 * (K * (98307 * 9 * 429 / 384) * V * (log 2 V + 1)^2 * (log 2 (log 2 V + 1) + 1))"
+proof -
+  have mass_sum: "call_volume {..<N} = sum_list mass"
+    by (simp add: mass_def sum_list_sum_nth atLeast0LessThan)
+  interpret R: recursion "{..<N}" "\<lambda>v. mass ! v" L
+    unfolding L_def mass_sum[symmetric] by (rule code_log_mass) (simp_all add: mass_def)
+  let ?B = "K * (98307 * 9 * 429 / 384) * V * (log 2 V + 1)^2 * (log 2 (log 2 V + 1) + 1)"
+  have bound: "tsum work t \<le> ?B" if t: "t \<in> set (snd scaling)" for t
+  proof -
+    have tree: "R.wf t" "piece t = {..<N}" using scaling_trees(2) t by (auto simp: list_all_iff round_tree_def)
+    have lc: "L = max 1 (bits (R.vol {..<N} - 1))" by (simp add: R.vol_def L_def mass_sum)
+    show ?thesis using R.round_cost_code[OF lc tree K, of work] local_work[OF t]
+      by (simp add: R.vol_def mass_sum vol V_def S_def)
+  qed
+  have V1: "1 \<le> V" using sizes(1) by (simp add: V_def)
+  have log1: "0 \<le> log 2 V" using V1 by simp
+  have log2: "0 \<le> log 2 (log 2 V + 1)" using log1 by simp
+  have B: "0 \<le> ?B" using K V1 log1 log2 by (intro mult_nonneg_nonneg) simp_all
+  have const_sum: "sum_list (map (\<lambda>_. b) xs) = real (length xs) * b" for b :: real and xs :: "nat call list"
+    by (induction xs) (simp_all add: algebra_simps)
+  have "sum_list (map (tsum work) (snd scaling)) \<le> sum_list (map (\<lambda>_. ?B) (snd scaling))"
+    by (rule sum_list_mono) (rule bound)
+  also have "\<dots> = real (length (snd scaling)) * ?B" by (rule const_sum)
+  also have "\<dots> \<le> 127 * ?B" using order_trans[OF scaling_trees(1) scales_le] B by (intro mult_right_mono) simp_all
+  finally show ?thesis .
 qed
 
 text \<open>The final Dijkstra (lines 518--536) runs on the out-CSR with weights and prices.\<close>

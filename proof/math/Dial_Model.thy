@@ -431,7 +431,7 @@ definition entries :: "nat list list \<Rightarrow> nat" where
 
 definition dmeasure :: "dial_state \<Rightarrow> nat" where
   "dmeasure s = (case s of (key, bk, i) \<Rightarrow>
-     entries bk + sum (\<lambda>v. length (down ! v)) {v. v < K \<and> \<not> processed key bk i v} + (nb - i))"
+     entries bk + 2 * sum (\<lambda>v. length (down ! v)) {v. v < K \<and> \<not> processed key bk i v} + (nb - i))"
 
 lemma entries_upd: "j < length bk \<Longrightarrow> entries (bk[j := xs]) + length (bk ! j) = entries bk + length xs"
 proof (induction bk arbitrary: j)
@@ -515,9 +515,18 @@ qed
 
 lemma finite_unproc: "finite {v. v < K \<and> \<not> processed key bk i v}" by simp
 
-lemma dstep_measure:
+definition step_work :: "dial_state \<Rightarrow> nat" where
+  "step_work s = (case s of (key,bk,i) \<Rightarrow> Suc
+    (if bk!i = [] then 0 else let u = last (bk!i) in
+       if key!u = low + int i then length (down!u) else 0))"
+
+definition unscanned where
+  "unscanned = (\<lambda>(key,bk,i). sum (\<lambda>v. length (down!v)) {v. v<K \<and> \<not> processed key bk i v})"
+
+lemma dstep_charges:
   assumes I: "dinv (key, bk, i)" and i: "i < nb"
-  shows "dmeasure (dstep (key, bk, i)) < dmeasure (key, bk, i)"
+  shows "step_work (key,bk,i) + dmeasure (dstep (key, bk, i)) \<le> dmeasure (key, bk, i) \<and>
+     (step_work (key,bk,i) - 1) + unscanned (dstep (key,bk,i)) \<le> unscanned (key,bk,i)"
 proof -
   have I': "length key = K" "length bk = nb" "\<forall>j<nb. \<forall>v \<in> set (bk ! j). v < K"
     "\<forall>v<K. processed key bk i v \<longrightarrow> relaxed key v"
@@ -533,7 +542,7 @@ proof -
       by (auto simp: processed_def)
     then have "sum (\<lambda>v. length (down ! v)) {v. v < K \<and> \<not> processed key bk (Suc i) v}
         \<le> sum (\<lambda>v. length (down ! v)) {v. v < K \<and> \<not> processed key bk i v}" by (intro sum_mono2) simp_all
-    then show ?thesis using i by (simp add: ds dmeasure_def)
+    then show ?thesis using i True by (simp add: ds unscanned_def dmeasure_def step_work_def; arith)
   next
     case ne: False
     define u where "u = last (bk ! i)"
@@ -562,7 +571,7 @@ proof -
         using pu pr[of v] by (cases "v = u") simp_all
       then have "{v. v < K \<and> \<not> processed key bk1 i v} = {v. v < K \<and> \<not> processed key bk i v}"
         by simp
-      then show ?thesis using ent by (simp add: ds dmeasure_def)
+      then show ?thesis using ent ne False by (simp add: ds unscanned_def dmeasure_def step_work_def u_def lev_def Let_def)
     next
       case True
       obtain key' bk' where fo: "fold (relax_arc lev) (down ! u) (key, bk1) = (key', bk')"
@@ -609,10 +618,18 @@ proof -
           by (rule sum.remove[OF finite_unproc mem])
         then show ?thesis unfolding sets by simp
       qed
-      then show ?thesis using e1 ent by (simp add: ds dmeasure_def)
+      then show ?thesis using e1 ent ne True by (simp add: ds unscanned_def dmeasure_def step_work_def u_def lev_def Let_def; arith)
     qed
   qed
 qed
+
+lemmas dstep_work = dstep_charges[THEN conjunct1]
+lemmas dstep_unscanned = dstep_charges[THEN conjunct2]
+
+lemma dstep_measure:
+  assumes "dinv (key,bk,i)" "i < nb"
+  shows "dmeasure (dstep (key,bk,i)) < dmeasure (key,bk,i)"
+  using dstep_work[OF assms] by (simp add: step_work_def)
 
 definition push0 :: "nat \<Rightarrow> nat list list \<Rightarrow> nat list list" where
   "push0 v bk = bk[bucket_of (key0 ! v) := bk ! bucket_of (key0 ! v) @ [v]]"
@@ -674,6 +691,65 @@ proof -
     using f key0_len ent np mem ach key0_rng by auto
 qed
 
+text \<open>One unit per loop iteration and one per arc visited in its relaxation fold.
+  Initialization places one entry per copy into the buckets. The remaining work pays
+  two units per outgoing arc of every unprocessed copy, for its scan and a possible
+  later pop. This counts the work of a pass even with zero-length arcs and stale entries.\<close>
+
+lemma initial_work:
+  "dmeasure (key0,buckets0,0) \<le> nb + K + 2 * sum_list (map length down)"
+proof -
+  have count: "entries (fold push0 xs b) = entries b + length xs"
+    if "length b = nb" "\<forall>v\<in>set xs. v<K" for xs b
+    using that
+  proof (induction xs arbitrary: b)
+    case Nil then show ?case by simp
+  next
+    case (Cons v xs)
+    have v: "v<K" using Cons.prems by simp
+    have j: "bucket_of (key0!v) < length b"
+      using bucket_of_lt[of "key0!v"] key0_rng[OF v] Cons.prems(1) by simp
+    have add: "entries (push0 v b) = Suc (entries b)"
+      using entries_upd[OF j, of "b ! bucket_of (key0!v) @ [v]"]
+      by (simp add: push0_def)
+    have len: "length (push0 v b) = nb" using Cons.prems by (simp add: push0_def)
+    show ?case using Cons.prems by (simp add: Cons.IH[OF len] add)
+  qed
+  have init: "entries buckets0 = K" unfolding buckets0_alt
+    by (subst count) (simp_all add: entries_def)
+  have bound: "(\<Sum>v\<in>{v. v<K \<and> \<not> processed key0 buckets0 0 v}. length (down!v)) \<le>
+        (\<Sum>v<K. length (down!v))" by (intro sum_mono2) auto
+  have all: "(\<Sum>v<K. length (down!v)) = sum_list (map length down)"
+    by (simp add: sum_list_sum_nth down_len atLeast0LessThan)
+  show ?thesis using init bound all by (simp add: dmeasure_def; arith)
+qed
+
+fun pass_work :: "nat \<Rightarrow> dial_state \<Rightarrow> nat" where
+  "pass_work 0 s = 0"
+| "pass_work (Suc k) (key,bk,i) = (if i < nb then
+    step_work (key,bk,i) + pass_work k (dstep (key,bk,i)) else 0)"
+
+lemma pass_work_le: "dinv s \<Longrightarrow> pass_work k s \<le> dmeasure s"
+proof (induction k arbitrary: s)
+  case 0 then show ?case by simp
+next
+  case (Suc k)
+  obtain key bk i where s: "s = (key,bk,i)" by (cases s)
+  show ?case
+  proof (cases "i<nb")
+    case True
+    note I = Suc.prems[unfolded s]
+    show ?thesis using dstep_work[OF I True] Suc.IH[OF dstep_inv[OF I True]]
+      by (simp add: s True; arith)
+  next
+    case False then show ?thesis by (simp add: s)
+  qed
+qed
+
+theorem bucket_pass_work:
+  "pass_work k (key0,buckets0,0) \<le> nb + K + 2 * sum_list (map length down)"
+  by (rule order_trans[OF pass_work_le[OF dinit] initial_work])
+
 text \<open>The run ends with every key the least initial key plus walk length that reaches it.\<close>
 
 theorem drun_result:
@@ -720,6 +796,27 @@ proof -
   qed
   show ?thesis
     using s' e I'(1,3) low by (intro exI[of _ key] exI[of _ bk] exI[of _ i]) (fastforce)
+qed
+
+theorem drun_work:
+  defines "start \<equiv> (key0,buckets0,0)"
+  obtains k where "drun = Some ((dstep ^^ k) start)"
+    "\<forall>j<k. snd (snd ((dstep ^^ j) start)) < nb"
+    "nb \<le> snd (snd ((dstep ^^ k) start))"
+    "pass_work k start \<le> nb + K + 2 * sum_list (map length down)"
+proof -
+  let ?done = "\<lambda>k. \<not> (snd (snd ((dstep ^^ k) start)) < nb)"
+  have guard: "(\<lambda>(key,bk,i). i < nb) = (\<lambda>s::dial_state. snd (snd s) < nb)"
+    by auto
+  obtain t where "drun = Some t" using drun_result by blast
+  then have ex: "\<exists>k. ?done k"
+    by (auto simp: drun_def start_def guard while_option_def split: if_splits)
+  let ?k = "LEAST k. ?done k"
+  have stop: "?done ?k" using ex by (rule exE) (erule LeastI)
+  have before: "\<forall>j<?k. \<not> ?done j" by (metis not_less_Least)
+  have answer: "drun = Some ((dstep ^^ ?k) start)"
+    unfolding drun_def guard while_option_def start_def[symmetric] by (simp only: if_P[OF ex])
+  show thesis by (rule that[OF answer]) (use before stop bucket_pass_work[of ?k] in \<open>simp_all add: start_def\<close>)
 qed
 
 end

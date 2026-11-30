@@ -7,14 +7,24 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
+#include <map>
 #include <numeric>
+#include <optional>
 #include <queue>
 #include <random>
 #include <stdexcept>
 #include <vector>
+#include "verified_probe_abi.hpp"
+#include "verified_index_abi.hpp"
 
 extern "C" {
 #include "albf_bits.h"
+#include "albf_bucket_closure.h"
+#include "albf_heavy_shell.h"
+#include "albf_light_trial.h"
+#include "albf_merge_cursor.h"
+#include "albf_region_scan.h"
+#include "albf_rows.h"
 
 // thys/Ordered_Scan.thy exports this without a header: its result holds a
 // 128-bit array. LLVM returns { i128*, i1 }, which matches this struct.
@@ -37,12 +47,206 @@ struct albf_dijkstra_result {
 };
 albf_dijkstra_result Dijkstra_dijkstra_impl(int64_t n, int64_t *st, int64_t *to, albf_i256 *sc,
                                             albf_i256 *pr);
+
+// Split_Ball.split_ball_into stores the result in caller-owned memory.
+struct albf_ball_result {
+  int64_t *labels;
+  int64_t *seen;
+  int64_t epoch;
+  int64_t *keys;
+  int64_t *vertices;
+  int64_t count;
+  bool stopped;
+  int64_t stopping_key;
+};
+void albf_ball(int64_t n, int64_t *st, int64_t *to, int64_t *eid, int64_t *cost, int64_t *mass,
+               int64_t cap, int64_t epoch, int64_t *member, int64_t region, int64_t *banned,
+               int64_t excluded, int64_t center, int64_t budget, int64_t *labels, int64_t *seen,
+               albf_ball_result *out);
 }
 
 namespace {
 
 void check(bool ok, const char *message) {
   if (!ok) throw std::runtime_error(message);
+}
+
+void test_dense_probe() {
+  using Labels = std::vector<std::optional<int64_t>>;
+  const auto run = [](int64_t n, int64_t source, const std::vector<albf::Edge> &edges,
+                      const std::optional<Labels> &expected) {
+    albf_probe_result r{};
+    albf_dense_probe(n, edges.size(), source, edges.data(), &r);
+    check(r.solved == expected.has_value(), "dense probe acceptance differs");
+    if (expected) {
+      check(expected->size() == static_cast<std::size_t>(n), "dense probe fixture length differs");
+      for (int64_t v = 0; v < n; ++v) {
+        check(r.reached[v] == (*expected)[v].has_value(), "dense probe reachability differs");
+        if (r.reached[v]) check(r.labels[v] == *(*expected)[v], "dense probe distance differs");
+      }
+    }
+    if (n - 1 > static_cast<int64_t>(edges.size()))
+      check(!r.labels && !r.reached, "ineligible dense probe allocated arrays");
+    std::free(r.labels);
+    std::free(r.reached);
+  };
+  run(1, 0, {}, Labels{0});
+  run(int64_t{1} << 60, 0, {}, std::nullopt);
+  run(4, 2, {{1,0,-1}, {2,1,INT64_MAX}, {3,3,-1}},
+      Labels{INT64_MAX - 1, INT64_MAX, 0, std::nullopt});
+  run(3, 0, {{0,1,INT64_MIN}, {1,2,0}}, Labels{0, INT64_MIN, INT64_MIN});
+  run(3, 0, {{0,1,INT64_MAX}, {0,2,1}, {1,2,1}}, std::nullopt);
+  run(3, 0, {{0,1,INT64_MIN}, {1,2,-1}}, std::nullopt);
+  run(2, 0, {{0,1,2}, {0,1,1}, {1,1,-1}}, std::nullopt);
+  // The third sweep discovers vertex 3. Certifying it would require a fourth.
+  run(4, 0, {{1,2,1}, {2,3,1}, {0,1,1}}, std::nullopt);
+}
+
+void test_sparse_index() {
+  const std::vector<uint64_t> vertices = {
+    0, 1, 97, UINT32_MAX, uint64_t{1} << 32, uint64_t{1} << 63, UINT64_MAX - 1, UINT64_MAX
+  };
+  std::mt19937_64 random(3913);
+  for (const std::size_t count : {0, 1, 15, 16, 17, 255, 2048}) {
+    std::vector<albf::Edge> edges;
+    for (std::size_t i = 0; i < count; ++i)
+      edges.push_back({vertices[random() % vertices.size()], random(), static_cast<int64_t>(i)});
+    auto *index = albf_sparse_index(edges.data(), count);
+    const auto check_row = [&](uint64_t vertex) {
+      albf_row_range range{};
+      albf_sparse_row(index, count, vertex, &range);
+      int64_t before = 0;
+      std::vector<std::size_t> expected;
+      for (std::size_t i = 0; i < count; ++i) {
+        before += edges[i].from < vertex;
+        if (edges[i].from == vertex) expected.push_back(i);
+      }
+      check(range.first == before && range.last == before + static_cast<int64_t>(expected.size()),
+            "sparse row endpoints differ");
+      for (std::size_t j = 0; j < expected.size(); ++j)
+        check(index[range.first + j] == (IndexKey{vertex} << 64) + expected[j],
+              "sparse row lost insertion order or truncated a vertex ID");
+    };
+    for (auto v : vertices) check_row(v);
+    check_row(96);
+    check_row(UINT64_MAX - 2);
+    std::free(index);
+  }
+}
+
+void test_dfs_vertices() {
+  std::mt19937_64 random(7237);
+  const uint64_t sources[] = {0, uint64_t{1} << 63, UINT64_MAX};
+  for (const std::size_t count : {0, 1, 16, 17, 255, 2048}) {
+    for (const uint64_t source : sources) {
+      std::vector<albf::Edge> edges;
+      std::vector<uint64_t> expected{source};
+      for (std::size_t i = 0; i < count; ++i) {
+        uint64_t head = random();
+        if (i % 4 == 0) head = source;
+        if (i % 4 == 1) head = UINT64_MAX;
+        edges.push_back({source, head, 0});
+        expected.push_back(head);
+      }
+      std::sort(expected.begin(), expected.end());
+      auto *directory = albf_dfs_vertices(edges.data(), count, source);
+      check(std::equal(expected.begin(), expected.end(), directory), "DFS vertex directory differs");
+      const auto check_slot = [&](uint64_t vertex) {
+        const auto slot = std::lower_bound(expected.begin(), expected.end(), vertex) - expected.begin();
+        check(albf_vertex_slot(directory, expected.size(), vertex) == slot, "DFS vertex slot differs");
+      };
+      for (auto vertex : expected) check_slot(vertex);
+      check_slot(1);
+      check_slot(UINT64_MAX);
+      std::free(directory);
+    }
+  }
+}
+
+void check_traversal(const std::vector<albf::Edge>& edges, uint64_t source,
+                     const std::vector<uint64_t>& discovery, const std::vector<uint64_t>& finish) {
+  const auto m = static_cast<int64_t>(edges.size());
+  albf_prepared_graph graph{};
+  albf_prepare_graph(edges.data(), m, source, &graph);
+  albf_prepared_dfs standalone{};
+  albf_prepare_dfs(edges.data(), m, source, &standalone);
+  std::vector<IndexKey> keys;
+  for (std::size_t i = 0; i < edges.size(); ++i)
+    keys.push_back((IndexKey{edges[i].from} << 64) + i);
+  std::sort(keys.begin(), keys.end());
+  for (const auto *prepared : {&standalone, &graph.dfs}) {
+    const auto& result = prepared->traversal;
+    const auto *dir = prepared->directory;
+    check(std::equal(keys.begin(), keys.end(), prepared->keys), "DFS returned the wrong edge index");
+    check(result.count == static_cast<int64_t>(discovery.size()), "DFS reachable count differs");
+    check(std::equal(discovery.begin(), discovery.end(), result.discovery), "DFS discovery order differs");
+    check(std::equal(finish.begin(), finish.end(), result.finish), "DFS finish order differs");
+    std::vector<int64_t> marks(m + 1, 0);
+    for (std::size_t i = 0; i < discovery.size(); ++i) {
+      const auto slot = std::lower_bound(dir, dir + m + 1, discovery[i]) - dir;
+      check(slot <= m && dir[slot] == discovery[i], "DFS directory is missing a reachable vertex");
+      marks[slot] = static_cast<int64_t>(i + 1);
+    }
+    check(std::equal(marks.begin(), marks.end(), result.marks), "DFS compact IDs differ");
+    std::free(result.marks);
+    std::free(result.finish);
+    std::free(result.discovery);
+    std::free(prepared->directory);
+    std::free(prepared->keys);
+  }
+  std::map<uint64_t, size_t> compact_id;
+  for (size_t i = 0; i < discovery.size(); ++i) compact_id.emplace(discovery[i], i);
+  std::vector<std::vector<albf::Edge>> rows(discovery.size());
+  std::map<std::pair<size_t, size_t>, size_t> positions;
+  for (const auto& edge : edges) {
+    const auto tail = compact_id.find(edge.from);
+    if (tail == compact_id.end()) continue;
+    const auto u = tail->second, v = compact_id.at(edge.to);
+    auto& row = rows[u];
+    const auto [pos, fresh] = positions.emplace(std::make_pair(u, v), row.size());
+    if (fresh) row.push_back({u, v, edge.weight});
+    else row[pos->second].weight = std::min(row[pos->second].weight, edge.weight);
+  }
+  size_t j = 0;
+  check(graph.arcs.count == static_cast<int64_t>(positions.size()), "Compact edge count differs");
+  for (const auto& row : rows) {
+    for (const auto& expected : row) {
+      const auto& actual = graph.arcs.data[j++];
+      check(actual.from == expected.from && actual.to == expected.to && actual.weight == expected.weight,
+            "Compact edge order, endpoints or minimum weight differ");
+    }
+  }
+  std::free(graph.arcs.data);
+}
+
+void test_dfs_traverse() {
+  check_traversal({{8, 3, INT64_MAX}, {3, 3, 42}, {8, 8, 7}, {8, 3, INT64_MIN},
+                   {8, 3, 0}, {3, 8, -4}, {9, 8, -1}}, 8, {8, 3}, {3, 8});
+  const std::vector<uint64_t> ids{0, 7, 91, uint64_t{1} << 63, UINT64_MAX - 1, UINT64_MAX};
+  std::mt19937_64 rng(725);
+  for (unsigned sample = 0; sample < 128; ++sample) {
+    std::vector<albf::Edge> edges;
+    const auto count = sample % 32;
+    for (unsigned i = 0; i < count; ++i)
+      edges.push_back({ids[rng() % ids.size()], ids[rng() % ids.size()], static_cast<int64_t>(rng() % 101) - 50});
+    const auto source = ids[rng() % ids.size()];
+    std::vector<uint64_t> discovery, finish;
+    const auto visit = [&](const auto& self, uint64_t v) -> void {
+      if (std::find(discovery.begin(), discovery.end(), v) != discovery.end()) return;
+      discovery.push_back(v);
+      for (const auto& edge : edges)
+        if (edge.from == v) self(self, edge.to);
+      finish.push_back(v);
+    };
+    visit(visit, source);
+    check_traversal(edges, source, discovery, finish);
+  }
+  // Every frame stays live until the far end of the chain is discovered.
+  std::vector<albf::Edge> edges;
+  std::vector<uint64_t> path(65536);
+  std::iota(path.begin(), path.end(), uint64_t{1} << 63);
+  for (std::size_t i = 1; i < path.size(); ++i) edges.push_back({path[i - 1], path[i], -1});
+  check_traversal(edges, path.front(), path, {path.rbegin(), path.rend()});
 }
 
 // The unverified helper from src/almost_linear.cpp, copied verbatim.
@@ -102,6 +306,15 @@ ScanResult scan_reference(const std::vector<int64_t> &st, const std::vector<int6
 }
 
 void test_scan() {
+  {
+    int64_t st[] = {0, 1, 2, 2}, to[] = {1, 2}, order[] = {0, 1, 2};
+    int64_t w[] = {INT64_MIN, INT64_MIN};
+    const auto got = Ordered_Scan_scan_impl(3, st, to, w, order);
+    check(got.ok && got.labels[1] == INT64_MIN &&
+              got.labels[2] == static_cast<__int128>(INT64_MIN) * 2,
+          "scan lost the signed minimum when widening a path weight");
+    std::free(got.labels);
+  }
   std::mt19937_64 random(20261129);
   int passed = 0;
   for (int round = 0; round < 3000; ++round) {
@@ -255,13 +468,720 @@ void test_dijkstra() {
   check(reached > 10000, "too few reached vertices to be a meaningful test");
 }
 
+void check_rows(int64_t n, const std::vector<int64_t>& keys, const std::vector<int64_t>& values,
+                albf_row_result result) {
+  std::vector<int64_t> expected_ids(keys.size());
+  std::iota(expected_ids.begin(), expected_ids.end(), 0);
+  std::stable_sort(expected_ids.begin(), expected_ids.end(), [&](int64_t a, int64_t b) {
+    return keys[a] < keys[b];
+  });
+  std::vector<int64_t> offsets(n + 1);
+  for (auto key : keys) ++offsets[key + 1];
+  std::partial_sum(offsets.begin(), offsets.end(), offsets.begin());
+  check(std::equal(offsets.begin(), offsets.end(), result.offsets), "incorrect row offsets");
+  for (size_t p = 0; p < keys.size(); ++p) {
+    check(result.entries.ids[p] == expected_ids[p], "row lost stable input order");
+    check(result.entries.values[p] == values[expected_ids[p]], "row payload differs");
+  }
+}
+
+void free_rows(albf_row_result result) {
+  std::free(result.offsets);
+  std::free(result.entries.ids);
+  std::free(result.entries.values);
+}
+
+void free_copy_result(albf_copy_result result) {
+  std::free(result.output.data.copies.parents);
+  std::free(result.output.data.copies.offsets);
+  free_rows(result.output.data.rows);
+}
+
+struct PackedLinks {
+  std::vector<int64_t> starts;
+  std::vector<albf_bucket_arc> arcs;
+};
+
+albf_owned_region_edge* owned_region_edges(const std::vector<albf_physical_arc>& edges) {
+  if (edges.empty()) return nullptr;
+  auto *owned = static_cast<albf_owned_region_edge*>(std::malloc(edges.size() * sizeof(albf_owned_region_edge)));
+  check(owned != nullptr, "region edge allocation failed");
+  for (size_t i = 0; i < edges.size(); ++i)
+    owned[i] = {edges[i].tail, {edges[i].edge.head, edges[i].edge.cost_plus_two}};
+  return owned;
+}
+
+PackedLinks check_copy_edges(const albf_copy_result& prepared, std::vector<albf_physical_arc>& edges) {
+  const auto& rows = prepared.output.data.rows;
+  const auto k = prepared.output.sizes.count;
+  auto *offsets = prepared.output.data.copies.offsets;
+  std::vector<std::vector<albf_bucket_arc>> expected(k);
+  for (const auto& edge : edges) {
+    const auto u = edge.tail, v = edge.edge.head;
+    for (auto p = rows.offsets[u]; p < rows.offsets[u + 1]; ++p) {
+      auto cut = rows.offsets[v];
+      while (cut < rows.offsets[v + 1] && rows.entries.values[cut] <= rows.entries.values[p]) ++cut;
+      if (cut == rows.offsets[v]) continue;
+      const auto src = rows.entries.ids[p], dst = rows.entries.ids[cut - 1];
+      const __int128 length = static_cast<__int128>(edge.edge.cost_plus_two) - 2 + offsets[src] - offsets[dst];
+      check(0 <= length && length <= INT64_MAX, "copy edge fixture length out of range");
+      expected[src].push_back({dst, static_cast<int64_t>(length)});
+    }
+  }
+
+  std::vector<int64_t> cuts(k), positions(k);
+  auto pass = [&](auto kernel, albf_bucket_arc *links) {
+    for (size_t i = 0; i < edges.size(); ++i) {
+      albf_link_buffers out{};
+      kernel(rows.offsets, rows.entries.ids, rows.entries.values, offsets, edges.data(), i,
+             cuts.data(), positions.data(), links, &out);
+      check(out.cuts == cuts.data() && out.buffers.positions == positions.data() &&
+            out.buffers.links == links, "copy edge buffer ownership changed");
+    }
+  };
+  pass(albf_count_copy_edge, nullptr);
+  PackedLinks graph;
+  graph.starts.push_back(0);
+  for (int64_t c = 0; c < k; ++c) {
+    check(positions[c] == static_cast<int64_t>(expected[c].size()), "incorrect copy row size");
+    graph.starts.push_back(graph.starts.back() + positions[c]);
+    positions[c] = graph.starts[c];
+  }
+  graph.arcs.resize(graph.starts.back());
+  pass(albf_write_copy_edge, graph.arcs.data());
+  albf_packed_links packed{};
+  albf_pack_links(rows.offsets, rows.entries.ids, rows.entries.values, offsets, edges.data(),
+                  k, edges.size(), &packed);
+  check(std::equal(graph.starts.begin(), graph.starts.end(), packed.starts), "packed copy row offsets differ");
+  for (int64_t c = 0; c < k; ++c) {
+    check(positions[c] == graph.starts[c + 1], "incorrect final copy row position");
+    for (size_t i = 0; i < expected[c].size(); ++i) {
+      const auto& arc = graph.arcs[graph.starts[c] + i];
+      check(arc.vertex == expected[c][i].vertex && arc.length == expected[c][i].length,
+            "wrong target, length or order in copy row");
+      const auto& native = packed.links[packed.starts[c] + i];
+      check(native.vertex == arc.vertex && native.length == arc.length, "packed copy links differ");
+    }
+  }
+  std::free(packed.starts);
+  std::free(packed.links);
+  return graph;
+}
+
+void test_child_copies() {
+  std::mt19937_64 rng(9742);
+  for (int64_t n = 0; n <= 24; ++n) {
+    std::vector<int64_t> index(2 * n + 1, n), vertices(n);
+    for (int64_t u = 0; u < n; ++u) {
+      vertices[u] = 2 * (n - 1 - u);
+      index[vertices[u]] = u;
+    }
+    const int64_t m = n < 2 ? 0 : 1 + rng() % 18;
+    std::vector<std::vector<int64_t>> child_vertices(m), levels(m);
+    std::vector<albf_solved_child> children;
+    std::vector<int64_t> parents, colours, offsets;
+    int64_t shift = 0;
+    for (int64_t j = 0; j < m; ++j) {
+      std::shuffle(vertices.begin(), vertices.end(), rng);
+      const int64_t len = 1 + rng() % n;
+      const int64_t zero = j == 0 ? INT64_MAX : 2 * len + rng() % 500;
+      child_vertices[j].assign(vertices.begin(), vertices.begin() + len);
+      shift += 2 * len + 2;
+      for (int64_t a = 0; a < len; ++a) {
+        const int64_t debt = a == 0 ? 2 * len : rng() % (2 * len + 1);
+        levels[j].push_back(zero - debt);
+        parents.push_back(index[child_vertices[j][a]]);
+        colours.push_back(j);
+        offsets.push_back(shift - debt);
+      }
+      children.push_back({{len, zero}, {child_vertices[j].data(), levels[j].data()}});
+    }
+    const auto original_children = children;
+    albf_copy_result result{};
+    albf_prepare_copies(children.data(), index.data(), n, m, &result);
+    check(result.children == children.data(), "child directory pointer changed");
+    for (int64_t j = 0; j < m; ++j) {
+      const auto& before = original_children[j];
+      const auto& after = children[j];
+      check(after.shape.size == before.shape.size && after.shape.zero_level == before.shape.zero_level &&
+            after.buffers.vertices == before.buffers.vertices && after.buffers.levels == before.buffers.levels,
+            "solved child descriptor changed");
+    }
+    const auto& out = result.output;
+    check(out.sizes.count == static_cast<int64_t>(parents.size()) &&
+          out.sizes.buckets == 1 + 2 * n + shift, "wrong copy or bucket count");
+    check(std::equal(parents.begin(), parents.end(), out.data.copies.parents) &&
+          std::equal(offsets.begin(), offsets.end(), out.data.copies.offsets), "wrong parent or copy offset");
+    check_rows(n, parents, colours, out.data.rows);
+    std::vector<albf_physical_arc> edges;
+    for (int64_t u = 0; u < n; ++u) {
+      edges.push_back({u, {u, INT64_MAX}});
+      for (int64_t v = 0; v < n; ++v) {
+        if (rng() % 3 == 0) edges.push_back({u, {v, shift + 2}});
+      }
+    }
+    check_copy_edges(result, edges);
+    albf_child_merge_result merged{};
+    albf_merge_children(children.data(), index.data(), n, m, owned_region_edges(edges),
+                        edges.size(), n, &merged);
+    check(merged.children == children.data() && merged.output.answer.success &&
+          merged.output.zero_level == out.sizes.buckets - 1, "wrong combined positive merge status");
+    for (int64_t u = 0; u < n; ++u)
+      check(merged.output.answer.levels[u] == merged.output.zero_level, "positive merge changed a zero label");
+    std::free(merged.output.answer.levels);
+    free_copy_result(result);
+  }
+}
+
+void test_heavy_shell() {
+  auto compare = [](std::vector<int64_t> keys, std::vector<int64_t> vertices, std::vector<int64_t> mass,
+                    int64_t q, int64_t d, int64_t h, int64_t total) {
+    albf_heavy_shell_result result{};
+    albf_heavy_shell(keys.data(), vertices.data(), mass.data(), q, d, h, total, &result);
+    const auto end = keys.begin() + q;
+    auto core = std::upper_bound(keys.begin(), end, d / 64) - keys.begin();
+    for (int64_t j = 1; j <= h; ++j) {
+      const auto radius = static_cast<int64_t>(static_cast<__int128>(d) * (h + j) / (64 * h));
+      const auto pad = std::upper_bound(keys.begin(), end, radius) - keys.begin();
+      int64_t growth = 0;
+      for (auto i = core; i < pad; ++i) growth += mass[vertices[i]];
+      if (growth <= total / h) {
+        check(result.found == 1 && result.counts.core == core && result.counts.pad == pad,
+              "wrong heavy-shell prefix counts");
+        return;
+      }
+      core = pad;
+    }
+    check(result.found == 0, "unexpected heavy shell");
+  };
+  compare({}, {}, {}, 0, 0, 1, 0);
+  // Each integer radius up to the last consumes a point whose mass exceeds the threshold.
+  compare({4, 5, 6, 7, 8}, {4, 3, 2, 1, 0}, {1, 8, 8, 8, 1}, 5, 256, 4, 4);
+  compare({4, 5, 6, 7, 8}, {4, 3, 2, 1, 0}, {8, 8, 8, 8, 1}, 5, 256, 4, 4);
+  // The product that defines the radius exceeds 64 bits. Repeated boundary keys enter together.
+  constexpr int64_t d = INT64_MAX;
+  constexpr int64_t h = 384 * 64;
+  const auto first = static_cast<int64_t>(static_cast<__int128>(d) * (h + 1) / (64 * h));
+  compare({0, d / 64, first, first, first + 1, 0}, {3, 2, 2, 1, 0, INT64_MAX},
+          {1, 1, 1, 1}, 5, d, h, 2 * h);
+}
+
+void test_region_scan() {
+  using Edge = std::pair<int64_t, int64_t>;
+  std::mt19937 rng(4107);
+  for (int64_t n : {0, 1, 3, 16, 17, 49}) {
+    const auto universe = 2 * n + 1;
+    std::vector<int64_t> vertices(n), workspace(universe);
+    for (int64_t u = 0; u < n; ++u) vertices[u] = 2 * u;
+    std::shuffle(vertices.begin(), vertices.end(), rng);
+    for (int64_t v = 0; v < universe; ++v) workspace[v] = v % 3 ? INT64_MAX : 0;
+    for (int fixture = 0; fixture < 7; ++fixture) {
+      std::vector<std::vector<Edge>> internal(n), global(universe);
+      for (int64_t u = 0; u < n; ++u) {
+        if (fixture == 0 && u + 1 < n) internal[u].emplace_back(u + 1, -2);
+        if (fixture == 1 && u > 0) internal[u].emplace_back(u - 1, -2);
+        if (fixture == 2 && u == 0) internal[u].emplace_back(0, -1);
+        if (fixture == 3 && u == 0) internal[u].emplace_back(0, INT64_MAX - 2);
+        if (fixture == 4) internal[u].emplace_back((u + 1) % n, -2);
+        if (fixture >= 5)
+          for (int64_t v = 0; v < n; ++v)
+            if (rng() % 9 == 0) internal[u].emplace_back(v, static_cast<int>(rng() % 6) - 2);
+        global[vertices[u]].emplace_back(vertices[u] + 1, -2);
+        for (auto [v, w] : internal[u]) global[vertices[u]].emplace_back(vertices[v], w);
+      }
+      std::vector<int64_t> starts{0}, heads, ids, costs;
+      for (const auto& row : global) {
+        for (auto [v, w] : row) {
+          heads.push_back(v);
+          costs.push_back(w);
+        }
+        starts.push_back(heads.size());
+      }
+      for (size_t e = costs.size(); e > 0; --e) ids.push_back(e - 1);
+      std::reverse(costs.begin(), costs.end());
+      for (int64_t d : {0, 1, 2, 32}) {
+        std::vector<int64_t> labels(n);
+        int status = 2;
+        for (int pass = 0; pass < (n <= 16 ? n : 2) && status == 2; ++pass) {
+          bool changed = false;
+          for (int64_t u = 0; u < n && status == 2; ++u) {
+            for (auto [v, w] : internal[u]) {
+              const auto next = labels[u] + w;
+              if (next < -2 * n) { status = 0; break; }
+              if (next < labels[v]) { labels[v] = next; changed = true; }
+            }
+          }
+          if (status == 2 && !changed) status = 1;
+        }
+        if (status == 2 && (n <= 16 || d < 2)) status = 0;
+        auto expected_index = workspace;
+        for (int64_t u = 0; u < n; ++u) expected_index[vertices[u]] = u;
+        albf_region_scan_result result{};
+        albf_region_scan(vertices.data(), n, workspace.data(), starts.data(), heads.data(), ids.data(),
+                         costs.data(), d, &result);
+        check(result.index == workspace.data() && workspace == expected_index, "wrong preliminary scan index");
+        check(result.output.zero_level == 2 * n && result.output.answer.status == status, "wrong preliminary scan decision");
+        for (int64_t u = 0; u < n; ++u) {
+          const auto level = result.output.answer.levels[u];
+          check(level >= 0 && level <= 2 * n, "preliminary scan level outside floor");
+          if (status == 1) check(level - 2 * n == labels[u], "wrong preliminary scan label");
+        }
+        std::free(result.output.answer.levels);
+      }
+    }
+  }
+}
+
+void test_region_merge() {
+  // The region order maps the path 4 -> 1 -> 3 to local IDs 0 -> 1 -> 2.
+  // Both excluded heads have stale index entries. Vertex 0 has a negative loop.
+  int64_t vertices[]{4, 1, 3}, index[]{1, 99, INT64_MAX, 62, 7};
+  int64_t starts[]{0, 1, 3, 3, 5, 8}, heads[]{0, 0, 3, 2, 3, 2, 1, 3};
+  int64_t ids[]{6, 1, 7, 0, 2, 5, 4, 3}, costs[]{-2, -2, 0, INT64_MAX - 2, -1, -2, -1, -1};
+  int64_t left[]{4, 1}, right[]{1, 3}, left_levels[]{8, 7}, right_levels[]{13, 12};
+  albf_solved_child children[]{{{2, 8}, {left, left_levels}}, {{2, 13}, {right, right_levels}}};
+  albf_region_merge_result result{};
+  albf_merge_region(vertices, 3, index, starts, heads, ids, costs, children, 2, 2, &result);
+  const int64_t expected_index[]{1, 1, INT64_MAX, 2, 0}, expected_levels[]{18, 17, 16};
+  check(result.index == index && std::equal(index, index + 5, expected_index), "wrong region index");
+  check(result.merge.children == children && result.merge.output.zero_level == 18 &&
+        result.merge.output.answer.success &&
+        std::equal(expected_levels, expected_levels + 3, result.merge.output.answer.levels),
+        "wrong labels from global adjacency and overlapping children");
+  std::free(result.merge.output.answer.levels);
+
+  int64_t one[]{0};
+  albf_merge_region(one, 1, index, starts, heads, ids, costs, nullptr, 0, 0, &result);
+  check(index[0] == 0 && !result.merge.output.answer.success, "region missed a negative self-loop");
+  std::free(result.merge.output.answer.levels);
+  albf_merge_region(nullptr, 0, index, starts, heads, ids, costs, nullptr, 0, 0, &result);
+  check(result.index == index && result.merge.output.answer.success && result.merge.output.zero_level == 0,
+        "wrong empty region result");
+  std::free(result.merge.output.answer.levels);
+}
+
+void test_row_builders() {
+  std::mt19937 rng(3719);
+  for (int64_t n : {0, 1, 2, 11, 64}) {
+    for (int64_t m : {0, 1, 9, 257}) {
+      if (n == 0 && m != 0) continue;
+      std::vector<int64_t> sources(m), targets(m);
+      for (int64_t i = 0; i < m; ++i) {
+        sources[i] = i % 3 == 0 ? 0 : rng() % n;
+        targets[i] = i % 5 == 0 ? sources[i] : rng() % n;
+      }
+      albf_adjacency_result graph{};
+      albf_compact_adjacency(n, m, sources.data(), targets.data(), &graph);
+      check_rows(n, sources, targets, graph.forward);
+      check_rows(n, targets, sources, graph.reverse);
+      free_rows(graph.forward);
+      free_rows(graph.reverse);
+    }
+  }
+
+  // Colours arrive in child order. Pack them and pass the returned slices directly to merge.
+  std::vector<int64_t> vertices = {1, 2, 2, 1, 2, 1}, colours = {0, 0, 1, 2, 2, 3};
+  albf_row_result copies{};
+  albf_rows(4, vertices.size(), vertices.data(), colours.data(), &copies);
+  check_rows(4, vertices, colours, copies);
+  std::vector<int64_t> cuts(vertices.size());
+  albf_merge_cursor(copies.entries.values, copies.offsets[1], copies.offsets[2],
+                    copies.offsets[2], copies.offsets[3], cuts.data());
+  std::vector<int64_t> expected_targets = {1, 4, 4};
+  for (size_t i = 0; i < expected_targets.size(); ++i) {
+    check(cuts[i] > copies.offsets[2] && cuts[i] <= copies.offsets[3], "invalid destination cut");
+    check(copies.entries.ids[cuts[i] - 1] == expected_targets[i], "incorrect merge target copy");
+  }
+  free_rows(copies);
+}
+
+void check_bucket_closure(std::vector<std::vector<albf_bucket_arc>> rows, int64_t buckets,
+                          std::vector<int64_t> initial) {
+  std::vector<int64_t> offsets{0};
+  std::vector<albf_bucket_arc> arcs;
+  for (const auto& row : rows) {
+    arcs.insert(arcs.end(), row.begin(), row.end());
+    offsets.push_back(static_cast<int64_t>(arcs.size()));
+  }
+  auto expected = initial;
+  using Entry = std::pair<int64_t, size_t>;
+  std::priority_queue<Entry, std::vector<Entry>, std::greater<Entry>> queue;
+  for (size_t v = 0; v < initial.size(); ++v) queue.emplace(initial[v], v);
+  while (!queue.empty()) {
+    const auto [key, v] = queue.top();
+    queue.pop();
+    if (key != expected[v]) continue;
+    for (const auto& arc : rows[v]) {
+      const auto candidate = static_cast<uint64_t>(key) + static_cast<uint64_t>(arc.length);
+      if (candidate < static_cast<uint64_t>(expected[arc.vertex])) {
+        expected[arc.vertex] = static_cast<int64_t>(candidate);
+        queue.emplace(expected[arc.vertex], arc.vertex);
+      }
+    }
+  }
+  auto *levels = static_cast<int64_t*>(std::calloc(initial.size(), sizeof(int64_t)));
+  std::copy(initial.begin(), initial.end(), levels);
+  auto *answer = albf_bucket_closure(offsets.data(), arcs.data(), initial.size(), arcs.size(), buckets, levels);
+  check(std::equal(expected.begin(), expected.end(), answer), "Bucket closure differs from multi-source Dijkstra");
+  std::free(answer);
+
+  if (!initial.empty()) {
+    const size_t parents = (initial.size() + 1) / 2;
+    std::vector<int64_t> original(initial.size()), shifts(initial.size()), projected(parents, buckets - 1);
+    auto *labels = static_cast<int64_t*>(std::malloc(parents * sizeof(int64_t)));
+    std::copy(projected.begin(), projected.end(), labels);
+    for (size_t i = 0; i < initial.size(); ++i) {
+      original[i] = i % parents;
+      shifts[i] = buckets - 1 - initial[i];
+      projected[original[i]] = std::min(projected[original[i]], expected[i] + shifts[i]);
+    }
+    auto *out = albf_merge_closure(offsets.data(), arcs.data(), original.data(), shifts.data(),
+                                   initial.size(), arcs.size(), buckets, labels);
+    check(std::equal(projected.begin(), projected.end(), out), "Merge closure differs from projected shortest keys");
+    std::free(out);
+  }
+}
+
+void test_bucket_closure() {
+  check_bucket_closure({}, 0, {});
+  check_bucket_closure({{}, {}, {}}, 8, {3, 1, 7});
+  // Repeated pushes into different buckets leave stale entries. The zero-length
+  // chain pushes into the bucket currently being popped.
+  check_bucket_closure({{{1, 7}, {1, 4}, {1, 1}, {0, 0}}, {{2, 0}}, {{3, 0}},
+                        {{1, 0}, {0, INT64_MAX}}}, 12, {1, 10, 11, 9});
+  std::mt19937_64 rng(6478);
+  for (size_t sample = 0; sample < 100; ++sample) {
+    const size_t n = 1 + rng() % 60;
+    const int64_t buckets = 1 + rng() % 95;
+    std::vector<std::vector<albf_bucket_arc>> rows(n);
+    std::vector<int64_t> levels(n);
+    for (size_t v = 0; v < n; ++v) {
+      levels[v] = static_cast<int64_t>(rng() % buckets);
+      const size_t degree = rng() % 13;
+      for (size_t j = 0; j < degree; ++j)
+        rows[v].push_back({static_cast<int64_t>(rng() % n), static_cast<int64_t>(rng() % 9)});
+    }
+    check_bucket_closure(std::move(rows), buckets, std::move(levels));
+  }
+
+  // Two child copies of each parent, with different offsets. Relative to
+  // low = -20, parent labels 0 and -1 start at levels 20 and 19.
+  int64_t offsets[]{0, 1, 2, 3, 4}, original[]{0, 1, 0, 1}, shifts[]{2, 1, 5, 3};
+  albf_bucket_arc cycle[]{{1, 0}, {2, 1}, {3, 0}, {0, 0}};
+  auto *labels = static_cast<int64_t*>(std::malloc(2 * sizeof(int64_t)));
+  labels[0] = 20;
+  labels[1] = 19;
+  auto *result = albf_merge_closure(offsets, cycle, original, shifts, 4, 4, 21, labels);
+  check(result[0] == 17 && result[1] == 16, "Merge closure projected the wrong parent labels");
+  std::free(result);
+}
+
+void check_prepared_merge(int64_t n, const std::vector<albf_physical_arc>& input,
+                          int64_t cap, bool expect_exhaustion = false) {
+  // Each child is a singleton. An edge enters the copy graph when its
+  // destination colour is at most its source colour.
+  std::vector<int64_t> original(n), shifts(n), starts{0};
+  std::vector<albf_bucket_arc> copies;
+  auto physical = input;
+  for (int64_t u = 0; u < n; ++u) {
+    original[u] = u;
+    shifts[u] = 4 * (u + 1);
+    for (const auto& arc : physical) {
+      if (arc.tail == u && arc.edge.head <= u) {
+        const int64_t cost = arc.edge.cost_plus_two - 2;
+        copies.push_back({arc.edge.head, cost + 4 * (u - arc.edge.head)});
+      }
+    }
+    starts.push_back(copies.size());
+  }
+
+  // Bellman–Ford from an implicit zero-cost source to every parent vertex.
+  std::vector<int64_t> expected(n, 0);
+  bool cycle = false;
+  for (int64_t pass = 0; pass < n; ++pass) {
+    auto next = expected;
+    for (const auto& arc : physical) {
+      const auto cost = arc.edge.cost_plus_two - 2;
+      next[arc.edge.head] = std::min(next[arc.edge.head], expected[arc.tail] + cost);
+    }
+    if (expected == next) break;
+    expected.swap(next);
+    cycle = pass + 1 == n;
+  }
+  const int64_t low = -6 * n;
+  albf_merge_result result{};
+  albf_merge_prepared(starts.data(), copies.data(), original.data(), shifts.data(), n,
+                      copies.size(), 1 - low, physical.data(), n, physical.size(), cap, &result);
+  check(result.success == !(cycle || expect_exhaustion), "wrong prepared merge decision");
+  if (result.success) {
+    for (int64_t u = 0; u < n; ++u)
+      check(result.levels[u] + low == expected[u], "wrong prepared merge label");
+  }
+  std::free(result.levels);
+}
+
+void test_prepared_merge() {
+  check_prepared_merge(0, {}, 0);
+  check_prepared_merge(1, {}, 0);
+  // An ascending chain advances one edge per synchronous sweep. Reversing
+  // it places the entire chain in the closure of the first round.
+  check_prepared_merge(3, {{0, {1, 0}}, {1, {2, 0}}}, 0, true);
+  check_prepared_merge(3, {{0, {1, 0}}, {1, {2, 0}}}, 2);
+  check_prepared_merge(3, {{2, {1, 0}}, {1, {0, 0}}}, 0);
+  check_prepared_merge(7, {{0, {1, 0}}, {1, {0, 0}}}, 6);
+  check_prepared_merge(3, {{0, {1, INT64_MAX}}, {0, {1, 1}}, {1, {2, 2}}}, 2);
+  // Children [0,1] and [1,2] each have potentials [0,-1]. The shared
+  // parent has different offsets in its two copies.
+  int64_t index[]{0, 1, 2}, left[]{0, 1}, right[]{1, 2}, left_levels[]{8, 7}, right_levels[]{13, 12};
+  albf_solved_child children[]{{{2, 8}, {left, left_levels}}, {{2, 13}, {right, right_levels}}};
+  albf_copy_result result{};
+  albf_prepare_copies(children, index, 3, 2, &result);
+  std::vector<albf_physical_arc> chain{{0, {1, 1}}, {1, {2, 1}}};
+  auto links = check_copy_edges(result, chain);
+  albf_merge_result overlap{};
+  auto& data = result.output.data.copies;
+  albf_merge_prepared(links.starts.data(), links.arcs.data(), data.parents, data.offsets,
+                      result.output.sizes.count, links.arcs.size(), result.output.sizes.buckets,
+                      chain.data(), 3, chain.size(), 2, &overlap);
+  check(overlap.success && overlap.levels[0] == 18 && overlap.levels[1] == 17 && overlap.levels[2] == 16,
+        "wrong labels after merging overlapping children");
+  albf_child_merge_result combined{};
+  albf_merge_children(children, index, 3, 2, owned_region_edges(chain), chain.size(), 2, &combined);
+  check(combined.children == children && combined.output.zero_level == 18 &&
+        combined.output.answer.success && std::equal(overlap.levels, overlap.levels + 3, combined.output.answer.levels),
+        "combined child merge disagrees with prepared merge");
+  check(children[0].buffers.levels == left_levels && children[1].buffers.levels == right_levels &&
+        left_levels[1] == 7 && right_levels[1] == 12, "combined merge changed child storage");
+  int64_t child_ids[]{0, 1, 2}, outer_index[]{0, 1, 2, 3};
+  albf_solved_child solved{{3, combined.output.zero_level}, {child_ids, combined.output.answer.levels}};
+  auto extended = chain;
+  extended.push_back({2, {3, 1}});
+  albf_child_merge_result outer{};
+  albf_merge_children(&solved, outer_index, 4, 1, owned_region_edges(extended), extended.size(), 3, &outer);
+  check(outer.children == &solved && outer.output.answer.success, "parent could not consume solved child");
+  for (int64_t u = 0; u < 4; ++u)
+    check(outer.output.answer.levels[u] == outer.output.zero_level - u, "wrong nested parent potential");
+  std::free(outer.output.answer.levels);
+  std::free(combined.output.answer.levels);
+  // Empty child directories exercise both empty copy passes. The negative
+  // self-loop keeps changing in the physical sweep, which exhausts the bound.
+  albf_merge_children(nullptr, index, 1, 0, owned_region_edges({{0, {0, 1}}}), 1, 0, &combined);
+  check(!combined.output.answer.success, "combined merge failed to detect negative self-loop");
+  std::free(combined.output.answer.levels);
+  albf_merge_children(nullptr, nullptr, 0, 0, nullptr, 0, 0, &combined);
+  check(combined.children == nullptr && combined.output.zero_level == 0 && combined.output.answer.success,
+        "wrong empty child merge");
+  std::free(combined.output.answer.levels);
+  std::free(overlap.levels);
+  free_copy_result(result);
+  std::mt19937_64 rng(3914);
+  for (int i = 0; i < 100; ++i) {
+    const int64_t n = 2 + rng() % 12;
+    std::vector<albf_physical_arc> edges;
+    for (int64_t u = 0; u < n; ++u) {
+      for (int64_t v = 0; v < n; ++v) {
+        if (u != v && rng() % 5 == 0)
+          edges.push_back({u, {v, static_cast<int64_t>(rng() % 7)}});
+      }
+    }
+    check_prepared_merge(n, edges, n - 1);
+  }
+}
+
+void test_merge_cursor() {
+  // Include empty rows, repeated colours and a destination row equal to the source row.
+  std::vector<int64_t> colours = {0, 2, 2, 6, 1, 2, 4, 4};
+  for (int64_t sa = 0; sa <= 4; ++sa) {
+    for (int64_t se = sa; se <= 4; ++se) {
+      for (int64_t da : {0, 4}) {
+        for (int64_t de = da; de <= da + 4; ++de) {
+          auto *out = static_cast<int64_t *>(std::malloc(colours.size() * sizeof(int64_t)));
+          check(out != nullptr, "cursor test allocation failed");
+          std::fill_n(out, colours.size(), 99);
+          out = albf_merge_cursor(colours.data(), sa, se, da, de, out);
+          for (int64_t i = 0; i < static_cast<int64_t>(colours.size()); ++i) {
+            int64_t expected = 99;
+            if (sa <= i && i < se) {
+              expected = std::upper_bound(colours.begin() + da, colours.begin() + de, colours[i])
+                         - colours.begin();
+            }
+            check(out[i] == expected, "merge cursor selected the wrong prefix or changed another row");
+          }
+          std::free(out);
+        }
+      }
+    }
+  }
+}
+
+void test_light_trial() {
+  bool saw_unfinished = false, saw_heavy = false, saw_light = false, saw_growth = false;
+  const auto bits = [](int64_t x) {
+    int64_t count = 0;
+    for (; x; x /= 2) ++count;
+    return count;
+  };
+  for (int64_t n : {8, 128, 8192}) {
+    std::vector<int64_t> st(n + 1), to, eid, cost, mass(n, 1), member(n, 8), banned(n);
+    const auto arc = [&](int64_t from, int64_t head, int64_t weight) {
+      to.push_back(head);
+      eid.push_back(cost.size());
+      cost.push_back(weight);
+      ++mass[from];
+      ++mass[head];
+    };
+    // Vertex 2 gets a stale heap entry. Vertices 2 and 3 tie at distance 2.
+    arc(0, 1, 1);
+    arc(0, 2, 9);
+    arc(0, 4, 0);
+    member[4] = 0;
+    for (int64_t v = 5; v < std::min<int64_t>(n, 305); ++v) {
+      arc(0, v, 0);
+      banned[v] = 7;
+    }
+    st[1] = to.size();
+    arc(1, 2, 1);
+    st[2] = to.size();
+    arc(2, 3, -1);
+    std::fill(st.begin() + 3, st.end(), to.size());
+    const int64_t total = std::accumulate(mass.begin(), mass.end(), int64_t{0}) - mass[4];
+    const int64_t log_mass = bits(total);
+    const int64_t shells = 384 * log_mass * std::max<int64_t>(1, bits(log_mass - 1));
+    const int64_t keys[] = {0, 1, 2, 2};
+    auto *labels = static_cast<int64_t *>(std::calloc(n, sizeof(int64_t)));
+    auto *seen = static_cast<int64_t *>(std::calloc(n, sizeof(int64_t)));
+    check(labels && seen, "light trial fixture allocation failed");
+    int64_t epoch = INT64_MAX;
+    for (const int64_t diameter : std::vector<int64_t>{640, 64 * shells, INT64_MAX - 1}) {
+      for (int64_t budget = 0; budget <= mass[0] + mass[1] + mass[2] + mass[3]; ++budget) {
+        int64_t q = 0, remaining = budget;
+        while (q < 4 && remaining >= mass[q]) remaining -= mass[q++];
+        int64_t previous = 0, previous_mass = 0, core = 0, pad = 0, code = -1;
+        for (int64_t j = 0; j <= shells; ++j) {
+          const int64_t radius = static_cast<__int128>(diameter) * j / (64 * shells);
+          if (q < 4 && keys[q] <= radius) {
+            code = 0;
+            break;
+          }
+          int64_t count = 0, volume = 0;
+          while (count < q && keys[count] <= radius) volume += mass[count++];
+          if (j > 0 && (volume - previous_mass) * (24 * log_mass)
+                         <= previous_mass * (bits(total / previous_mass) - 1)) {
+            code = 1;
+            core = previous;
+            pad = count;
+            break;
+          }
+          if (8 * volume >= total) {
+            code = 2;
+            break;
+          }
+          previous = count;
+          previous_mass = volume;
+        }
+        albf_light_trial_result result{};
+        albf_light_trial(n, st.data(), to.data(), eid.data(), cost.data(), mass.data(), diameter,
+                         epoch, member.data(), 8, banned.data(), 7, 0, budget, labels, seen,
+                         shells, log_mass, total, &result);
+        epoch = epoch == INT64_MAX ? 1 : epoch + 1;
+        labels = result.labels;
+        seen = result.marks.seen;
+        const auto &prefix = result.marks.ball.prefix;
+        const auto &decision = prefix.points.decision;
+        check(result.marks.ball.epoch == epoch && prefix.points.count == q,
+              "light trial epoch or settled count differs");
+        for (int64_t v = 0; v < q; ++v) {
+          check(prefix.vertices[v] == v && labels[v] == keys[v] && seen[v] == epoch,
+                "light trial returned a different settled prefix");
+        }
+        check(seen[4] != epoch && seen[5] != epoch, "light trial visited an excluded vertex");
+        check(code >= 0 && decision.code == code, "light trial shell decision differs");
+        if (code == 1) {
+          check(decision.bounds.core == core && decision.bounds.pad == pad,
+                "light trial returned different accepted prefixes");
+          saw_light = true;
+          saw_growth |= pad > core;
+        }
+        saw_unfinished |= code == 0;
+        saw_heavy |= code == 2;
+        std::free(prefix.vertices);
+      }
+    }
+    std::free(labels);
+    std::free(seen);
+  }
+  check(saw_unfinished && saw_heavy && saw_light && saw_growth, "light trial cases missing");
+}
+
+void test_ball() {
+  // The route through vertex 2 improves the first label for vertex 1.
+  // Other edges cross the region, reach a banned vertex, or exceed the cap.
+  int64_t st[] = {0, 5, 6, 7, 7, 7, 7, 7};
+  int64_t to[] = {1, 2, 3, 4, 5, 6, 1};
+  int64_t eid[] = {1, 4, 6, 3, 5, 0, 2};
+  int64_t cost[] = {1, 9, 3, 6, -4, 13, 2};
+  int64_t mass[] = {6, 2, 2, 1, 1, 1, 1};
+  int64_t member[] = {8, 8, 8, 8, 0, 8, 8};
+  int64_t banned[] = {0, 0, 0, 7, 0, 0, 0};
+  const int64_t vertices[] = {0, 2, 1, 6};
+  const int64_t keys[] = {0, 0, 3, 4};
+
+  for (int64_t budget = 0; budget <= 12; ++budget) {
+    auto *labels = static_cast<int64_t *>(std::malloc(sizeof(member)));
+    auto *seen = static_cast<int64_t *>(std::malloc(sizeof(member)));
+    check(labels && seen, "ball fixture allocation failed");
+    std::fill_n(labels, 7, -1);
+    const bool rollover = budget % 2 == 0;
+    const int64_t old_epoch = rollover ? INT64_MAX : 76;
+    const int64_t epoch = rollover ? 1 : 77;
+    std::fill_n(seen, 7, rollover ? 1 : 76);
+    albf_ball_result got{};
+    albf_ball(7, st, to, eid, cost, mass, 10, old_epoch, member, 8, banned, 7, 0, budget,
+              labels, seen, &got);
+    check(got.epoch == epoch, "ball epoch differs");
+    int64_t count = 0, remaining = budget;
+    while (count < 4 && remaining >= mass[vertices[count]]) {
+      remaining -= mass[vertices[count]];
+      ++count;
+    }
+    check(got.count == count && got.stopped == (count < 4), "ball budget or stop flag differs");
+    if (got.stopped) check(got.stopping_key == keys[count], "ball stopped at the wrong layer");
+    for (int64_t i = 0; i < count; ++i) {
+      check(got.vertices[i] == vertices[i] && got.keys[i] == keys[i], "ball point differs");
+      check(got.seen[vertices[i]] == epoch && got.labels[vertices[i]] == keys[i], "ball marks differ");
+    }
+    for (int v : {3, 4, 5}) {
+      check(got.seen[v] == (rollover ? 0 : 76) && got.labels[v] == -1,
+            "ball changed an excluded vertex");
+    }
+    std::free(got.labels);
+    std::free(got.seen);
+    std::free(got.keys);
+    std::free(got.vertices);
+  }
+}
+
 } // namespace
 
 int main() {
   try {
     test_bits();
+    test_dense_probe();
+    test_sparse_index();
+    test_dfs_vertices();
+    test_dfs_traverse();
     test_scan();
     test_dijkstra();
+    test_ball();
+    test_heavy_shell();
+    test_light_trial();
+    test_merge_cursor();
+    test_bucket_closure();
+    test_prepared_merge();
+    test_region_merge();
+    test_region_scan();
+    test_row_builders();
+    test_child_copies();
   } catch (const std::exception &error) {
     std::cerr << "verified_test: " << error.what() << '\n';
     return 1;

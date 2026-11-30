@@ -17,6 +17,16 @@ definition vol_pts :: "nat list \<Rightarrow> helem list \<Rightarrow> nat" wher
 definition upto :: "int \<Rightarrow> helem list \<Rightarrow> helem list" where
   "upto r ps = takeWhile (\<lambda>(k, x). k \<le> r) ps"
 
+lemma sorted_upto:
+  "sorted (map fst ps) \<Longrightarrow> set (upto r ps) = {p \<in> set ps. fst p \<le> r}"
+proof (induction ps)
+  case Nil then show ?case by (simp add: upto_def)
+next
+  case (Cons p ps)
+  obtain k v where p: "p = (k,v)" by (cases p)
+  show ?case using Cons by (cases "k \<le> r") (auto simp: upto_def p)
+qed
+
 definition inc_le :: "int option \<Rightarrow> int \<Rightarrow> bool" where
   "inc_le inc r \<longleftrightarrow> (\<exists>K. inc = Some K \<and> K \<le> r)"
 

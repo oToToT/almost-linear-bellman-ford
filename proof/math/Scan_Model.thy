@@ -245,7 +245,15 @@ definition bounded :: "nat \<Rightarrow> scan_state \<Rightarrow> bool" where
   "bounded k s \<longleftrightarrow> (\<forall>x\<in>set (fst s). \<bar>x\<bar> \<le> int k * 2 ^ 63)"
 
 definition wbounded :: "int list \<Rightarrow> bool" where
-  "wbounded w \<longleftrightarrow> (\<forall>x\<in>set w. \<bar>x\<bar> < 2 ^ 63)"
+  "wbounded w \<longleftrightarrow> (\<forall>x\<in>set w. in_int64 x)"
+
+lemma wbounded_abs:
+  assumes "wbounded w" "e < length w"
+  shows "\<bar>w ! e\<bar> \<le> 2 ^ 63"
+proof -
+  have "in_int64 (w ! e)" using assms unfolding wbounded_def by simp
+  then show ?thesis by (simp add: in_int64_def int64_min_def int64_max_def abs_le_iff)
+qed
 
 lemma bounded_mono: "bounded k s \<Longrightarrow> k \<le> k' \<Longrightarrow> bounded k' s"
   unfolding bounded_def by (meson mult_right_mono of_nat_le_iff order_trans zero_le_power zero_le_numeral)
@@ -257,8 +265,8 @@ proof -
   obtain lab fin where s: "s = (lab, fin)" by (cases s)
   have "\<bar>lab ! u\<bar> \<le> int k * 2 ^ 63"
     using assms(1,3) s unfolding bounded_def by auto
-  moreover have "\<bar>w ! e\<bar> < 2 ^ 63"
-    using assms(2,4) unfolding wbounded_def by auto
+  moreover have "\<bar>w ! e\<bar> \<le> 2 ^ 63"
+    by (rule wbounded_abs[OF assms(2,4)])
   ultimately have new: "\<bar>lab ! u + w ! e\<bar> \<le> int (Suc k) * 2 ^ 63"
     by (simp add: algebra_simps)
   have old: "bounded (Suc k) s"

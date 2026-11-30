@@ -61,20 +61,7 @@ proof -
 qed
 
 lemma upto_set: "sorted (map fst ps) \<Longrightarrow> set (upto r ps) = {p \<in> set ps. fst p \<le> r}"
-proof (induction ps)
-  case Nil then show ?case by (simp add: upto_def)
-next
-  case (Cons p ps)
-  obtain k x where p: "p = (k, x)" by (cases p)
-  show ?case
-  proof (cases "k \<le> r")
-    case True then show ?thesis using Cons by (auto simp: upto_def p)
-  next
-    case False
-    have "\<forall>q \<in> set ps. r < fst q" using Cons.prems False p by auto
-    then show ?thesis using False by (auto simp: upto_def p)
-  qed
-qed
+  by (rule sorted_upto)
 
 lemma vol_map_snd: "vol (map snd ps) = vol_pts mass ps"
   by (induction ps) (auto simp: vol_def vol_pts_def)

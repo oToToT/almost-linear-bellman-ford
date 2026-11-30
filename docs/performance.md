@@ -1,5 +1,195 @@
 # Performance on signed-weight shortest paths
 
+## Sparse input index construction and lookup
+
+Both implementations indexed the same 131,072 input edges. Each test then
+requested 16,384 outgoing rows and compared every returned edge ID in order.
+The first workload uses consecutive vertex IDs. The second uses unsigned
+64-bit IDs distributed across a vertex universe of size `SIZE_MAX`.
+
+| Original IDs | Build C++ | Build LLVM | Query all rows C++ | Query all rows LLVM |
+|---|---:|---:|---:|---:|
+| Consecutive | 2.028 ms | 5.500 ms | 0.288 ms | 0.655 ms |
+| Full-width | 7.330 ms | 5.594 ms | 0.319 ms | 1.022 ms |
+
+The C++ index packs small keys into 64 bits and stores a range per distinct
+tail. The generated index sorts 128-bit keys for both workloads and uses two
+binary searches per query. Times are medians of 11 pairs after two warmups,
+alternating execution order, on arm64 macOS with Apple Clang 21 at `-O2`.
+Construction includes the index allocations. Query time covers finding and
+storing the ranges. Validation and deallocation occur afterward.
+
+```sh
+cmake -S . -B build -DCMAKE_CXX_COMPILER=clang++ -DALBF_VERIFIED=ON
+cmake --build build --target albf_verified
+clang++ -std=c++17 -O2 -DNDEBUG -Iinclude tests/benchmark_sparse_index.cpp \
+  build/libalbf_verified.a -o build/benchmark_sparse_index
+build/benchmark_sparse_index
+```
+
+## Generated LLVM probe versus the C++ probe
+
+Both implementations read the same original edge array of a 128 × 128 directed
+grid with 32,512 edges. Rightward edges weigh −1 and downward edges weigh 2.
+The timed call includes allocation and the sweeps. Each implementation returns
+its own dense representation. Result checking and deallocation occur afterward.
+These are medians of 31 paired calls after four warmups, alternating which
+implementation ran first, on arm64 macOS with Apple Clang 21 at `-O2`.
+
+| Input order | Probe decision | C++ probe | Generated LLVM probe |
+|---|---|---:|---:|
+| Forward | Distances | 342.1 µs | 242.8 µs |
+| Reverse | Distances | 267.0 µs | 183.9 µs |
+| Shuffled | Fallback | 154.6 µs | 106.2 µs |
+
+A separate 16,384-vertex spoked chain with 49,149 edges forces both the
+input probe and the compact ordered scan to fall back. Each timing includes
+allocations and starts with the original edges. Times are medians of 11
+calls. Each LLVM measurement has two warmups and the full C++ solve has one.
+
+| Timed call | Result checked after timing | Median |
+|---|---|---:|
+| Generated `albf_prepare_dfs` | Both indexes and DFS, with every discovery and finish position checked | 3.82 ms |
+| Generated `albf_prepare_graph` | Indexes, DFS and 49,148 compact edges, including the minimum weight of the parallel pair | 4.66 ms |
+| Full C++ solver | Every distance, after 17 scaling rounds and 15 recursive merges | 39.48 ms |
+
+The generated preprocessing calls end before scaling. A full generated
+solver timing on this fixture is still open.
+
+```sh
+cmake -S . -B build -DCMAKE_CXX_COMPILER=clang++ -DALBF_VERIFIED=ON
+cmake --build build --target albf_verified
+clang++ -std=c++17 -O2 -DNDEBUG -Iinclude -Isrc tests/benchmark_verified_probe.cpp \
+  src/almost_linear.cpp src/bellman_ford.cpp build/libalbf_verified.a -o build/benchmark_verified_probe
+build/benchmark_verified_probe
+```
+
+## Generated merge closure
+
+Both implementations seed the keys of 65,536 child copies, process 262,147
+buckets and project the resulting keys back to the parent labels. They read
+the same packed input rows. The C++ reference uses the merge’s vector of
+bucket stacks. The generated routine uses an array of bucket heads and
+preallocated nodes. The timer includes their internal workspace, and the
+benchmark checks every output label after each call. These are medians of
+21 paired calls after three warmups, alternating call order, on arm64 macOS
+with Apple Clang at `-O2`.
+
+| Copy graph | Arcs | C++ reference | Generated LLVM |
+|---|---:|---:|---:|
+| Zero-weight chain | 65,535 | 1.249 ms | 0.672 ms |
+| Chain with forward shortcuts and repeated decreases | 196,602 | 0.863 ms | 0.871 ms |
+
+The shortcuts have lengths 3 and 7. They enqueue a copy at higher levels
+before the zero-weight path reaches it. The later pops exercise the stale
+entry check. Both timings begin with the copy graph already constructed.
+
+The same benchmark also times the complete merge loop from zero parent
+labels on a 65,536-vertex chain. Each physical edge weighs −1. Each child
+contains a contiguous block of the chain, with child labels decreasing by
+one along its edges. With one child, closure reaches every parent in the
+first round. With eight children, each physical sweep carries the improved
+labels across one more block boundary. Both implementations start with packed
+arrays, allocate their workspaces inside the timed call, and check every
+returned parent label against its expected value after timing.
+
+| Children | Physical edges | C++ reference | Generated `albf_merge_prepared` |
+|---:|---:|---:|---:|
+| 1 | 65,535 | 1.268 ms | 0.494 ms |
+| 8 | 65,535 | 5.105 ms | 3.458 ms |
+
+These are medians of 21 paired calls after three warmups, alternating call
+order on arm64 macOS with Apple Clang 21 at `-O2`. The C++ reference uses
+the bucket stacks, synchronous sweep, floor tests and convergence check from
+the merge loop. Constructing child pieces and copy edges precedes both timers.
+
+A second comparison begins with solved children, a parent index and the
+same physical edges. Both implementations now build the parent mappings
+and copy graph inside the timed call. The C++ reference constructs vectors
+of arcs per copy and uses them directly in the bucket pass. The generated
+`albf_merge_children` allocates packed rows and returns the parent zero
+level with its labels. The generated call takes ownership of the physical
+edge array and frees it during timing. Providing the input array precedes
+timing for both implementations. The benchmark checks all parent labels
+and uses the same alternating order and 21 paired samples.
+
+| Solved children | Physical edges | C++ reference | Generated `albf_merge_children` |
+|---:|---:|---:|---:|
+| 1 | 65,535 | 2.824 ms | 1.010 ms |
+| 8 | 65,535 | 6.912 ms | 3.842 ms |
+
+Starting both timers from the global forward adjacency arrays also measures
+rebuilding the parent index and extracting internal edges. The first two
+cases use 65,536 vertices in path order with 65,535 internal edges. The
+third uses the same path on shuffled even IDs in a 131,072-vertex graph.
+Each parent vertex also has one edge to an excluded odd ID.
+The C++ reference appends the selected edges in one pass. Generated LLVM
+counts them and fills an exactly sized buffer in a second pass. Both then
+build the copy graph and compute the parent labels. Every label is checked.
+These are medians of 21 paired calls after three warmups.
+
+| Parent vertices | Solved children | C++ reference | Generated `albf_merge_region` |
+|---|---:|---:|---:|
+| Path order | 1 | 2.898 ms | 1.172 ms |
+| Path order | 8 | 7.157 ms | 3.992 ms |
+| Shuffled IDs with outgoing boundary edges | 8 | 7.510 ms | 4.393 ms |
+
+The preliminary relaxation benchmark starts from global adjacency on a
+65,536-vertex path with edge weights of −1. Both implementations rebuild
+the region index, allocate labels and make two passes. The C++ reference
+scans the adjacency rows in place. Generated LLVM gathers the internal
+edges before relaxing them. In vertex order, the forward path reaches its
+final labels in the first pass. The reverse path still changes in the
+second pass and requests a split. The benchmark checks both decisions and
+every label on the solved path outside the timer.
+
+| Edge direction | Decision | C++ reference | Generated `albf_region_scan` |
+|---|---|---:|---:|
+| Forward | Solved | 0.488 ms | 0.607 ms |
+| Reverse | Split | 0.612 ms | 0.421 ms |
+
+These are medians of 21 paired calls after three warmups on arm64 macOS
+at `-O2`, alternating execution order. The timings end when this phase
+returns its decision, before any recursive split.
+
+The benchmark also times preparation of the parent indices, potential offsets
+and colour-ordered rows from separately stored child solutions. The parent
+has 65,536 vertices. The first case assigns each vertex to one child. In the
+second, each vertex belongs to two of 32 overlapping children. The C++
+reference builds the original per-parent vectors. The generated routine
+returns packed rows. Both timers include allocating those outputs, and the
+benchmark checks every copy, offset and row entry afterward.
+
+| Children | Copies | C++ reference | Generated `albf_prepare_copies` |
+|---:|---:|---:|---:|
+| 1 | 65,536 | 0.564 ms | 0.372 ms |
+| 32 | 131,072 | 1.336 ms | 0.632 ms |
+
+These medians use the same 21 paired calls and three warmups. The parent
+index and the child solutions are inputs to both routines.
+
+The copy-edge benchmark starts from packed parent rows and 131,068 physical
+edges on 65,536 parents. Each parent has an edge to the next parent of
+weight −1 and an edge three positions ahead of weight 2 wherever the
+destination exists. Every child contains the entire chain. The C++ reference
+uses the original single traversal with a vector of arcs per copy. The
+generated `albf_pack_links` runs both traversals, computes prefix sums and
+allocates the packed output inside one call. Every row size, destination and arc length is checked after
+timing. The table gives medians of 21 paired calls after three warmups on
+arm64 macOS at `-O2`.
+
+| Copies per parent | Output arcs | C++ reference | Generated `albf_pack_links` |
+|---:|---:|---:|---:|
+| 1 | 131,068 | 1.221 ms | 0.574 ms |
+| 2 | 262,136 | 2.268 ms | 0.973 ms |
+
+```sh
+cmake --build build --target albf_verified
+clang++ -std=c++17 -O2 -DNDEBUG -Iproof/generated tests/benchmark_bucket_closure.cpp \
+  build/libalbf_verified.a -o build/benchmark_bucket_closure
+build/benchmark_bucket_closure
+```
+
 ## Three alternating passes before the integer solver
 
 The dense solver tries the input edge list in forward, reverse, then forward

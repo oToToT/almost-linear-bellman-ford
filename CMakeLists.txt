@@ -31,7 +31,7 @@ option(ALBF_VERIFIED "Build and test the Isabelle-verified LLVM code" ${albf_ver
 
 if(ALBF_VERIFIED)
     enable_language(C)
-    set(albf_ir_modules albf_bits albf_scan albf_dijkstra)
+    set(albf_ir_modules albf_bits albf_scan albf_dijkstra albf_ball albf_light_trial albf_heavy_shell albf_merge_cursor albf_rows albf_region_scan albf_dense_probe albf_sparse_index albf_bucket_closure)
     set(albf_ir_objects)
     foreach(module IN LISTS albf_ir_modules)
         set(ir "${CMAKE_CURRENT_SOURCE_DIR}/proof/generated/${module}.ll")
@@ -64,6 +64,7 @@ if(BUILD_TESTING)
 
     if(ALBF_VERIFIED)
         add_executable(verified_test tests/verified_test.cpp)
+        target_include_directories(verified_test PRIVATE include)
         target_link_libraries(verified_test PRIVATE albf_verified)
         target_compile_features(verified_test PRIVATE cxx_std_17)
         albf_enable_warnings(verified_test)

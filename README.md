@@ -42,8 +42,32 @@ Link your CMake executable to the `albf` target to use the library.
 
 ## Verified core (in progress)
 
-`proof/` holds Isabelle-LLVM with Time proofs that will show the solver returns
-exact shortest paths with signed 64-bit weights in almost-linear time. Each proof
-generates the LLVM code it is about, and with Clang the build compiles that code
-and tests it against the C++. The first verified piece is the `bits` helper.
-[Plan, trusted base and build steps](proof/README.md)
+Isabelle proves the dense and sparse solver models return the public
+shortest-path result from the original edge list. The proof includes reachable
+negative cycles, signed 64-bit overflow, and sorted sparse output. The
+running-time analysis covers all scaling rounds. Its per-call cost argument
+is given at source level. The generated dense probe reads the original edge
+list and returns certified shortest distances whenever a pass stabilizes.
+Other inputs still require the fallback solver. Its generated preprocessing
+entry point builds the sparse indexes, finds the reachable vertices in DFS
+discovery and finish order, and coalesces parallel edges at their minimum
+signed weight. Isabelle bounds this work by O((m + 1) log(m + 2)) for m
+input edges. Clang builds these routines alongside verified kernels for
+bit length, the ordered scan, Dijkstra, budgeted ball search, compact adjacency
+construction, and merge copy rows and cursor selection. A generated builder
+turns separately stored child solutions into parent indices, potential offsets
+and colour-ordered copy rows. Given solved children, a parent index and the
+physical edges of a region, `albf_merge_children` builds the packed copy
+graph and runs the merge in one generated call. Isabelle proves the returned
+parent labels or negative-cycle decision and bounds the work from those
+inputs through the final store. A second entry point, `albf_merge_region`,
+starts from the global adjacency arrays, a list of parent vertices, and
+solved children. It rebuilds the parent index and gathers the region's
+edges in time linear in the vertex count plus their outgoing degrees.
+The generated `albf_region_scan` also handles the preliminary passes of a
+recursive call. It returns feasible labels, a negative-cycle decision, or
+a request to split the region, with a linear work bound from global adjacency.
+The generated `albf_light_trial` then handles one side at one budget. Its
+proof covers epoch renewal, the ball search, the decision and the returned
+vertex prefixes, with an amortized bound in the budget and piece mass.
+[Proof, assumptions and build steps](proof/README.md)

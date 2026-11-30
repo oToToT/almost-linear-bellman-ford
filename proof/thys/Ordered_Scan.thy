@@ -164,11 +164,11 @@ proof -
       by (simp only: of_nat_le_iff)
     then have h2: "K + 1 \<le> 2 ^ 62"
       unfolding K_def by simp
-    have h3: "\<bar>w ! e\<bar> < 2 ^ 63"
-      using wb eto c unfolding wbounded_def by auto
+    have h3: "\<bar>w ! e\<bar> \<le> 2 ^ 63"
+      using eto c wbounded_abs[OF wb] by simp
     have "\<bar>lab ! u + w ! e\<bar> \<le> \<bar>lab ! u\<bar> + \<bar>w ! e\<bar>"
       by (rule abs_triangle_ineq)
-    also have "\<dots> < K * 2 ^ 63 + 2 ^ 63"
+    also have "\<dots> \<le> K * 2 ^ 63 + 2 ^ 63"
       using h1 h3 by linarith
     also have "\<dots> = (K + 1) * 2 ^ 63"
       by (simp add: algebra_simps)
@@ -387,14 +387,14 @@ lemma check_vertex_cost_split:
 text \<open>After the scan every label is at most \<open>m \<cdot> 2\<^sup>6\<^sup>3\<close> in magnitude, so the check's sums fit.\<close>
 
 lemma sum_fits:
-  assumes "\<bar>x\<bar> \<le> int k * 2 ^ 63" "\<bar>y\<bar> < 2 ^ 63" "k < 2 ^ 62"
+  assumes "\<bar>x\<bar> \<le> int k * 2 ^ 63" "\<bar>y\<bar> \<le> 2 ^ 63" "k < 2 ^ 62"
   shows "x + y \<in> sints 128"
 proof -
   have "k + 1 \<le> 2 ^ 62" using assms(3) by linarith
   then have "int (k + 1) \<le> int (2 ^ 62)" by (simp only: of_nat_le_iff)
   then have h: "int k + 1 \<le> 2 ^ 62" by simp
   have "\<bar>x + y\<bar> \<le> \<bar>x\<bar> + \<bar>y\<bar>" by (rule abs_triangle_ineq)
-  also have "\<dots> < int k * 2 ^ 63 + 2 ^ 63" using assms(1,2) by linarith
+  also have "\<dots> \<le> int k * 2 ^ 63 + 2 ^ 63" using assms(1,2) by linarith
   also have "\<dots> = (int k + 1) * 2 ^ 63" by (simp add: algebra_simps)
   also have "\<dots> \<le> 2 ^ 62 * 2 ^ 63" using h by (intro mult_right_mono) auto
   also have "\<dots> < (2 :: int) ^ 127" by simp
@@ -432,7 +432,7 @@ proof -
     show "wfR2 check_edge_cost" for i :: nat by (simp add: check_edge_cost_def)
     fix e ok assume e: "a \<le> e" "e < b" and Iok: "I e ok"
     have eto: "e < length to" using e ab by simp
-    have "\<bar>w ! e\<bar> < 2 ^ 63" using wb eto c unfolding wbounded_def by auto
+    have "\<bar>w ! e\<bar> \<le> 2 ^ 63" using eto c wbounded_abs[OF wb] by simp
     then have sum: "lab ! u + w ! e \<in> sints 128"
       using sum_fits[OF lu _ m(1)] by blast
     have "check_edge_prog to w (lab ! u) (lab, fin) e ok
