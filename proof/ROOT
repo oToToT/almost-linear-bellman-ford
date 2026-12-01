@@ -100,3 +100,15 @@ session ALBF_Verified in thys = Isabelle_LLVM_Time +
     DFS_Execute
     DFS_Prepare
     Compact_Edges
+
+session ALBF_Solver in solver = ALBF_Verified +
+  description "
+    The whole solver refined to LLVM: the split of a piece, the recursive potential, the
+    scaling loop and the final Dijkstra, with their costs in time credits.
+  "
+  options [browser_info = false, timeout = 30000]
+  sessions
+    ALBF_Spec
+    ALBF_Math
+  theories
+    Split_Prog
