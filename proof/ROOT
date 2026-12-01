@@ -77,6 +77,9 @@ session ALBF_Verified in thys = Isabelle_LLVM_Time +
     Light_Predicate
     Light_Search
     Light_Trial
+    Credits
+    Split_Center
+    Split_Arrays
     Merge_Cursor
     Build_Rows
     Dial_Buckets
