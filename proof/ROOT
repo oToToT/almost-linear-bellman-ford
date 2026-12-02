@@ -125,3 +125,5 @@ session ALBF_Top in top = ALBF_Solver +
     ALBF_Verified
   theories
     Scaling_Prog
+    Solver_Prog
+    Public_Prog
