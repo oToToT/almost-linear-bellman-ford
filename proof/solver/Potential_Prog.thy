@@ -417,11 +417,24 @@ definition pot_fail where
      RETURN (vs, 0::nat, 0::nat, lv0, ix, mem, ban0, ban1, lab, seen, e)
    }"
 
+text \<open>The scan, the split and the merge are called rather than inlined: each call costs one
+  \<open>call\<close> credit and keeps the generated code of the recursion small.\<close>
+
+definition region_scan_call where
+  "region_scan_call vs n ix st0 to0 eid0 cst d = mop_call (region_scan vs n ix st0 to0 eid0 cst d)"
+
+definition merge_region_call where
+  "merge_region_call vs n ix st0 to0 eid0 cst dir m bound = mop_call (merge_region vs n ix st0 to0 eid0 cst dir m bound)"
+
+definition split_prog_call where
+  "split_prog_call N st0 to0 eid0 st1 to1 eid1 cst mass L S vs n d mem ban0 ban1 lab seen e
+     = mop_call (split_prog N st0 to0 eid0 st1 to1 eid1 cst mass L S vs n d mem ban0 ban1 lab seen e)"
+
 definition pot_merge where
   "pot_merge st0 to0 eid0 cst S vs n ix dir m mem ban0 ban1 lab seen e = doN {
      ASSERT (128 * S < max_snat 64);
      bound \<leftarrow> SPECc2 ''mul'' (*) 128 S;
-     (ix, dir, zp, (levels, succ)) \<leftarrow> merge_region vs n ix st0 to0 eid0 cst dir m bound;
+     (ix, dir, zp, (levels, succ)) \<leftarrow> merge_region_call vs n ix st0 to0 eid0 cst dir m bound;
      drop_children dir m;
      RETURN (vs, succ, zp, levels, ix, mem, ban0, ban1, lab, seen, e)
    }"
@@ -429,7 +442,7 @@ definition pot_merge where
 definition pot_recurse where
   "pot_recurse N st0 to0 eid0 st1 to1 eid1 cst mass L S D vs n d ix mem ban0 ban1 lab seen e = doN {
      (ok, cover, nc, mem, ban0, ban1, lab, seen, e) \<leftarrow>
-        split_prog N st0 to0 eid0 st1 to1 eid1 cst mass L S vs n d mem ban0 ban1 lab seen e;
+        split_prog_call N st0 to0 eid0 st1 to1 eid1 cst mass L S vs n d mem ban0 ban1 lab seen e;
      ASSERT ok;
      (cover, m) \<leftarrow> count_nonempty cover nc;
      dir \<leftarrow> new_children m;
@@ -444,7 +457,7 @@ definition pot_recurse where
 definition pot_body where
   "pot_body N st0 to0 eid0 st1 to1 eid1 cst mass L S = (\<lambda>D (vs, n, d0, ix, mem, ban0, ban1, lab, seen, e). doN {
      d \<leftarrow> piece_depth n d0;
-     (ix, z, lv, st) \<leftarrow> region_scan vs n ix st0 to0 eid0 cst d;
+     (ix, z, lv, st) \<leftarrow> region_scan_call vs n ix st0 to0 eid0 cst d;
      sp \<leftarrow> SPECc2 ''icmp_eq'' (=) st 2;
      MIf sp (pot_recurse N st0 to0 eid0 st1 to1 eid1 cst mass L S D vs n d ix mem ban0 ban1 lab seen e)
        (RETURN (vs, st, z, lv, ix, mem, ban0, ban1, lab, seen, e))
@@ -478,6 +491,23 @@ proof -
     qed
     then show ?thesis by (auto simp: consume_def emb'_def le_fun_def)
   qed
+  finally show ?thesis .
+qed
+
+lemma call_credits:
+  assumes m: "M \<le> SPECT (emb Q (lift_acost a))" and a: "in_llvm a" and k: "Sum_any (the_acost a) + 1 \<le> k"
+  shows "mop_call M \<le> SPECT (emb Q (ecredits k))"
+  unfolding mop_call_def by (rule consume_call_credits[OF spec_to_credits[OF m a order_refl]]) (rule k)
+
+lemma call_add_cost:
+  fixes M :: "('r, (string, enat) acost) nrest"
+  assumes m: "M \<le> SPECT (emb' Q T)"
+  shows "mop_call M \<le> SPECT (emb' Q (\<lambda>r. Abstract_Cost.cost ''call'' 1 + T r))"
+proof -
+  have "mop_call M \<le> consume (SPECT (emb' Q T)) (Abstract_Cost.cost ''call'' 1)"
+    unfolding mop_call_def by (rule consume_mono_ecost[OF order_refl m])
+  also have "\<dots> \<le> SPECT (emb' Q (\<lambda>r. Abstract_Cost.cost ''call'' 1 + T r))"
+    by (auto simp: consume_def emb'_def le_fun_def)
   finally show ?thesis .
 qed
 
@@ -713,7 +743,7 @@ lemma degs_le: "set xs \<subseteq> {..<N} \<Longrightarrow> length xs + (\<Sum>v
 
 lemma region_scan_credits:
   assumes vs: "distinct vs" "set vs \<subseteq> U" and len: "length old = N"
-  shows "region_scan vs (length vs) old st0 to0 eid0 cst d \<le> SPECT (emb (\<lambda>(idx, r). idx = region vs old
+  shows "region_scan_call vs (length vs) old st0 to0 eid0 cst d \<le> SPECT (emb (\<lambda>(idx, r). idx = region vs old
       \<and> scan_decision (length vs) d (initial_scan vs idx) r) (ecredits (415 * lvol vs + 415)))"
 proof -
   have vsN: "set vs \<subseteq> {..<N}" using vs(2) U(2) by blast
@@ -741,9 +771,9 @@ proof -
   also have "\<dots> \<le> 415 * (1 + M.n + (\<Sum>v\<leftarrow>vs. deg st0 v))" by (rule M.region_scan_volume_credits)
   also have "\<dots> \<le> 415 * lvol vs + 415" using degs_le[OF vsN] by (simp add: M.n_def)
   finally have b: "Sum_any (the_acost (region_index_cost (length vs) + merge_graph.gather_cost st0 to0 eid0 cst vs (region vs old)
-      + preliminary_budget (length vs) (length (scan_edges vs (region vs old))))) \<le> 415 * lvol vs + 415"
+      + preliminary_budget (length vs) (length (scan_edges vs (region vs old))))) + 1 \<le> 415 * lvol vs + 415"
     unfolding eq by simp
-  show ?thesis by (rule spec_to_credits[OF R il b])
+  show ?thesis unfolding region_scan_call_def by (rule call_credits[OF R il b])
 qed
 
 lemma merge_graph_of:
@@ -854,7 +884,7 @@ proof -
       (lift_acost M.region_merge_budget))"
     using M.merge_region_correct[OF Z ix2 idx cap size] unfolding Mn Mm dirc by simp
   have rl: "Suc (min (128 * S) (M.n - 1)) \<le> Suc (128 * S)" by simp
-  have mb: "Sum_any (the_acost M.region_merge_budget) \<le> MW"
+  have mb: "Sum_any (the_acost M.region_merge_budget) + 1 \<le> MW"
   proof -
     have "Sum_any (the_acost M.region_merge_budget) + 1 = Sum_any (the_acost (M.region_merge_budget + Abstract_Cost.cost ''store'' 1))"
       using in_llvm_wfR2[OF M.in_llvm_region_merge] by (simp add: sum_credits_add sum_credits_single wfR2_cost)
@@ -866,10 +896,10 @@ proof -
     also have "\<dots> \<le> MW" unfolding MW_def using xV yY by (intro mult_le_mono2) simp
     finally show ?thesis by simp
   qed
-  have MRc: "merge_region vs (length vs) ix2 st0 to0 eid0 cst dir (length chs) (128 * S) \<le> SPECT (emb
+  have MRc: "merge_region_call vs (length vs) ix2 st0 to0 eid0 cst dir (length chs) (128 * S) \<le> SPECT (emb
       (\<lambda>(idx, r). idx = ?ix \<and> (case r of (dir', z, r') \<Rightarrow> dir' = dir \<and> z = M.nbk - 1 \<and> M.merge_result M.merge r'))
       (ecredits MW))"
-    by (rule spec_to_credits[OF MR M.in_llvm_region_merge mb])
+    unfolding merge_region_call_def by (rule call_credits[OF MR M.in_llvm_region_merge mb])
   have DROP: "drop_children dd (length chs) \<le> SPECT (emb (\<lambda>_. True) (ecredits (6 * length chs + 3)))" if "dd = dir" for dd
     unfolding drop_children_def that dir
     by (rule drop_pads_correct) (use sb(4) yY yv big Mm in \<open>auto simp: dentry_def max_snat_def\<close>)
@@ -1318,11 +1348,11 @@ qed
 lemma recurse_arith:
   fixes V W nc m Y Z Q :: nat
   assumes "17 \<le> V" "V \<le> W" "nc \<le> 2 * V" "m \<le> nc" "Y \<le> Z"
-  shows "23800 * W + 400 * V + 1034000 + 52 * nc + 7 * m + 30 + 600 * Q * (1 + V + Y) + (420 * V + 430)
+  shows "23800 * W + 400 * V + 1034000 + 52 * nc + 7 * m + 31 + 600 * Q * (1 + V + Y) + (420 * V + 430)
     \<le> 1100000 * W + 600 * Q * (Suc V + Z)"
 proof -
   have a: "600 * Q * (1 + V + Y) \<le> 600 * Q * (Suc V + Z)" using assms(5) by (intro mult_le_mono2) simp
-  have b: "23800 * W + 400 * V + 1034000 + 52 * nc + 7 * m + 30 + (420 * V + 430) \<le> 1100000 * W"
+  have b: "23800 * W + 400 * V + 1034000 + 52 * nc + 7 * m + 31 + (420 * V + 430) \<le> 1100000 * W"
     using assms(1-4) by linarith
   show ?thesis using a b by linarith
 qed
@@ -1450,7 +1480,7 @@ proof -
       using Vb dV by (simp_all add: max_snat_def)
     ultimately show ?thesis using Tl by (simp add: Sp_T)
   qed
-  note SPL = Sp.split_prog_correct[OF pr(5) fit]
+  note SPL = call_add_cost[OF Sp.split_prog_correct[OF pr(5) fit], folded split_prog_call_def]
   have SB: "Sp.split_bound = 23800 * (cH (lvol vs) * lvol vs) + 400 * lvol vs + 1034000" by (simp add: Sp.split_bound_def Sp_T)
   have si1: "marks_ok (lab1, seen1, e1)" using si(1) m1 by simp
   have kk1: "kids potential d cover (region vs ix0, (lab1, seen1, e1)) = Some (kr, s2)" using kk(1) m1 by (simp add: ix_def)
@@ -1495,7 +1525,7 @@ proof -
     using pr(3) by (simp add: pwork_def pv)
   have SB': "Sp.split_bound = 23800 * (lvol vs * cH (lvol vs)) + 400 * lvol vs + 1034000" by (simp add: SB mult.commute)
   have Vc: "17 \<le> lvol vs" "lvol vs \<le> lvol vs * cH (lvol vs)" using nV d2 by simp_all
-  have AR0: "Sp.split_bound + 52 * length cover + 7 * m + 30 + 600 * Suc (128 * S) * (1 + lvol vs + Y) + RC + sum_list (map twork ts)
+  have AR0: "Sp.split_bound + 52 * length cover + 7 * m + 31 + 600 * Suc (128 * S) * (1 + lvol vs + Y) + RC + sum_list (map twork ts)
       \<le> twork (Call (set vs) d ts)" if "Y \<le> sum_list (map pvol ts)" for Y ts
     using recurse_arith[OF Vc nc2 mnc that, of "Suc (128 * S)"] unfolding tw SB' RC_def by linarith
   show ?thesis
@@ -1769,7 +1799,7 @@ sepref_def potential_impl is "uncurry20 potential_prog"
     \<rightarrow>\<^sub>a light_vbuf \<times>\<^sub>a vid_assn \<times>\<^sub>a vid_assn \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_vbuf
       \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_kbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a vid_assn"
   unfolding potential_prog_def pot_body_def pot_recurse_def piece_depth_def kids_cond_def kids_step_def pot_fail_def
-    pot_merge_def
+    pot_merge_def region_scan_call_def merge_region_call_def split_prog_call_def
   apply (annot_snat_const "TYPE(64)") by sepref
 
 end
