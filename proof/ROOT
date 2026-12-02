@@ -112,3 +112,4 @@ session ALBF_Solver in solver = ALBF_Verified +
     ALBF_Math
   theories
     Split_Prog
+    Potential_Prog
