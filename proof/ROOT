@@ -113,3 +113,15 @@ session ALBF_Solver in solver = ALBF_Verified +
   theories
     Split_Prog
     Potential_Prog
+
+session ALBF_Top in top = ALBF_Solver +
+  description "
+    The scaling loop and the solver on the compact graph, with the almost-linear bound.
+  "
+  options [browser_info = false, timeout = 30000]
+  sessions
+    ALBF_Spec
+    ALBF_Math
+    ALBF_Verified
+  theories
+    Scaling_Prog
