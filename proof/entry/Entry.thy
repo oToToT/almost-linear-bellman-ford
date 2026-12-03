@@ -723,18 +723,35 @@ definition [llvm_code]: "albf_dense_into ep m n src out \<equiv> doM {
     ll_store r out
   }"
 
-text \<open>For every edge array \<open>es\<close> at \<open>ep\<close> (its length below \<open>2^63\<close>, as for any array in memory),
-  vertex count \<open>n\<close> and source \<open>src\<close>: given the credits, the function stores a result that
-  satisfies the post. The credits bound every one of the 37 LLVM currencies, so a run takes at
-  most 37 times as many operations. \<open>solve_total\<close> is \<open>O(m log\<^sup>2 m log log m)\<close> by
-  \<open>compact_bound_closed\<close>; the dense entry adds \<open>O(n + m)\<close>.\<close>
+text \<open>For every edge array \<open>es\<close> at \<open>ep\<close>, vertex count \<open>n\<close> and source \<open>src\<close>: given the
+  credits, the function stores a result that satisfies the post. There is no other premise:
+  the length word \<open>mi\<close> is a signed 64-bit count, so it already bounds the length. The credits
+  bound every one of the 37 LLVM currencies, so a run takes at most 37 times as many operations.
+  \<open>solve_total\<close> is \<open>O(m log\<^sup>2 m log log m)\<close> by \<open>compact_bound_closed\<close>; the dense entry adds
+  \<open>O(n + m)\<close>.\<close>
 
 lemmas sparse_into_correct = store_refined_result[OF sparse_entry_impl_correct, folded albf_sparse_into_def]
 lemmas dense_into_correct = store_refined_result[OF dense_entry_impl_correct, folded albf_dense_into_def]
 
+lemma vid_bound: "vid_assn k w = (\<up>(k < max_snat 64) ** vid_assn k w)"
+proof -
+  have "k < max_snat 64" if "snat w = k" for w :: "64 word" using snat_lt_max_snat[of w] that by simp
+  then show ?thesis
+    by (auto simp: pure_def snat_rel_def snat.rel_def in_br_conv fun_eq_iff pred_lift_extract_simps)
+qed
+
+text \<open>A pure fact that the precondition implies may be assumed.\<close>
+
+lemma htriple_from_pure:
+  assumes "\<Phi> \<Longrightarrow> llvm_htriple P c Q" and "\<And>s. P s \<Longrightarrow> (\<up>\<Phi> ** P) s"
+  shows "llvm_htriple P c Q"
+proof (rule cons_rule[of _ "\<up>\<Phi> ** P"])
+  show "llvm_htriple (\<up>\<Phi> ** P) c Q"
+    unfolding htriple_extract_pre_pure using assms(1) by blast
+qed (use assms(2) in auto)
+
 theorem albf_sparse_correct:
-  assumes "length es < max_snat 64"
-  shows "llvm_htriple
+  "llvm_htriple
     ($ecredits (sparse_bound (length es)) ** $$ ''store'' 1 ** \<upharpoonleft>ll_pto old out
       ** array_assn index_arc_assn es ep ** vid_assn (length es) mi
       ** index_vertex_assn n ni ** index_vertex_assn src si)
@@ -742,11 +759,13 @@ theorem albf_sparse_correct:
     (\<lambda>_. EXS r. (EXS x. \<up>(sparse_entry_post n es src x) ** public_result_assn x r) ** \<upharpoonleft>ll_pto r out
       ** array_assn index_arc_assn es ep ** vid_assn (length es) mi
       ** index_vertex_assn n ni ** index_vertex_assn src si)"
-  using sparse_into_correct[OF assms] by (simp only: sep_conj_ac)
+  apply (rule htriple_from_pure[where \<Phi>="length es < max_snat 64"])
+  subgoal premises p using sparse_into_correct[OF p] by (simp only: sep_conj_ac)
+  subgoal by (subst (asm) vid_bound) (simp add: pred_lift_move_merge_simps pred_lift_extract_simps)
+  done
 
 theorem albf_dense_correct:
-  assumes "length es < max_snat 64"
-  shows "llvm_htriple
+  "llvm_htriple
     ($ecredits (dense_bound n (length es)) ** $$ ''store'' 1 ** \<upharpoonleft>ll_pto old out
       ** array_assn index_arc_assn es ep ** vid_assn (length es) mi
       ** index_vertex_assn n ni ** index_vertex_assn src si)
@@ -755,7 +774,10 @@ theorem albf_dense_correct:
         ** (vid_assn \<times>\<^sub>a light_kbuf \<times>\<^sub>a array_assn bool1_assn) x r) ** \<upharpoonleft>ll_pto r out
       ** array_assn index_arc_assn es ep ** vid_assn (length es) mi
       ** index_vertex_assn n ni ** index_vertex_assn src si)"
-  using dense_into_correct[OF assms] by (simp only: sep_conj_ac)
+  apply (rule htriple_from_pure[where \<Phi>="length es < max_snat 64"])
+  subgoal premises p using dense_into_correct[OF p] by (simp only: sep_conj_ac)
+  subgoal by (subst (asm) vid_bound) (simp add: pred_lift_move_merge_simps pred_lift_extract_simps)
+  done
 
 declare validate_impl_def[llvm_inline] norm_status_impl_def[llvm_inline] empty_sparse_impl_def[llvm_inline]
   empty_dense_impl_def[llvm_inline] no_probe_impl_def[llvm_inline] sparse_entry_impl_def[llvm_inline] dense_entry_impl_def[llvm_inline]

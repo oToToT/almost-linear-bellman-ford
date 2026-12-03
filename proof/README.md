@@ -19,7 +19,8 @@ increasing order, with their finite distances. A reachable negative cycle
 takes precedence over any distance overflow. This is a theorem about the
 algorithm in HOL. The same contract holds for generated code, on every input:
 `albf_sparse_correct` and `albf_dense_correct` ([checked entries](entry/Entry.thy))
-are Hoare triples for `albf_sparse` and `albf_dense` in `generated/albf_entry.ll`.
+are Hoare triples without premises for `albf_sparse` and `albf_dense` in
+`generated/albf_entry.ll`.
 These functions check the source, the endpoints and the edge count (below 2^50)
 themselves and report a failed check as a status (`check_status`). On valid
 input the sparse entry returns the solver's answer and the dense entry the
