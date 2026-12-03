@@ -52,7 +52,8 @@ almost_linear_bellman_ford(const DirectedGraph &graph, Vertex source);
 almost_linear_bellman_ford_sparse(const DirectedGraph &graph, Vertex source);
 
 // The hand-written C++ implementation of the same algorithm, with full
-// statistics. It is the reference in tests and benchmarks.
+// statistics. It is the reference in tests and benchmarks; with ALBF_VERIFIED
+// it is in the separate albf_reference library target.
 namespace reference {
 [[nodiscard]] AlmostLinearResult
 almost_linear_bellman_ford(const DirectedGraph &graph, Vertex source);

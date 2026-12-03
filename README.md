@@ -45,8 +45,9 @@ Link your CMake executable to the `albf` target to use the library.
 
 Built with Clang (CMake option `ALBF_VERIFIED`, on by default for Clang), the
 two entry points above run LLVM code that Isabelle generates and proves
-correct; `albf::reference` keeps the hand-written C++ implementation, which
-also reports detailed statistics. The generated functions check their input
+correct, and the `albf` library contains no other solver code. The
+hand-written C++ implementation, which also reports detailed statistics, is
+`albf::reference` in the separate `albf_reference` target. The generated functions check their input
 themselves. For every edge array, vertex count and source, the theorems
 `albf_sparse_correct` and `albf_dense_correct` (`proof/entry/Entry.thy`) state
 that the code either reports the failed check (source outside the graph, an

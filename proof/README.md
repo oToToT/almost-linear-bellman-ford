@@ -32,10 +32,11 @@ most `solve_total m` = `prep_bound m` (O(m log m)) plus
 `almost_linear V = V (⌊log V⌋+2)² (⌊log(⌊log V⌋+2)⌋+2)`
 (`dfs_workspace.albf_solve_credits`, `solve_cost_le`). The entries need
 `sparse_bound m` and `dense_bound n m` credits of each of the 37 currencies.
-With a configured Clang build the `albf_verified` target compiles the generated
-modules, and the public entry points of the `albf` target call the two entries
-from `src/verified.cpp`. The handwritten C++ solver stays as `albf::reference`,
-the reference in tests and benchmarks.
+With a configured Clang build the `albf` target contains `generated/albf_entry.ll`
+(the `albf_verified` target), and its public entry points call the two entries
+from `src/verified.cpp`. The handwritten C++ solver is not in it: it is the
+separate `albf_reference` target, the reference in tests and benchmarks. The
+kernel modules are compiled only for `tests/verified_test.cpp`.
 
 1. DFS maintains a pending event for every outgoing neighbor that still needs
    consideration. At termination the discovered set contains the source, is
@@ -562,16 +563,17 @@ through the result store costs at most 415(1 + n + F) credits.
 2. Isabelle2022 and its kernel.
 3. Isabelle-LLVM's semantics, code generator and cost model. Each instruction
    costs a unit of its own currency, and allocating n elements costs n.
-4. Clang, and `cmake/strip_ir_target.cmake`, which drops the generator's x86-64
-   target triple and marks the shared sorting functions `linkonce_odr`.
+4. Clang, which replaces the x86-64 target triple and data layout that the
+   generator writes with the host's (`--target`).
 5. `src/verified.cpp`: it passes `graph.edges()` with its length, the vertex
    count and the source, and copies the result arrays; `static_assert`s check
    the struct layouts against the LLVM types. The framework's
    `src/lib_isabelle_llvm.c` allocates and frees; a failed allocation aborts
    the process, so it never yields a wrong answer.
 
-The handwritten `albf::reference` and its statistics are not verified; the
-local-work argument above is about it. The C glue for the kernel modules is
+The handwritten `albf::reference` (the `albf_reference` target) and its
+statistics are not verified and not part of the `albf` library in a Clang
+build; the local-work argument above is about it. The C glue for the kernel modules is
 tested by `tests/verified_test.cpp`.
 
 ## Build

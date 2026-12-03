@@ -12,10 +12,7 @@ function(albf_enable_warnings target)
     endif()
 endfunction()
 
-add_library(albf
-    src/almost_linear.cpp
-    src/bellman_ford.cpp
-)
+add_library(albf src/bellman_ford.cpp)
 target_include_directories(albf PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(albf PUBLIC cxx_std_17)
 set_target_properties(albf PROPERTIES CXX_EXTENSIONS OFF)
@@ -31,53 +28,85 @@ option(ALBF_VERIFIED "Build and test the Isabelle-verified LLVM code" ${albf_ver
 
 if(ALBF_VERIFIED)
     enable_language(C)
-    set(albf_ir_modules albf_bits albf_scan albf_dijkstra albf_ball albf_light_trial albf_heavy_shell albf_merge_cursor albf_rows albf_region_scan albf_dense_probe albf_sparse_index albf_bucket_closure albf_entry)
-    set(albf_ir_objects)
-    foreach(module IN LISTS albf_ir_modules)
-        set(ir "${CMAKE_CURRENT_SOURCE_DIR}/proof/generated/${module}.ll")
-        set(host_ir "${CMAKE_CURRENT_BINARY_DIR}/verified/${module}.ll")
-        set(object "${CMAKE_CURRENT_BINARY_DIR}/verified/${module}.o")
-        add_custom_command(
-            OUTPUT "${object}"
-            COMMAND "${CMAKE_COMMAND}" -DIN=${ir} -DOUT=${host_ir}
-                    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/strip_ir_target.cmake"
-            COMMAND "${CMAKE_CXX_COMPILER}" -x ir -c -O2 -fPIC -Wno-override-module "${host_ir}" -o "${object}"
-            DEPENDS "${ir}" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/strip_ir_target.cmake"
-            COMMENT "Compiling verified LLVM IR ${module}.ll"
-            VERBATIM)
-        list(APPEND albf_ir_objects "${object}")
-    endforeach()
-    set_source_files_properties(${albf_ir_objects} PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
-    # The calloc/free/abort wrappers that generated code calls.
-    add_library(albf_verified STATIC ${albf_ir_objects}
-        "${CMAKE_CURRENT_SOURCE_DIR}/proof/third_party/isabelle_llvm_time/src/lib_isabelle_llvm.c")
-    set_target_properties(albf_verified PROPERTIES LINKER_LANGUAGE CXX)
-    target_include_directories(albf_verified PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/proof/generated")
+    # Isabelle-LLVM writes an x86-64 Linux target into every module; Clang
+    # replaces its triple and data layout with the host's. The proofs depend on
+    # neither.
+    execute_process(COMMAND "${CMAKE_CXX_COMPILER}" -print-target-triple
+                    OUTPUT_VARIABLE albf_host_triple OUTPUT_STRIP_TRAILING_WHITESPACE)
+    function(albf_compile_ir out)
+        set(objects)
+        foreach(module IN LISTS ARGN)
+            set(ir "${CMAKE_CURRENT_SOURCE_DIR}/proof/generated/${module}.ll")
+            set(object "${CMAKE_CURRENT_BINARY_DIR}/verified/${module}.o")
+            add_custom_command(
+                OUTPUT "${object}"
+                COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/verified"
+                COMMAND "${CMAKE_CXX_COMPILER}" -x ir -c -O2 -fPIC --target=${albf_host_triple}
+                        -Wno-override-module "${ir}" -o "${object}"
+                DEPENDS "${ir}"
+                COMMENT "Compiling verified LLVM IR ${module}.ll"
+                VERBATIM)
+            list(APPEND objects "${object}")
+        endforeach()
+        set_source_files_properties(${objects} PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+        set(${out} ${objects} PARENT_SCOPE)
+    endfunction()
 
-    # The public entry points run the generated entries, which check their
-    # input; the hand-written C++ stays available as albf::reference.
+    # The calloc/free/abort wrappers that generated code calls.
+    add_library(albf_llvm_runtime STATIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/proof/third_party/isabelle_llvm_time/src/lib_isabelle_llvm.c")
+
+    # The checked entry points of proof/entry/Entry.thy: the whole verified
+    # solver. The public functions call them from src/verified.cpp, which only
+    # passes the arrays and copies the results.
+    albf_compile_ir(albf_entry_objects albf_entry)
+    add_library(albf_verified STATIC ${albf_entry_objects})
+    set_target_properties(albf_verified PROPERTIES LINKER_LANGUAGE CXX)
+    target_link_libraries(albf_verified PUBLIC albf_llvm_runtime)
     target_sources(albf PRIVATE src/verified.cpp)
-    target_compile_definitions(albf PRIVATE ALBF_USE_VERIFIED=1)
     target_link_libraries(albf PUBLIC albf_verified)
+
+    # The hand-written C++ solver, for tests and benchmarks only.
+    add_library(albf_reference src/almost_linear.cpp)
+    target_compile_definitions(albf_reference PRIVATE ALBF_USE_VERIFIED=1)
+    target_link_libraries(albf_reference PUBLIC albf)
+    albf_enable_warnings(albf_reference)
+else()
+    # Without Clang the public functions run the hand-written C++ solver.
+    target_sources(albf PRIVATE src/almost_linear.cpp)
+    add_library(albf_reference ALIAS albf)
 endif()
 
 if(BUILD_TESTING)
-    target_compile_definitions(albf PRIVATE ALBF_TESTING=1)
+    if(ALBF_VERIFIED)
+        target_compile_definitions(albf_reference PRIVATE ALBF_TESTING=1)
+    else()
+        target_compile_definitions(albf PRIVATE ALBF_TESTING=1)
+    endif()
     add_executable(almost_linear_test tests/almost_linear_test.cpp)
-    target_link_libraries(almost_linear_test PRIVATE albf)
+    target_link_libraries(almost_linear_test PRIVATE albf_reference)
     albf_enable_warnings(almost_linear_test)
     add_test(NAME almost_linear_test COMMAND almost_linear_test)
 
     if(ALBF_VERIFIED)
+        # The kernels of the solver, exported on their own, with their C headers.
+        albf_compile_ir(albf_kernel_objects albf_bits albf_scan albf_dijkstra albf_ball albf_light_trial
+            albf_heavy_shell albf_merge_cursor albf_rows albf_region_scan albf_dense_probe albf_sparse_index
+            albf_bucket_closure)
+        add_library(albf_kernels STATIC ${albf_kernel_objects})
+        set_target_properties(albf_kernels PROPERTIES LINKER_LANGUAGE CXX)
+        target_link_libraries(albf_kernels PUBLIC albf_llvm_runtime)
+        target_include_directories(albf_kernels PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/proof/generated")
+
         add_executable(verified_test tests/verified_test.cpp)
         target_include_directories(verified_test PRIVATE include)
-        target_link_libraries(verified_test PRIVATE albf_verified)
+        target_link_libraries(verified_test PRIVATE albf_kernels)
         target_compile_features(verified_test PRIVATE cxx_std_17)
         albf_enable_warnings(verified_test)
         add_test(NAME verified_test COMMAND verified_test)
 
         add_executable(verified_solver_test tests/verified_solver_test.cpp)
-        target_link_libraries(verified_solver_test PRIVATE albf)
+        target_link_libraries(verified_solver_test PRIVATE albf_reference)
         albf_enable_warnings(verified_solver_test)
         add_test(NAME verified_solver_test COMMAND verified_solver_test)
     endif()
