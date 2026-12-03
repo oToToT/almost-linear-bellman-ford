@@ -363,6 +363,13 @@ subsection \<open>One scale\<close>
 type_synonym sstate = "nat \<times> bool \<times> int list \<times> int list \<times> nat list \<times> nat list \<times> nat list \<times> nat list \<times> nat list
   \<times> int list \<times> nat list \<times> nat"
 
+text \<open>The potential is called rather than inlined, so that the recursion is a function of its own
+  in the generated code; the call costs one \<open>call\<close> credit per round.\<close>
+
+definition potential_call where
+  "potential_call N st0 to0 eid0 st1 to1 eid1 cst mass L S vs n d0 ix mem ban0 ban1 lab seen e
+     = mop_call (potential_prog N st0 to0 eid0 st1 to1 eid1 cst mass L S vs n d0 ix mem ban0 ban1 lab seen e)"
+
 definition scale_step where
   "scale_step N st0 to0 eid0 st1 to1 eid1 mass L S ef et sw lmt M =
     (\<lambda>(k, neg, pr, cst, ord, ix, mem, ban0, ban1, lab, seen, e). doN {
@@ -374,7 +381,7 @@ definition scale_step where
      ASSERT (4 * N < max_snat 64);
      n4 \<leftarrow> SPECc2 ''mul'' (*) 4 N;
      (ord, st, z, lv, ix, mem, ban0, ban1, lab, seen, e) \<leftarrow>
-       potential_prog N st0 to0 eid0 st1 to1 eid1 cst mass L S ord N n4 ix mem ban0 ban1 lab seen e;
+       potential_call N st0 to0 eid0 st1 to1 eid1 cst mass L S ord N n4 ix mem ban0 ban1 lab seen e;
      ok \<leftarrow> SPECc2 ''icmp_eq'' (=) st 1;
      MIf ok (doN {
          pr \<leftarrow> add_corr_prog ord lv z pr N;
@@ -447,7 +454,7 @@ qed
 
 abbreviation "tw \<equiv> pot_ctx.twork mass S"
 
-definition SC :: nat where "SC = 26 * N + 23 * M + 20"
+definition SC :: nat where "SC = 26 * N + 23 * M + 21"
 
 definition sinv :: "sstate \<Rightarrow> bool" where
   "sinv = (\<lambda>(k, neg, pr, cst, ord, ix, mem, ban0, ban1, lab, seen, e).
@@ -530,6 +537,12 @@ proof -
     from P.potential_prog_correct[OF this] show ?thesis
       unfolding that potential_prog_def by (simp add: P.pot_spec_def)
   qed
+  have POTc: "potential_call N st0 to0 eid0 st1 to1 eid1 cc mass L S order N n4 ix (replicate N 0) (replicate N 0)
+      (replicate N 0) lab seen e
+    \<le> SPECT (emb' (P.pot_post order (4 * N) ix (lab, seen, e))
+        (\<lambda>r. Abstract_Cost.cost ''call'' 1 + P.pot_cost order (4 * N) ix (lab, seen, e) r))"
+    if "cc = ?c" "n4 = 4 * N" for cc n4
+    unfolding potential_call_def by (rule call_add_cost[OF POTg[OF that]])
   have RES: "ord' = order \<and> mem' = replicate N 0 \<and> b0 = replicate N 0 \<and> b1 = replicate N 0
       \<and> s' = (ix', (lab', seen', e')) \<and> e' \<le> e + tw t
       \<and> P.pot_cost order (4 * N) ix (lab, seen, e) (ord', st, z, lv, ix', mem', b0, b1, lab', seen', e') = ecredits (e + tw t - e')
@@ -634,7 +647,7 @@ proof -
   show ?thesis
     unfolding scale_step_def s prod.case I'(2-5) SPECc2_def SPECc1_def
     apply (rule gwp_specifies_I)
-    apply (refine_vcg \<open>-\<close> rules: gwp_use_spec[OF DP] gwp_use_spec[OF SCg] gwp_use_spec[OF POTg] gwp_use_spec[OF ADDg])
+    apply (refine_vcg \<open>-\<close> rules: gwp_use_spec[OF DP] gwp_use_spec[OF SCg] gwp_use_spec[OF POTc] gwp_use_spec[OF ADDg])
     apply (all \<open>(simp add: kj Nm(1) max_snat_def; fail)?\<close>)
     apply (all \<open>(use RES in blast)?\<close>)
     subgoal premises p for x xa xb od st z lv ix' mem' g b0 b1 lab' seen' e' xc
@@ -810,7 +823,7 @@ sepref_def scaling_loop_impl is "uncurry25 scaling_loop"
     *\<^sub>a light_kbuf\<^sup>d *\<^sub>a light_vbuf\<^sup>d *\<^sub>a vid_assn\<^sup>k
     \<rightarrow>\<^sub>a vid_assn \<times>\<^sub>a bool1_assn \<times>\<^sub>a wide_buf \<times>\<^sub>a light_kbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_vbuf
       \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_kbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a vid_assn"
-  unfolding scaling_loop_def scale_step_def scaling_cond_def
+  unfolding scaling_loop_def scale_step_def scaling_cond_def potential_call_def
   apply (annot_snat_const "TYPE(64)") by sepref
 
 end

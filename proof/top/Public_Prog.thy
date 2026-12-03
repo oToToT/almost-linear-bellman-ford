@@ -737,9 +737,9 @@ proof -
     then show ?thesis by (simp only: of_nat_le_iff)
   qed
   have M: "M \<le> length to0" by (rule M_le)
-  have sc: "SC * scales \<le> (49 * ?V + 20) * 127"
+  have sc: "SC * scales \<le> (49 * ?V + 21) * 127"
   proof -
-    have "SC \<le> 49 * ?V + 20" using M by (simp add: SC_def)
+    have "SC \<le> 49 * ?V + 21" using M by (simp add: SC_def)
     then show ?thesis using scales_le by (rule mult_le_mono)
   qed
   have lg: "Discrete.log (Suc (length to0)) + 1 \<le> Discrete.log ?V + 2"
@@ -771,10 +771,10 @@ proof -
     show ?thesis using mult_le_mono2[OF X, of 400] by (simp add: algebra_simps)
   qed
   have MV: "M \<le> ?V" using M by simp
-  have ar: "200 * (x + y) + 2000 + (49 * x + 20) * 127 \<le> 7000 * a"
+  have ar: "200 * (x + y) + 2000 + (49 * x + 21) * 127 \<le> 7000 * a"
     if "8 * x \<le> a" "y \<le> x" "0 < x" for x y a :: nat
     using that by (simp add: algebra_simps; linarith)
-  have lin: "200 * (?V + M) + 2000 + (49 * ?V + 20) * 127 \<le> 7000 * ?A"
+  have lin: "200 * (?V + M) + 2000 + (49 * ?V + 21) * 127 \<le> 7000 * ?A"
     by (rule ar[OF almost_linear_ge MV V])
   have e: "compact_bound = 400 * (N + length to0 + 1) * (Discrete.log (Suc (length to0)) + 1)
       + 200 * (?V + M) + 2000 + (SC * scales + sum_list (map tw (snd scaling)))"
@@ -820,7 +820,9 @@ lemma SPECT_emb_mono_cost: "(\<And>x. P x \<Longrightarrow> Q x) \<Longrightarro
 
 definition public_rest :: "nat list \<Rightarrow> nat list \<Rightarrow> nat \<Rightarrow> nat list \<Rightarrow> nat list \<Rightarrow> nat list \<Rightarrow> nat
     \<Rightarrow> (nat \<times> nat \<times> int) list \<Rightarrow> nat \<Rightarrow> (nat \<times> nat \<times> nat list \<times> int list, ecost) nrest" where
-  "public_rest keys names d finish dir marks cap bp q = doN {
+  "public_rest keys names d finish dir marks m bp q = doN {
+     ASSERT (m + 1 < max_snat 64);
+     cap \<leftarrow> SPECc2 ''add'' (+) m 1;
      (ef, et, w) \<leftarrow> split_records bp q;
      ((st0, i0, to0), (st1, i1, to1)) \<leftarrow> build_adjacency d q ef et;
      od \<leftarrow> order_prog finish dir cap marks d;
@@ -945,7 +947,7 @@ qed
 theorem public_rest_correct:
   assumes run: "dfs = Some ([], seen, ord)" and R: "traversal_result seen ord (d, names, finish, marks)"
     and B: "buffer_prefix (length es) (records (rev seen)) q bp" and size: "length es < 2 ^ 50"
-  shows "public_rest keys names d finish directory marks capacity bp q
+  shows "public_rest keys names d finish directory marks (length es) bp q
     \<le> SPECT (emb (\<lambda>r. sparse_correct n es source (public_answer r)) (ecredits (public_bound capacity)))"
 proof -
   note I = dfs_final_invariant[OF run]
@@ -978,7 +980,9 @@ proof -
     show "tails cs ! i < d" if "i < q" for i using ends(1)[OF that] .
     show "targets cs ! i < d" if "i < q" for i using ends(2)[OF that] .
   qed
-  note OP = order_prog_correct[OF run R]
+  have OP: "order_prog finish directory cap marks d \<le> SPECT (emb (\<lambda>r. r = map (compact_id ?ns) ord)
+      (ecredits (d * (11 * bit_length capacity + 30) + 20)))" if "cap = capacity" for cap
+    using order_prog_correct[OF run R] that by simp
   have CS: "compact_prog d a0 c0 b0 a1 c1 b1 (tails cs) (targets cs) (weights cs) od' q q q
       \<le> SPECT (emb (\<lambda>r. sparse_correct n es source (sparse_restore ?ns (answer r)) \<and> (fst r = 0 \<longrightarrow> length (snd r) = d))
           (ecredits (288725124540000 * almost_linear (3 * capacity))))"
@@ -987,9 +991,9 @@ proof -
     for a0 b0 c0 a1 b1 c1 od'
     using compact_step[OF run size that(1)[unfolded Rf(1) cs_def] that(2)[unfolded Rf(1) cs_def] that(3) Bq(1)[unfolded cs_def]]
     unfolding Rf(1) cs_def by simp
-  have SO: "sparse_out directory marks out capacity d \<le> SPECT (emb (\<lambda>(k, vs, ds). k = d \<and> vs = sort ?ns
+  have SO: "sparse_out directory marks out cap d \<le> SPECT (emb (\<lambda>(k, vs, ds). k = d \<and> vs = sort ?ns
       \<and> ds = map (\<lambda>v. out ! compact_id ?ns v) (sort ?ns)) (ecredits (30 * capacity + 20)))"
-    if "length out = d" for out
+    if "length out = d" "cap = capacity" for out cap
     using sparse_out_correct[OF _ nsd Rf(2)] that Rf(1) workspace_size by simp
   have dc: "d * (11 * bit_length capacity + 30) \<le> capacity * (11 * bit_length capacity + 30)"
     using qc(2) by (rule mult_le_mono1)
@@ -998,7 +1002,7 @@ proof -
     apply (rule gwp_specifies_I)
     apply (refine_vcg \<open>-\<close> rules: gwp_use_spec[OF SR] gwp_use_spec[OF BA] gwp_use_spec[OF OP] gwp_use_spec[OF CS]
         gwp_use_spec[OF SO])
-    apply (all \<open>(simp add: Autoref_Tagging.PROTECT_def; fail)?\<close>)
+    apply (all \<open>(use workspace_size in \<open>simp add: Autoref_Tagging.PROTECT_def\<close>; fail)?\<close>)
      apply (rule emb_leI)
       apply (use Rf(1) in \<open>auto simp: public_answer_dist[OF nsd]\<close>)[1]
      apply (credits_sum3, use qc dc in \<open>simp add: credit_sums public_bound_def algebra_simps\<close>)
@@ -1007,6 +1011,159 @@ proof -
     apply (credits_sum3, use qc dc in \<open>simp add: credit_sums public_bound_def algebra_simps\<close>)
     done
 qed
+end
+
+
+subsection \<open>Refinement to LLVM\<close>
+
+lemma newu: "mop_array_new index_vertex_assn 0 n = mop_array_new index_vertex_assn (unat_const TYPE(64) 0) n"
+  by simp
+
+sepref_register split_records order_prog sparse_out compact_prog build_adjacency
+
+sepref_def split_records_impl is "uncurry split_records"
+  :: "(array_assn probe_arc_assn)\<^sup>k *\<^sub>a vid_assn\<^sup>k \<rightarrow>\<^sub>a light_vbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_kbuf"
+  unfolding split_records_def for_loop_def
+  apply (annot_snat_const "TYPE(64)") apply (annot_sint_const "TYPE(64)") by sepref
+
+sepref_def order_impl is "uncurry4 order_prog"
+  :: "(array_assn index_vertex_assn)\<^sup>k *\<^sub>a (array_assn index_vertex_assn)\<^sup>k *\<^sub>a vid_assn\<^sup>k *\<^sub>a light_vbuf\<^sup>k
+    *\<^sub>a vid_assn\<^sup>k \<rightarrow>\<^sub>a light_vbuf"
+  unfolding order_prog_def for_loop_def
+  apply (annot_snat_const "TYPE(64)") by sepref
+
+sepref_def sparse_out_impl is "uncurry4 sparse_out"
+  :: "(array_assn index_vertex_assn)\<^sup>k *\<^sub>a light_vbuf\<^sup>k *\<^sub>a light_kbuf\<^sup>k *\<^sub>a vid_assn\<^sup>k *\<^sub>a vid_assn\<^sup>k
+    \<rightarrow>\<^sub>a vid_assn \<times>\<^sub>a array_assn index_vertex_assn \<times>\<^sub>a light_kbuf"
+  unfolding sparse_out_def out_step_def for_loop_def
+  apply (annot_with rl: newu)
+  apply (annot_snat_const "TYPE(64)") apply (annot_sint_const "TYPE(64)") by sepref
+
+sepref_def public_rest_impl is "uncurry8 public_rest"
+  :: "(array_assn index_key_assn)\<^sup>k *\<^sub>a (array_assn index_vertex_assn)\<^sup>k *\<^sub>a vid_assn\<^sup>k
+    *\<^sub>a (array_assn index_vertex_assn)\<^sup>k *\<^sub>a (array_assn index_vertex_assn)\<^sup>k *\<^sub>a light_vbuf\<^sup>k
+    *\<^sub>a vid_assn\<^sup>k *\<^sub>a (array_assn probe_arc_assn)\<^sup>k *\<^sub>a vid_assn\<^sup>k
+    \<rightarrow>\<^sub>a vid_assn \<times>\<^sub>a vid_assn \<times>\<^sub>a array_assn index_vertex_assn \<times>\<^sub>a light_kbuf"
+  unfolding public_rest_def
+  apply (annot_with rl: newu)
+  apply (annot_snat_const "TYPE(64)") apply (annot_sint_const "TYPE(64)") by sepref
+
+lemmas public_rest_impl_correct =
+  llvm_costed_refinement[OF public_rest_impl.refine[to_hnr, unfolded APP_def hn_ctxt_def] dfs_workspace.public_rest_correct]
+
+subsection \<open>The public entry\<close>
+
+text \<open>The DFS preparation, the solver after it, and the release of the preparation's arrays. The
+  answer is stored through \<open>out\<close>: status, number of reachable vertices, their sorted IDs and
+  their distances.\<close>
+
+definition [llvm_code]: "albf_solve_impl ep m src \<equiv> doM {
+    g \<leftarrow> prepare_graph ep m src;
+    p \<leftarrow> prod_extract_fst g; a \<leftarrow> prod_extract_snd g;
+    kp \<leftarrow> prod_extract_fst p; p \<leftarrow> prod_extract_snd p;
+    dp \<leftarrow> prod_extract_fst p; p \<leftarrow> prod_extract_snd p;
+    d \<leftarrow> prod_extract_fst p; p \<leftarrow> prod_extract_snd p;
+    np \<leftarrow> prod_extract_fst p; p \<leftarrow> prod_extract_snd p;
+    fp \<leftarrow> prod_extract_fst p; mp \<leftarrow> prod_extract_snd p;
+    q \<leftarrow> prod_extract_fst a; bp \<leftarrow> prod_extract_snd a;
+    r \<leftarrow> ll_call (public_rest_impl kp np d fp dp mp m bp q);
+    narray_free kp; narray_free np; narray_free fp; narray_free dp; narray_free mp; narray_free bp;
+    return r
+  }"
+
+definition [llvm_code]: "albf_solve_into ep m src out \<equiv> doM {
+    r \<leftarrow> albf_solve_impl ep m src;
+    ll_store r out
+  }"
+
+lemma snat_fri_end: "P \<turnstile> GC \<Longrightarrow> snat_assn' TYPE(64) a c \<and>* P \<turnstile> GC"
+  by (simp add: pure_def entails_lift_extract_simps)
+
+lemma free_pure_array: "is_pure A \<Longrightarrow> llvm_htriple (array_assn A xs p) (narray_free p) (\<lambda>_. \<box>)"
+  by (rule MK_FREED[OF FREE_array_assn])
+
+abbreviation "public_result_assn \<equiv> vid_assn \<times>\<^sub>a vid_assn \<times>\<^sub>a array_assn index_vertex_assn \<times>\<^sub>a light_kbuf"
+
+context dfs_workspace
+begin
+
+definition solved_assn where
+  "solved_assn r = (EXS x. \<up>(sparse_correct n es source (public_answer x)) \<and>* public_result_assn x r)"
+
+theorem albf_solve_impl_correct:
+  assumes run: "dfs = Some ([], seen, ord)" and size: "length es < 2 ^ 50"
+  shows "llvm_htriple
+    ($lift_acost (fill_index_cost (length es)) \<and>* $unat_sort.introsort_impl_cost (length es) \<and>*
+     $lift_acost (fill_vertices_cost (length es)) \<and>* $unat_sort.introsort_impl_cost capacity \<and>*
+     $lift_acost counted_cost \<and>* $lift_acost (compact_budget (length es) (length seen)) \<and>*
+     $ecredits (public_bound capacity) \<and>* $$ ''call'' 1 \<and>*
+     array_assn index_arc_assn es ep \<and>* vid_assn (length es) m \<and>* index_vertex_assn source src)
+    (albf_solve_impl ep m src)
+    (\<lambda>r. solved_assn r \<and>* array_assn index_arc_assn es ep \<and>* vid_assn (length es) m \<and>* index_vertex_assn source src)"
+proof -
+  have pure: "is_pure index_key_assn" "is_pure index_vertex_assn" "is_pure vid_assn" "is_pure probe_arc_assn"
+    by solve_constraint+
+  note PR = public_rest_impl_correct[OF dfs_workspace_axioms run _ _ size, folded solved_assn_def]
+  show ?thesis
+    unfolding albf_solve_impl_def ll_call_def prod_ops_simp
+    supply [vcg_rules] = prepare_graph_correct[OF run, unfolded prepared_def graph_arcs_def] PR
+      free_pure_array[OF pure(1)] free_pure_array[OF pure(2)] free_pure_array[OF pure(3)] free_pure_array[OF pure(4)]
+    apply vcg
+    apply (simp add: ENTAILS_def pure_def pred_lift_move_merge_simps entails_lift_extract_simps)
+    apply (simp only: pure_true_conv sep_conj_empty sep_conj_empty')
+    apply (simp only: sep_conj_ac)
+    apply (simp only: GC_move_left(3,4) entails_refl simp_thms)
+    done
+qed
+
+lemmas albf_solve_into_correct = store_refined_result[OF albf_solve_impl_correct, folded albf_solve_into_def]
+
+end
+
+
+subsection \<open>The total cost\<close>
+
+text \<open>The credits of \<open>albf_solve_into\<close>, summed over all LLVM operations: the indexes, sorts, DFS
+  and compact edges cost \<open>O(m log m)\<close>, and the rest at most a constant times
+  \<open>almost_linear (3 (m + 1))\<close>, where \<open>almost_linear V = V (log V + 2)\<^sup>2 (log (log V + 2) + 2)\<close>.\<close>
+
+definition prep_bound :: "nat \<Rightarrow> nat" where
+  "prep_bound m = (4701 + 5 * Discrete.log m + 244 * m + 455 * (m * Discrete.log m))
+    + (4696 + 240 * Suc m + (5 + 455 * Suc m) * Discrete.log (Suc m))
+    + (4 * Suc m + 46 + 11 * bit_length (Suc m) + 22 * bit_length m
+       + (2 * m + 1) * (41 + 11 * bit_length (Suc m) + 22 * bit_length m))
+    + (m + Suc m + 15 + Suc m * (19 + 22 * bit_length m) + m * (29 + 11 * bit_length (Suc m)))"
+
+context dfs_workspace
+begin
+
+theorem albf_solve_credits:
+  assumes run: "dfs = Some ([], seen, ord)"
+  shows "Sum_any (the_acost (fill_index_cost (length es))) + project_all (unat_sort.introsort_impl_cost (length es))
+    + (Sum_any (the_acost (fill_vertices_cost (length es))) + project_all (unat_sort.introsort_impl_cost capacity))
+    + Sum_any (the_acost (counted_cost + Abstract_Cost.cost ''store'' 1))
+    + Sum_any (the_acost (compact_budget (length es) (length seen) + Abstract_Cost.cost ''store'' 1))
+    + Sum_any (the_acost (credits (public_bound capacity))) + 1
+    \<le> prep_bound (length es) + 37 * 288725124540000 * almost_linear (3 * capacity)
+       + 37 * (capacity * (11 * bit_length capacity + 200) + 200) + 1"
+proof -
+  note I = dfs_final_invariant[OF run]
+  have d: "length seen \<le> capacity" using compact_counts(1)[OF I] by simp
+  note P = preparation_input_credits
+  have C: "Sum_any (the_acost (compact_budget (length es) (length seen) + Abstract_Cost.cost ''store'' 1))
+      \<le> length es + capacity + 15 + capacity * (19 + 22 * bit_length (length es))
+         + length es * (29 + 11 * bit_length capacity)"
+  proof -
+    have "length seen * (19 + 22 * bit_length (length es)) \<le> capacity * (19 + 22 * bit_length (length es))"
+      using d by (rule mult_le_mono1)
+    then show ?thesis unfolding compact_input_credits using d by linarith
+  qed
+  have B: "Sum_any (the_acost (credits (public_bound capacity)))
+      = 37 * 288725124540000 * almost_linear (3 * capacity) + 37 * (capacity * (11 * bit_length capacity + 200) + 200)"
+    by (simp add: sum_credits_credits public_bound_def algebra_simps)
+  show ?thesis using P C unfolding B prep_bound_def by linarith
+qed
+
 end
 
 end

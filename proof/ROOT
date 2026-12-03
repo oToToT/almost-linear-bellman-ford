@@ -116,7 +116,8 @@ session ALBF_Solver in solver = ALBF_Verified +
 
 session ALBF_Top in top = ALBF_Solver +
   description "
-    The scaling loop and the solver on the compact graph, with the almost-linear bound.
+    The scaling loop, the solver on the compact graph, the public entry with its
+    almost-linear bound, and the LLVM export of the whole solver.
   "
   options [browser_info = false, timeout = 30000]
   sessions
@@ -127,3 +128,4 @@ session ALBF_Top in top = ALBF_Solver +
     Scaling_Prog
     Solver_Prog
     Public_Prog
+    Solver_Export

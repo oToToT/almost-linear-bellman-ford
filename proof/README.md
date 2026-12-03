@@ -17,11 +17,17 @@ termination and the public distance contract. The dense result has one entry
 per declared vertex. The sparse result contains exactly the reachable IDs, in
 increasing order, with their finite distances. A reachable negative cycle
 takes precedence over any distance overflow. This is a theorem about the
-algorithm in HOL. The public `albf` library runs handwritten C++. The separate
-`albf_verified` target compiles the generated LLVM modules. With a configured Clang build,
-`cmake --build build --target albf_verified` builds that archive using only
-the generated IR and the allocation runtime. The public dense and sparse
-entry points are in the `albf` target.
+algorithm in HOL. The same contract holds for generated code:
+`dfs_workspace.albf_solve_into_correct` ([public entry](top/Public_Prog.thy))
+proves it for `albf_solve` in `generated/albf_solver.ll` when there are fewer
+than 2^50 edges. `dfs_workspace.albf_solve_credits` bounds its LLVM operations by
+`prep_bound m` (O(m log m)) plus `37 · 288725124540000 · almost_linear (3(m+1))`
+plus lower-order terms, where `almost_linear V = V (⌊log V⌋+2)² (⌊log(⌊log V⌋+2)⌋+2)`.
+[Export](top/Solver_Export.thy). With a configured Clang build the
+`albf_verified` target compiles the generated modules, and
+`albf_verified_solver` wraps `albf_solve` and the dense probe as
+`include/albf/verified.hpp`. The `albf` target keeps the handwritten C++
+solver, the reference in tests and benchmarks.
 
 1. DFS maintains a pending event for every outgoing neighbor that still needs
    consideration. At termination the discovered set contains the source, is
