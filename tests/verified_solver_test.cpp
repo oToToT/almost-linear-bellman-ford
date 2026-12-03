@@ -60,6 +60,20 @@ int main() {
   }
   check(cycles > 20 && solved > 20, "test graphs are not varied enough");
 
+  // A spoked chain defeats the dense probe, so the dense answer comes from the
+  // fallback: the generated solver and the generated per-vertex fill.
+  for (std::size_t n : {64u, 1000u}) {
+    albf::DirectedGraph chain(n + 5); // five unreachable vertices
+    for (std::size_t v = n - 1; v > 0; --v) chain.add_edge(0, v, 2 * static_cast<albf::Weight>(n));
+    for (unsigned parity : {0u, 1u})
+      for (std::size_t v = n - 1; v > 0; --v)
+        if ((v & 1) == parity) chain.add_edge(v - 1, v, -1);
+    for (std::size_t v = 1; v < n; ++v) chain.add_edge(v, v - 1, 2);
+    const auto dense = albf::almost_linear_bellman_ford(chain, 0);
+    check(!dense.stats.alternating_scan_solved, "expected the dense fallback");
+    check(same_dense(albf::bellman_ford(chain, 0), dense.sssp), "dense fallback answer differs");
+  }
+
   // Overflow: a distance below the signed 64-bit range.
   albf::DirectedGraph big(3);
   big.add_edge(0, 1, std::numeric_limits<albf::Weight>::min());

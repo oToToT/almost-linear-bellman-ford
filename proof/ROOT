@@ -128,4 +128,5 @@ session ALBF_Top in top = ALBF_Solver +
     Scaling_Prog
     Solver_Prog
     Public_Prog
+    Dense_Out
     Solver_Export

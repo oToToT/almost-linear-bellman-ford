@@ -54,10 +54,11 @@ negative cycle or a distance outside int64. `albf_solve_credits` bounds the
 number of LLVM operations by O(m log m) for the preparation plus a constant
 times V (log V + 2)² (log(log V + 2) + 2) with V = 3(m + 1). The constant is
 very loose (about 10¹⁶): the bound is a theorem about the cost model, not a
-prediction. The dense entry point adds the verified dense probe. The
-unverified glue is `src/verified.cpp`: it converts the generated arrays to the
-C++ result types and, after a dense fallback, fills one label per declared
-vertex from the sparse result.
+prediction. The dense entry point adds the verified dense probe and, after a
+fallback, the verified `albf_dense_fill`, which turns the sorted labels into
+one entry per declared vertex (`proof/top/Dense_Out.thy`). The unverified
+glue in `src/verified.cpp` only checks the input sizes, passes arrays between
+the generated functions, and copies them into the C++ result types.
 
 Median times of the sparse entry point against `albf::reference`
 (`tests/benchmark_verified_solver.cpp`, release build, Apple M-series):

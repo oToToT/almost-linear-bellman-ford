@@ -25,8 +25,9 @@ than 2^50 edges. `dfs_workspace.albf_solve_credits` bounds its LLVM operations b
 plus lower-order terms, where `almost_linear V = V (⌊log V⌋+2)² (⌊log(⌊log V⌋+2)⌋+2)`.
 [Export](top/Solver_Export.thy). With a configured Clang build the
 `albf_verified` target compiles the generated modules, and the public entry
-points of the `albf` target call `albf_solve` and the dense probe
-(`src/verified.cpp`). The handwritten C++ solver stays as `albf::reference`,
+points of the `albf` target call `albf_solve`, the dense probe and
+`albf_dense_fill` ([dense output](top/Dense_Out.thy): `dense_of_sparse`,
+`dense_fill_correct`) from `src/verified.cpp`. The handwritten C++ solver stays as `albf::reference`,
 the reference in tests and benchmarks.
 
 1. DFS maintains a pending event for every outgoing neighbor that still needs
