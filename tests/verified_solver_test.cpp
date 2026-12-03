@@ -1,0 +1,77 @@
+// Differential test of the machine-checked solver against the C++
+// implementation and plain Bellman-Ford. The proofs establish the contract;
+// this checks the glue: the C declarations, the result layout and the frees.
+#include <cstdio>
+#include <limits>
+#include <random>
+#include <stdexcept>
+#include <string>
+
+#include "albf/almost_linear.hpp"
+#include "albf/verified.hpp"
+
+namespace {
+
+void check(bool ok, const std::string &what) {
+  if (!ok) throw std::runtime_error(what);
+}
+
+bool same_dense(const albf::SsspResult &a, const albf::SsspResult &b) {
+  if (a.status != b.status) return false;
+  if (a.status == albf::SsspStatus::reachable_negative_cycle) return true;
+  if (a.distance.size() != b.distance.size()) return false;
+  for (std::size_t v = 0; v < a.distance.size(); ++v) {
+    if (a.distance[v].kind != b.distance[v].kind) return false;
+    if (a.distance[v].kind == albf::DistanceKind::finite && a.distance[v].value != b.distance[v].value)
+      return false;
+  }
+  return true;
+}
+
+albf::DirectedGraph random_graph(std::mt19937_64 &rng, std::size_t n, std::size_t m, int low, int high) {
+  albf::DirectedGraph g(n);
+  for (std::size_t i = 0; i < m; ++i)
+    g.add_edge(rng() % n, rng() % n, low + static_cast<int>(rng() % static_cast<unsigned>(high - low + 1)));
+  return g;
+}
+
+} // namespace
+
+int main() {
+  std::mt19937_64 rng(20261203);
+  std::size_t cycles = 0, solved = 0;
+  for (int round = 0; round < 400; ++round) {
+    const std::size_t n = 1 + rng() % 60;
+    const std::size_t m = rng() % (4 * n + 1);
+    const int low = round % 3 == 0 ? -3 : (round % 3 == 1 ? -1 : 0);
+    auto g = random_graph(rng, n, m, low, 20);
+    const albf::Vertex s = rng() % n;
+    const auto expect = albf::bellman_ford(g, s);
+    const auto dense = albf::verified_bellman_ford(g, s);
+    check(same_dense(expect, dense), "dense answer differs in round " + std::to_string(round));
+    const auto sparse = albf::verified_bellman_ford_sparse(g, s);
+    const auto cpp = albf::almost_linear_bellman_ford_sparse(g, s).sssp;
+    check(sparse.status == cpp.status && sparse.distance.size() == cpp.distance.size(),
+          "sparse answer differs in round " + std::to_string(round));
+    for (std::size_t i = 0; i < sparse.distance.size(); ++i)
+      check(sparse.distance[i].vertex == cpp.distance[i].vertex &&
+                sparse.distance[i].distance == cpp.distance[i].distance,
+            "sparse label differs in round " + std::to_string(round));
+    (expect.status == albf::SsspStatus::reachable_negative_cycle ? cycles : solved)++;
+  }
+  check(cycles > 20 && solved > 20, "test graphs are not varied enough");
+
+  // Overflow: a distance below the signed 64-bit range.
+  albf::DirectedGraph big(3);
+  big.add_edge(0, 1, std::numeric_limits<albf::Weight>::min());
+  big.add_edge(1, 2, -1);
+  bool threw = false;
+  try {
+    (void)albf::verified_bellman_ford_sparse(big, 0);
+  } catch (const std::overflow_error &) {
+    threw = true;
+  }
+  check(threw, "overflow not reported");
+  std::printf("verified solver: %zu solved, %zu negative cycles\n", solved, cycles);
+  return 0;
+}

@@ -40,34 +40,29 @@ cmake --build build --config Release
 
 Link your CMake executable to the `albf` target to use the library.
 
-## Verified core (in progress)
+## Verified solver
 
-Isabelle proves the dense and sparse solver models return the public
-shortest-path result from the original edge list. The proof includes reachable
-negative cycles, signed 64-bit overflow, and sorted sparse output. The
-running-time analysis covers all scaling rounds. Its per-call cost argument
-is given at source level. The generated dense probe reads the original edge
-list and returns certified shortest distances whenever a pass stabilizes.
-Other inputs still require the fallback solver. Its generated preprocessing
-entry point builds the sparse indexes, finds the reachable vertices in DFS
-discovery and finish order, and coalesces parallel edges at their minimum
-signed weight. Isabelle bounds this work by O((m + 1) log(m + 2)) for m
-input edges. Clang builds these routines alongside verified kernels for
-bit length, the ordered scan, Dijkstra, budgeted ball search, compact adjacency
-construction, and merge copy rows and cursor selection. A generated builder
-turns separately stored child solutions into parent indices, potential offsets
-and colour-ordered copy rows. Given solved children, a parent index and the
-physical edges of a region, `albf_merge_children` builds the packed copy
-graph and runs the merge in one generated call. Isabelle proves the returned
-parent labels or negative-cycle decision and bounds the work from those
-inputs through the final store. A second entry point, `albf_merge_region`,
-starts from the global adjacency arrays, a list of parent vertices, and
-solved children. It rebuilds the parent index and gathers the region's
-edges in time linear in the vertex count plus their outgoing degrees.
-The generated `albf_region_scan` also handles the preliminary passes of a
-recursive call. It returns feasible labels, a negative-cycle decision, or
-a request to split the region, with a linear work bound from global adjacency.
-The generated `albf_light_trial` then handles one side at one budget. Its
-proof covers epoch renewal, the ball search, the decision and the returned
-vertex prefixes, with an amortized bound in the budget and piece mass.
+`include/albf/verified.hpp` provides `verified_bellman_ford` and
+`verified_bellman_ford_sparse`, built from LLVM that Isabelle generates and
+proves correct (CMake target `albf_verified_solver`; Clang only). For an edge
+list with fewer than 2^50 edges and a valid source, the theorem
+`albf_solve_into_correct` states that the generated code returns the reachable
+vertices in increasing order with their exact distances, or reports a reachable
+negative cycle or a distance outside int64. `albf_solve_credits` bounds the
+number of LLVM operations by O(m log m) for the preparation plus a constant
+times V (log V + 2)² (log(log V + 2) + 2) with V = 3(m + 1). The constant is
+very loose (about 10¹⁶): the bound is a theorem about the cost model, not a
+prediction. The dense entry point adds the verified dense probe; only the
+conversion to the C++ result types is unverified glue.
+
+Median times against the C++ solver (`tests/benchmark_verified_solver.cpp`,
+release build, Apple M-series):
+
+| Graph | Edges | C++ | Verified |
+|---|---:|---:|---:|
+| Spoked chain (scaling) | 49,149 | 37.2 ms | 25.7 ms |
+| Random, feasible prices | 500,000 | 3,734 ms | 3,397 ms |
+| Random DAG, negative weights | 200,000 | 37.9 ms | 43.3 ms |
+| Reachable negative cycle | 80,002 | 20.2 ms | 19.5 ms |
+
 [Proof, assumptions and build steps](proof/README.md)

@@ -31,7 +31,7 @@ option(ALBF_VERIFIED "Build and test the Isabelle-verified LLVM code" ${albf_ver
 
 if(ALBF_VERIFIED)
     enable_language(C)
-    set(albf_ir_modules albf_bits albf_scan albf_dijkstra albf_ball albf_light_trial albf_heavy_shell albf_merge_cursor albf_rows albf_region_scan albf_dense_probe albf_sparse_index albf_bucket_closure)
+    set(albf_ir_modules albf_bits albf_scan albf_dijkstra albf_ball albf_light_trial albf_heavy_shell albf_merge_cursor albf_rows albf_region_scan albf_dense_probe albf_sparse_index albf_bucket_closure albf_solver)
     set(albf_ir_objects)
     foreach(module IN LISTS albf_ir_modules)
         set(ir "${CMAKE_CURRENT_SOURCE_DIR}/proof/generated/${module}.ll")
@@ -53,6 +53,11 @@ if(ALBF_VERIFIED)
         "${CMAKE_CURRENT_SOURCE_DIR}/proof/third_party/isabelle_llvm_time/src/lib_isabelle_llvm.c")
     set_target_properties(albf_verified PROPERTIES LINKER_LANGUAGE CXX)
     target_include_directories(albf_verified PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/proof/generated")
+
+    # The machine-checked solver behind include/albf/verified.hpp.
+    add_library(albf_verified_solver src/verified.cpp)
+    target_link_libraries(albf_verified_solver PUBLIC albf albf_verified)
+    albf_enable_warnings(albf_verified_solver)
 endif()
 
 if(BUILD_TESTING)
@@ -69,5 +74,10 @@ if(BUILD_TESTING)
         target_compile_features(verified_test PRIVATE cxx_std_17)
         albf_enable_warnings(verified_test)
         add_test(NAME verified_test COMMAND verified_test)
+
+        add_executable(verified_solver_test tests/verified_solver_test.cpp)
+        target_link_libraries(verified_solver_test PRIVATE albf_verified_solver)
+        albf_enable_warnings(verified_solver_test)
+        add_test(NAME verified_solver_test COMMAND verified_solver_test)
     endif()
 endif()
