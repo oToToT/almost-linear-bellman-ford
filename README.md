@@ -43,32 +43,51 @@ Link your CMake executable to the `albf` target to use the library.
 
 ## Verified solver
 
-Built with Clang (CMake option `ALBF_VERIFIED`, on by default for Clang), the
-two entry points above run LLVM code that Isabelle generates and proves
-correct, and the `albf` library contains no other solver code. The
-hand-written C++ implementation is `albf::reference` in the separate
-`albf_reference` target. It is the readable version of the algorithm, reports
-detailed statistics, and is the baseline in tests and benchmarks. The generated functions check their input
-themselves. For every edge array, vertex count and source, the theorems
-`albf_sparse_correct` and `albf_dense_correct` (`proof/entry/Entry.thy`) state
-that the code either reports the failed check (source outside the graph, an
-edge endpoint outside the graph, 2^50 edges or more) or returns the answer of
-the contract: the reachable vertices in increasing order with their exact
-distances, or one label per vertex, or a reachable negative cycle, or a
-distance outside int64. The dense entry also reports when the distances exist
-but there are 2^63 vertices or more. The credits of the theorems bound each of
-the 37 kinds of LLVM operation by `solve_total m + 20m + 50` (sparse) and
-`solve_total m + 119m + 24n + 100` (dense), where `solve_total m` is O(m log m)
-for the preparation plus a constant times V (log V + 2)² (log(log V + 2) + 2)
-with V = 3(m + 1). The constant is very loose (about 10¹⁶): the bound is a
-theorem about the cost model, not a prediction. `src/verified.cpp` only passes
-the edge array, vertex count and source to the generated functions, copies
-their arrays into the C++ result types, and turns error statuses into
-exceptions.
+When you build with Clang, the two functions above run code that Isabelle
+generated from a machine-checked proof. The CMake option `ALBF_VERIFIED`
+controls this, and it is on by default for Clang. In that build the `albf`
+library contains no other solver code.
 
-Median times of the sparse entry point against `albf::reference`
-(`tests/benchmark_verified_solver.cpp`, release build, Apple M-series; the
-dense entry point shows the same ratios):
+The proof covers every input. The theorems `albf_sparse_correct` and
+`albf_dense_correct` in `proof/entry/Entry.thy` say that, for any edge list,
+vertex count and source, the generated code does one of two things:
+
+- It rejects bad input: a source outside the graph (`std::out_of_range`), an
+  edge endpoint outside the graph (`std::invalid_argument`), or 2^50 edges or
+  more (`std::length_error`).
+- Otherwise it returns the right answer: the exact distances, a reachable
+  negative cycle, or `std::overflow_error` when a distance does not fit in a
+  signed 64-bit integer.
+
+The dense function also throws `std::length_error` when the distances exist
+but there are 2^63 vertices or more, too many to return one label each.
+
+The same theorems bound the running time by counting LLVM instructions. On a
+graph with n vertices and m edges, either function executes at most
+
+    solve_total m + 119m + 24n + 100
+
+instructions of each of the 37 kinds, where, with V = 3(m + 1),
+
+    solve_total m = 37 · 288725124540000 · V (⌊log₂ V⌋ + 2)² (⌊log₂(⌊log₂ V⌋ + 2)⌋ + 2) + O(m log m).
+
+So the running time is O(n + m log² m log log m). The constant, about 10¹⁶,
+is far too loose to predict run times. The bound only shows how the cost
+grows.
+
+`src/verified.cpp` only passes the edges, vertex count and source to the
+generated code, copies the results into the C++ types, and turns error
+statuses into the exceptions above.
+
+The hand-written C++ solver is not verified. It is `albf::reference`, in the
+separate `albf_reference` target. It is the readable version of the
+algorithm, reports detailed statistics, and is the baseline in tests and
+benchmarks. Without Clang, or with `-DALBF_VERIFIED=OFF`, the library runs
+this solver instead.
+
+Median times of the sparse function, verified code against `albf::reference`
+(`tests/benchmark_verified_solver.cpp`, release build, Apple M-series). The
+dense function shows the same ratios.
 
 | Graph | Edges | C++ reference | Verified |
 |---|---:|---:|---:|
