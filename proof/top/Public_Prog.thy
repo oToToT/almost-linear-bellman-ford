@@ -797,6 +797,11 @@ definition public_answer :: "nat \<times> nat \<times> nat list \<times> int lis
   "public_answer r = (case r of (s, k, vs, ds) \<Rightarrow>
      if s = 0 then Sparse_Distances (zip vs ds) else if s = 1 then Sparse_Negative_Cycle else Sparse_Overflow)"
 
+text \<open>On distances, the count equals the length of both arrays.\<close>
+
+definition public_ok :: "nat \<times> nat \<times> nat list \<times> int list \<Rightarrow> bool" where
+  "public_ok r = (case r of (s, k, vs, ds) \<Rightarrow> s = 0 \<longrightarrow> k = length vs \<and> length ds = length vs)"
+
 lemma public_answer_dist:
   assumes "distinct ns" "length out = length ns" "vs = sort ns" "ds = map (\<lambda>v. out ! compact_id ns v) (sort ns)"
   shows "public_answer (0, k, vs, ds) = sparse_restore ns (answer (0, out))"
@@ -948,7 +953,7 @@ theorem public_rest_correct:
   assumes run: "dfs = Some ([], seen, ord)" and R: "traversal_result seen ord (d, names, finish, marks)"
     and B: "buffer_prefix (length es) (records (rev seen)) q bp" and size: "length es < 2 ^ 50"
   shows "public_rest keys names d finish directory marks (length es) bp q
-    \<le> SPECT (emb (\<lambda>r. sparse_correct n es source (public_answer r)) (ecredits (public_bound capacity)))"
+    \<le> SPECT (emb (\<lambda>r. sparse_correct n es source (public_answer r) \<and> public_ok r) (ecredits (public_bound capacity)))"
 proof -
   note I = dfs_final_invariant[OF run]
   note D = dfs_reachable[OF I]
@@ -1004,10 +1009,10 @@ proof -
         gwp_use_spec[OF SO])
     apply (all \<open>(use workspace_size in \<open>simp add: Autoref_Tagging.PROTECT_def\<close>; fail)?\<close>)
      apply (rule emb_leI)
-      apply (use Rf(1) in \<open>auto simp: public_answer_dist[OF nsd]\<close>)[1]
+      apply (use Rf(1) in \<open>auto simp: public_answer_dist[OF nsd] public_ok_def\<close>)[1]
      apply (credits_sum3, use qc dc in \<open>simp add: credit_sums public_bound_def algebra_simps\<close>)
     apply (rule emb_leI)
-     apply (auto intro: public_other_intro)[1]
+     apply (auto intro: public_other_intro simp: public_ok_def)[1]
     apply (credits_sum3, use qc dc in \<open>simp add: credit_sums public_bound_def algebra_simps\<close>)
     done
 qed
@@ -1088,7 +1093,7 @@ context dfs_workspace
 begin
 
 definition solved_assn where
-  "solved_assn r = (EXS x. \<up>(sparse_correct n es source (public_answer x)) \<and>* public_result_assn x r)"
+  "solved_assn r = (EXS x. \<up>(sparse_correct n es source (public_answer x) \<and> public_ok x) \<and>* public_result_assn x r)"
 
 theorem albf_solve_impl_correct:
   assumes run: "dfs = Some ([], seen, ord)" and size: "length es < 2 ^ 50"

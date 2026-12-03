@@ -38,10 +38,11 @@ struct SparseAlmostLinearResult {
 // when a finite shortest distance is outside the signed 64-bit range.
 //
 // Built with Clang (CMake option ALBF_VERIFIED), they run LLVM code generated
-// by the Isabelle proofs in proof/, which also bound its running time; the
-// statistics then record only the sizes and whether the dense probe solved the
-// input. Graphs with 2^50 or more edges, which the proofs exclude, raise
-// std::length_error. Without ALBF_VERIFIED they run albf::reference.
+// by the Isabelle proofs in proof/, which also bound its running time. That
+// code checks its input itself: graphs with 2^50 or more edges raise
+// std::length_error, as does a dense answer with 2^63 or more vertices. The
+// statistics then record only the sizes. Without ALBF_VERIFIED they run
+// albf::reference.
 [[nodiscard]] AlmostLinearResult
 almost_linear_bellman_ford(const DirectedGraph &graph, Vertex source);
 

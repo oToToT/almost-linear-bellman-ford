@@ -1,7 +1,9 @@
-section \<open>LLVM export of the solver\<close>
+section \<open>Inlining for the LLVM export\<close>
 theory Solver_Export
-  imports Public_Prog
+  imports Dense_Out
 begin
+
+text \<open>The checked entry points (\<open>Entry\<close>) are exported with this setup.\<close>
 
 text \<open>Synthesised functions are inlined into their callers, except where the abstract program
   calls them through \<open>mop_call\<close>: the region scan, the split and the merge of the recursive
@@ -40,7 +42,5 @@ declare gather64_impl_def[llvm_inline] gatherw_impl_def[llvm_inline] Solver_Prog
 
 declare split_records_impl_def[llvm_inline] order_impl_def[llvm_inline] sparse_out_impl_def[llvm_inline]
   albf_solve_impl_def[llvm_inline]
-
-export_llvm albf_solve_into is "albf_solve" file "../generated/albf_solver.ll"
 
 end

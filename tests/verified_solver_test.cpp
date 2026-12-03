@@ -1,6 +1,7 @@
 // Differential test of the public (machine-checked) solver against the C++
-// reference implementation and plain Bellman-Ford. The proofs establish the contract;
-// this checks the glue: the C declarations, the result layout and the frees.
+// reference implementation and plain Bellman-Ford. The proofs establish the contract
+// and the input checks; this checks the glue: the C declarations, the result layout,
+// the frees and the mapping of statuses to exceptions.
 #include <cstdio>
 #include <limits>
 #include <random>
@@ -69,8 +70,9 @@ int main() {
       for (std::size_t v = n - 1; v > 0; --v)
         if ((v & 1) == parity) chain.add_edge(v - 1, v, -1);
     for (std::size_t v = 1; v < n; ++v) chain.add_edge(v, v - 1, 2);
+    check(!albf::reference::almost_linear_bellman_ford(chain, 0).stats.alternating_scan_solved,
+          "expected the dense fallback");
     const auto dense = albf::almost_linear_bellman_ford(chain, 0);
-    check(!dense.stats.alternating_scan_solved, "expected the dense fallback");
     check(same_dense(albf::bellman_ford(chain, 0), dense.sssp), "dense fallback answer differs");
   }
 
@@ -85,6 +87,42 @@ int main() {
     threw = true;
   }
   check(threw, "overflow not reported");
+
+  // The generated code checks the source itself.
+  albf::DirectedGraph small(2);
+  small.add_edge(0, 1, 1);
+  for (bool dense : {false, true}) {
+    bool rejected = false;
+    try {
+      if (dense) (void)albf::almost_linear_bellman_ford(small, 2);
+      else (void)albf::almost_linear_bellman_ford_sparse(small, 2);
+    } catch (const std::out_of_range &) {
+      rejected = true;
+    }
+    check(rejected, "invalid source accepted");
+  }
+
+  // Any 64-bit vertex count works for the sparse answer and for a negative
+  // cycle; one label per vertex needs fewer than 2^63 vertices.
+  albf::DirectedGraph huge(std::numeric_limits<albf::Vertex>::max());
+  huge.add_edge(1, 7, -2);
+  huge.add_edge(7, 1ull << 40, 5);
+  const auto far = albf::almost_linear_bellman_ford_sparse(huge, 1).sssp;
+  check(far.status == albf::SsspStatus::success && far.distance.size() == 3 &&
+            far.distance[2].vertex == (1ull << 40) && far.distance[2].distance == 3,
+        "sparse answer on a huge vertex set differs");
+  bool too_many = false;
+  try {
+    (void)albf::almost_linear_bellman_ford(huge, 1);
+  } catch (const std::length_error &) {
+    too_many = true;
+  }
+  check(too_many, "dense answer on a huge vertex set not rejected");
+  huge.add_edge(1ull << 40, 1, -4);
+  check(albf::almost_linear_bellman_ford(huge, 1).sssp.status == albf::SsspStatus::reachable_negative_cycle &&
+            albf::almost_linear_bellman_ford_sparse(huge, 1).sssp.status ==
+                albf::SsspStatus::reachable_negative_cycle,
+        "negative cycle on a huge vertex set missed");
   std::printf("verified solver: %zu solved, %zu negative cycles\n", solved, cycles);
   return 0;
 }

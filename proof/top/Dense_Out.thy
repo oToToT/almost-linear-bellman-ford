@@ -74,8 +74,8 @@ abbreviation dense_decode :: "nat \<Rightarrow> int list \<times> bool list \<Ri
 lemma dense_fill_correct:
   assumes k: "length vs = k" "length ds = k" "k < max_snat 64" and n: "n < max_snat 64"
     and vs: "distinct vs" "\<forall>v\<in>set vs. v < n"
-  shows "dense_fill n k vs ds \<le> SPECT (emb (\<lambda>r. dense_decode n r = map (map_of (zip vs ds)) [0..<n])
-    (ecredits (2 * n + 20 * k + 30)))"
+  shows "dense_fill n k vs ds \<le> SPECT (emb (\<lambda>r. length (fst r) = n \<and> length (snd r) = n
+      \<and> dense_decode n r = map (map_of (zip vs ds)) [0..<n]) (ecredits (2 * n + 20 * k + 30)))"
 proof -
   let ?m = "\<lambda>i. map_of (zip (take i vs) (take i ds))"
   let ?I = "\<lambda>i (lab, fin). length lab = n \<and> length fin = n \<and> (\<forall>v<n. fin ! v \<longleftrightarrow> v \<in> set (take i vs))
@@ -133,7 +133,8 @@ proof -
         | (use il vn mx[OF vin] Is in simp; fail))+
       done
   qed
-  have final: "dense_decode n r = map (map_of (zip vs ds)) [0..<n]" if "?I k r" for r
+  have final: "length (fst r) = n \<and> length (snd r) = n \<and> dense_decode n r = map (map_of (zip vs ds)) [0..<n]"
+    if "?I k r" for r
   proof -
     obtain lab fin where r: "r = (lab, fin)" by (cases r)
     have Is: "\<forall>v<n. fin ! v \<longleftrightarrow> v \<in> set vs" "\<forall>v<n. fin ! v \<longrightarrow> Some (lab ! v) = map_of (zip vs ds) v"
@@ -141,7 +142,9 @@ proof -
     have none: "map_of (zip vs ds) v = None" if "v \<notin> set vs" for v using that k by (simp add: map_of_zip_is_None)
     have e: "(if fin ! v then Some (lab ! v) else None) = map_of (zip vs ds) v" if "v < n" for v
       using Is that none[of v] by (cases "fin ! v") auto
-    show ?thesis unfolding r fst_conv snd_conv by (rule map_cong[OF refl]) (use e in simp)
+    have "dense_decode n (lab, fin) = map (map_of (zip vs ds)) [0..<n]"
+      unfolding fst_conv snd_conv by (rule map_cong[OF refl]) (use e in simp)
+    then show ?thesis using that unfolding r by simp
   qed
   have loop2: "for_loop 0 k (\<lambda>i (lab, fin). doN {
        v \<leftarrow> mop_array_nth vs i;
@@ -152,7 +155,8 @@ proof -
        fin \<leftarrow> mop_array_upd fin vi True;
        RETURN (lab, fin)
      }) (replicate n 0, replicate n False)
-    \<le> SPECT (emb (\<lambda>r. dense_decode n r = map (map_of (zip vs ds)) [0..<n]) (ecredits (20 * k + 3)))"
+    \<le> SPECT (emb (\<lambda>r. length (fst r) = n \<and> length (snd r) = n
+         \<and> dense_decode n r = map (map_of (zip vs ds)) [0..<n]) (ecredits (20 * k + 3)))"
     apply (rule spec_to_credits[OF order.trans[OF loop SPECT_emb_mono[OF final]]])
     apply (all \<open>(simp add: row_loop_cost_def for_it_cost_def for_exit_cost_def; fail)?\<close>)
     by (simp only: credit_sums; simp)
@@ -177,15 +181,6 @@ sepref_def dense_fill_impl is "uncurry3 dense_fill"
 lemmas dense_fill_impl_correct =
   llvm_costed_refinement[OF dense_fill_impl.refine[to_hnr, unfolded APP_def] dense_fill_correct]
 
-definition [llvm_code]: "dense_fill_into n k vs ds out \<equiv> doM {
-    r \<leftarrow> dense_fill_impl n k vs ds;
-    ll_store r out
-  }"
-
-lemmas dense_fill_into_correct = store_refined_result[OF dense_fill_impl_correct, folded dense_fill_into_def]
-
 declare dense_fill_impl_def[llvm_inline]
-
-export_llvm dense_fill_into is "albf_dense_fill" file "../generated/albf_dense_fill.ll"
 
 end

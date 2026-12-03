@@ -117,7 +117,7 @@ session ALBF_Solver in solver = ALBF_Verified +
 session ALBF_Top in top = ALBF_Solver +
   description "
     The scaling loop, the solver on the compact graph, the public entry with its
-    almost-linear bound, and the LLVM export of the whole solver.
+    almost-linear bound, the dense output, and the inlining setup for the export.
   "
   options [browser_info = false, timeout = 30000]
   sessions
@@ -130,3 +130,16 @@ session ALBF_Top in top = ALBF_Solver +
     Public_Prog
     Dense_Out
     Solver_Export
+
+session ALBF_Entry in entry = ALBF_Top +
+  description "
+    The checked entry points: input validation, the dense probe and fill around the solver,
+    and their LLVM export.
+  "
+  options [browser_info = false, timeout = 30000]
+  sessions
+    ALBF_Spec
+    ALBF_Math
+    ALBF_Verified
+  theories
+    Entry

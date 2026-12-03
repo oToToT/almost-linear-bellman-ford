@@ -46,28 +46,33 @@ Link your CMake executable to the `albf` target to use the library.
 Built with Clang (CMake option `ALBF_VERIFIED`, on by default for Clang), the
 two entry points above run LLVM code that Isabelle generates and proves
 correct; `albf::reference` keeps the hand-written C++ implementation, which
-also reports detailed statistics. For an edge list with fewer than 2^50 edges
-and a valid source, the theorem `albf_solve_into_correct` states that the
-generated code returns the reachable
-vertices in increasing order with their exact distances, or reports a reachable
-negative cycle or a distance outside int64. `albf_solve_credits` bounds the
-number of LLVM operations by O(m log m) for the preparation plus a constant
-times V (log V + 2)² (log(log V + 2) + 2) with V = 3(m + 1). The constant is
-very loose (about 10¹⁶): the bound is a theorem about the cost model, not a
-prediction. The dense entry point adds the verified dense probe and, after a
-fallback, the verified `albf_dense_fill`, which turns the sorted labels into
-one entry per declared vertex (`proof/top/Dense_Out.thy`). The unverified
-glue in `src/verified.cpp` only checks the input sizes, passes arrays between
-the generated functions, and copies them into the C++ result types.
+also reports detailed statistics. The generated functions check their input
+themselves. For every edge array, vertex count and source, the theorems
+`albf_sparse_correct` and `albf_dense_correct` (`proof/entry/Entry.thy`) state
+that the code either reports the failed check (source outside the graph, an
+edge endpoint outside the graph, 2^50 edges or more) or returns the answer of
+the contract: the reachable vertices in increasing order with their exact
+distances, or one label per vertex, or a reachable negative cycle, or a
+distance outside int64. The dense entry also reports when the distances exist
+but there are 2^63 vertices or more. The credits of the theorems bound each of
+the 37 kinds of LLVM operation by `solve_total m + 20m + 50` (sparse) and
+`solve_total m + 119m + 24n + 100` (dense), where `solve_total m` is O(m log m)
+for the preparation plus a constant times V (log V + 2)² (log(log V + 2) + 2)
+with V = 3(m + 1). The constant is very loose (about 10¹⁶): the bound is a
+theorem about the cost model, not a prediction. `src/verified.cpp` only passes
+the edge array, vertex count and source to the generated functions, copies
+their arrays into the C++ result types, and turns error statuses into
+exceptions.
 
 Median times of the sparse entry point against `albf::reference`
-(`tests/benchmark_verified_solver.cpp`, release build, Apple M-series):
+(`tests/benchmark_verified_solver.cpp`, release build, Apple M-series; the
+dense entry point shows the same ratios):
 
 | Graph | Edges | C++ reference | Verified |
 |---|---:|---:|---:|
-| Spoked chain (scaling) | 49,149 | 37.2 ms | 25.7 ms |
-| Random, feasible prices | 500,000 | 3,734 ms | 3,397 ms |
-| Random DAG, negative weights | 200,000 | 37.9 ms | 43.3 ms |
-| Reachable negative cycle | 80,002 | 20.2 ms | 19.5 ms |
+| Spoked chain (scaling) | 49,149 | 37.4 ms | 26.0 ms |
+| Random, feasible prices | 500,000 | 3,783 ms | 3,420 ms |
+| Random DAG, negative weights | 200,000 | 37.9 ms | 43.7 ms |
+| Reachable negative cycle | 80,002 | 20.2 ms | 19.6 ms |
 
 [Proof, assumptions and build steps](proof/README.md)

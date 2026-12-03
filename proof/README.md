@@ -1,10 +1,10 @@
 # Verified core (Isabelle-LLVM with Time)
 
-The goal is a machine-checked correctness and running-time theorem for the
-public solver on directed graphs with signed 64-bit weights. The source must be
-a valid vertex. Input, workspace and requested output must fit their machine
-representations, and the required allocations must succeed. In particular, a
-dense result requires one representable vector element per declared vertex.
+This is a machine-checked correctness and running-time theorem for the public
+solver on directed graphs with signed 64-bit weights. The generated entry
+points check the source, the edge endpoints and the edge count themselves; a
+dense result needs fewer than 2^63 vertices, and the entry reports when it has
+more. Allocations must succeed; a failed one aborts the process.
 `Overflow` in the contract refers to the value of a finite shortest distance.
 
 ## Correctness on the input graph
@@ -17,17 +17,24 @@ termination and the public distance contract. The dense result has one entry
 per declared vertex. The sparse result contains exactly the reachable IDs, in
 increasing order, with their finite distances. A reachable negative cycle
 takes precedence over any distance overflow. This is a theorem about the
-algorithm in HOL. The same contract holds for generated code:
-`dfs_workspace.albf_solve_into_correct` ([public entry](top/Public_Prog.thy))
-proves it for `albf_solve` in `generated/albf_solver.ll` when there are fewer
-than 2^50 edges. `dfs_workspace.albf_solve_credits` bounds its LLVM operations by
-`prep_bound m` (O(m log m)) plus `37 · 288725124540000 · almost_linear (3(m+1))`
-plus lower-order terms, where `almost_linear V = V (⌊log V⌋+2)² (⌊log(⌊log V⌋+2)⌋+2)`.
-[Export](top/Solver_Export.thy). With a configured Clang build the
-`albf_verified` target compiles the generated modules, and the public entry
-points of the `albf` target call `albf_solve`, the dense probe and
-`albf_dense_fill` ([dense output](top/Dense_Out.thy): `dense_of_sparse`,
-`dense_fill_correct`) from `src/verified.cpp`. The handwritten C++ solver stays as `albf::reference`,
+algorithm in HOL. The same contract holds for generated code, on every input:
+`albf_sparse_correct` and `albf_dense_correct` ([checked entries](entry/Entry.thy))
+are Hoare triples for `albf_sparse` and `albf_dense` in `generated/albf_entry.ll`.
+These functions check the source, the endpoints and the edge count (below 2^50)
+themselves and report a failed check as a status (`check_status`). On valid
+input the sparse entry returns the solver's answer and the dense entry the
+probe's answer or, after the solver, one label per vertex
+([dense output](top/Dense_Out.thy): `dense_of_sparse`, `dense_fill_correct`).
+The solver inside is `albf_solve_impl` ([public entry](top/Public_Prog.thy):
+`dfs_workspace.albf_solve_impl_correct`). Every currency of its credits is at
+most `solve_total m` = `prep_bound m` (O(m log m)) plus
+`37 · 288725124540000 · almost_linear (3(m+1))` plus lower-order terms, where
+`almost_linear V = V (⌊log V⌋+2)² (⌊log(⌊log V⌋+2)⌋+2)`
+(`dfs_workspace.albf_solve_credits`, `solve_cost_le`). The entries need
+`sparse_bound m` and `dense_bound n m` credits of each of the 37 currencies.
+With a configured Clang build the `albf_verified` target compiles the generated
+modules, and the public entry points of the `albf` target call the two entries
+from `src/verified.cpp`. The handwritten C++ solver stays as `albf::reference`,
 the reference in tests and benchmarks.
 
 1. DFS maintains a pending event for every outgoing neighbor that still needs
@@ -549,17 +556,23 @@ through the result store costs at most 415(1 + n + F) credits.
 
 ## What you have to trust
 
-1. `spec/SSSP_Spec.thy`, the contract. It imports only `Main`.
-2. The correspondence between the handwritten C++ and the HOL model, and the
-   source-level local-work argument above. A whole-solver LLVM refinement
-   with time credits would discharge those obligations for generated code.
-3. Isabelle2022 and its kernel.
-4. Isabelle-LLVM's semantics, printer and cost model. Each instruction costs a
-   unit of its own currency, and allocating n elements costs n.
-5. Clang, and `cmake/strip_ir_target.cmake`, which drops the generator's x86-64
-   target triple.
-6. The C glue, which `tests/verified_test.cpp` tests, and the framework's
-   `src/lib_isabelle_llvm.c` (`calloc`/`free` wrappers).
+1. `spec/SSSP_Spec.thy`, the contract. It imports only `Main`. The entry
+   theorems state their results through it, plus `check_status` and the result
+   encodings in `entry/Entry.thy`.
+2. Isabelle2022 and its kernel.
+3. Isabelle-LLVM's semantics, code generator and cost model. Each instruction
+   costs a unit of its own currency, and allocating n elements costs n.
+4. Clang, and `cmake/strip_ir_target.cmake`, which drops the generator's x86-64
+   target triple and marks the shared sorting functions `linkonce_odr`.
+5. `src/verified.cpp`: it passes `graph.edges()` with its length, the vertex
+   count and the source, and copies the result arrays; `static_assert`s check
+   the struct layouts against the LLVM types. The framework's
+   `src/lib_isabelle_llvm.c` allocates and frees; a failed allocation aborts
+   the process, so it never yields a wrong answer.
+
+The handwritten `albf::reference` and its statistics are not verified; the
+local-work argument above is about it. The C glue for the kernel modules is
+tested by `tests/verified_test.cpp`.
 
 ## Build
 

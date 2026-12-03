@@ -1,5 +1,5 @@
 // Compares the public (machine-checked) solver with the C++ reference on the
-// sparse contract: same answers, and the median time of repeated runs.
+// sparse and the dense contract: same answers, and the median time of repeated runs.
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -34,14 +34,30 @@ bool same(const albf::SparseSsspResult &a, const albf::SparseSsspResult &b) {
   return true;
 }
 
+bool same(const albf::SsspResult &a, const albf::SsspResult &b) {
+  if (a.status != b.status || a.distance.size() != b.distance.size()) return false;
+  for (std::size_t v = 0; v < a.distance.size(); ++v)
+    if (a.distance[v].kind != b.distance[v].kind ||
+        (a.distance[v].kind == albf::DistanceKind::finite && a.distance[v].value != b.distance[v].value))
+      return false;
+  return true;
+}
+
 void compare(const std::string &name, const albf::DirectedGraph &graph, int reps = 7) {
   const auto cpp = albf::reference::almost_linear_bellman_ford_sparse(graph, 0).sssp;
   const auto ver = albf::almost_linear_bellman_ford_sparse(graph, 0).sssp;
-  if (!same(cpp, ver)) throw std::runtime_error("different answers on " + name);
+  if (!same(cpp, ver)) throw std::runtime_error("different sparse answers on " + name);
+  const auto cpp_dense = albf::reference::almost_linear_bellman_ford(graph, 0).sssp;
+  const auto ver_dense = albf::almost_linear_bellman_ford(graph, 0).sssp;
+  if (!same(cpp_dense, ver_dense)) throw std::runtime_error("different dense answers on " + name);
   const double t_cpp = median_ms(reps, [&] { (void)albf::reference::almost_linear_bellman_ford_sparse(graph, 0); });
   const double t_ver = median_ms(reps, [&] { (void)albf::almost_linear_bellman_ford_sparse(graph, 0); });
-  std::printf("%-28s n=%-8zu m=%-8zu C++ %9.2f ms  verified %9.2f ms  ratio %.2f\n", name.c_str(),
-              graph.vertex_count(), graph.edge_count(), t_cpp, t_ver, t_ver / t_cpp);
+  const double d_cpp = median_ms(reps, [&] { (void)albf::reference::almost_linear_bellman_ford(graph, 0); });
+  const double d_ver = median_ms(reps, [&] { (void)albf::almost_linear_bellman_ford(graph, 0); });
+  std::printf("%-16s n=%-7zu m=%-7zu sparse: C++ %8.2f ms verified %8.2f ms (%.2f)  "
+              "dense: C++ %8.2f ms verified %8.2f ms (%.2f)\n",
+              name.c_str(), graph.vertex_count(), graph.edge_count(), t_cpp, t_ver, t_ver / t_cpp, d_cpp,
+              d_ver, d_ver / d_cpp);
 }
 
 // Spokes from the source and alternating descending chains: the scan cannot
