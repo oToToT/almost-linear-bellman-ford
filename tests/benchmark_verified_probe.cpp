@@ -124,7 +124,7 @@ void compare_scaling_fixture() {
   for (int rep = 0; rep < 12; ++rep) {
     auto graph = fixture; // Time first-use adjacency construction on every call.
     const auto start = std::chrono::steady_clock::now();
-    const auto result = albf::almost_linear_bellman_ford(graph, 0);
+    const auto result = albf::reference::almost_linear_bellman_ford(graph, 0);
     const auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     stats = result.stats;
     if (stats.alternating_scan_solved || !stats.integer_scales || !stats.ordered_merges ||

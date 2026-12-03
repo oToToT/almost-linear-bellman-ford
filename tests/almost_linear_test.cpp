@@ -15,7 +15,7 @@ void check(bool ok, const char *message) {
 }
 
 AlmostLinearStats compare(const DirectedGraph &g, Vertex source) {
-  auto result = almost_linear_bellman_ford(g, source);
+  auto result = reference::almost_linear_bellman_ford(g, source);
   const auto reference = bellman_ford(g, source);
   for (auto schedule : {BellmanFordSchedule::shuffled, BellmanFordSchedule::alternating,
                         BellmanFordSchedule::frontier}) {
@@ -85,7 +85,7 @@ void rounding_and_recursion() {
   g.add_edge(n - 1, 0, n - 1);
   const auto dense = compare(g, 0);
   check(dense.alternating_scan_solved && dense.alternating_passes == 3, "expected third-pass certificate");
-  const auto stats = almost_linear_bellman_ford_sparse(g, 0).stats;
+  const auto stats = reference::almost_linear_bellman_ford_sparse(g, 0).stats;
   check(stats.integer_scales && stats.ordered_merges && !stats.ordered_scan_solved,
         "expected scaling and ordered decomposition");
   g.add_edge(n - 1, 0, n - 2);
@@ -131,17 +131,17 @@ void bounded_scans() {
         stats.edge_scans == 2 * easy.edge_count(), "unreachable cycle affected certificate");
 
   DirectedGraph trivial(1);
-  auto zero = almost_linear_bellman_ford(trivial, 0);
+  auto zero = reference::almost_linear_bellman_ford(trivial, 0);
   check(zero.stats.alternating_scan_solved && zero.stats.alternating_passes == 1 &&
         zero.sssp.distance[0].value == 0, "empty graph did not certify the source");
   bool invalid_source = false;
-  try { (void)almost_linear_bellman_ford(trivial, 1); }
+  try { (void)reference::almost_linear_bellman_ford(trivial, 1); }
   catch (const std::out_of_range&) { invalid_source = true; }
   check(invalid_source, "invalid source reached the dense scan");
 
   DirectedGraph huge(std::numeric_limits<Vertex>::max());
   huge.add_edge(1, 1, -1);
-  const auto cycle = almost_linear_bellman_ford(huge, 1);
+  const auto cycle = reference::almost_linear_bellman_ford(huge, 1);
   check(cycle.sssp.status == SsspStatus::reachable_negative_cycle &&
         cycle.sssp.distance.empty() && cycle.stats.alternating_passes == 0,
         "allocated speculative dense labels for a sparse universe");
@@ -171,7 +171,7 @@ void wide_and_sparse() {
   g.add_edge(1, 2, INT64_MAX);
   g.add_edge(2, 3, 0);
   g.add_edge(3, 0, 1);
-  const auto exact = almost_linear_bellman_ford(g, 0);
+  const auto exact = reference::almost_linear_bellman_ford(g, 0);
   check(exact.stats.alternating_passes == 1 && !exact.stats.alternating_scan_solved,
         "intermediate overflow should abandon the first scan");
   check(exact.sssp.status == SsspStatus::success && exact.stats.integer_scales > 64,
@@ -180,7 +180,7 @@ void wide_and_sparse() {
         exact.sssp.distance.at(2).value == -1 && exact.sssp.distance.at(3).value == -1,
         "incorrect rounding of full-width distances");
   g.add_edge(3, 0, 0);
-  check(almost_linear_bellman_ford(g, 0).sssp.status == SsspStatus::reachable_negative_cycle,
+  check(reference::almost_linear_bellman_ford(g, 0).sssp.status == SsspStatus::reachable_negative_cycle,
         "missed full-width negative cycle");
 
   const Vertex last = std::numeric_limits<Vertex>::max() - 1;
@@ -188,11 +188,11 @@ void wide_and_sparse() {
   sparse.add_edge(last, 5, 8);
   sparse.add_edge(last, 5, -7);
   sparse.add_edge(1, 1, INT64_MIN);
-  auto labels = almost_linear_bellman_ford_sparse(sparse, last).sssp.distance;
+  auto labels = reference::almost_linear_bellman_ford_sparse(sparse, last).sssp.distance;
   check(labels.size() == 2 && labels[0].vertex == 5 && labels[0].distance == -7 &&
         labels[1].vertex == last && labels[1].distance == 0, "sparse labels or order");
   sparse.add_edge(5, 1, 0);
-  check(almost_linear_bellman_ford_sparse(sparse, last).sssp.status ==
+  check(reference::almost_linear_bellman_ford_sparse(sparse, last).sssp.status ==
         SsspStatus::reachable_negative_cycle, "missed minimum-weight self-loop");
 
   for (Weight edge : {INT64_MAX, INT64_MIN}) {
@@ -200,7 +200,7 @@ void wide_and_sparse() {
     overflow.add_edge(0, 1, edge);
     overflow.add_edge(1, 2, edge > 0 ? 1 : -1);
     bool rejected = false;
-    try { (void)almost_linear_bellman_ford(overflow, 0); }
+    try { (void)reference::almost_linear_bellman_ford(overflow, 0); }
     catch (const std::overflow_error &) { rejected = true; }
     check(rejected, "unrepresentable output accepted");
   }

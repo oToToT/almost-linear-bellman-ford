@@ -36,6 +36,12 @@ struct SparseAlmostLinearResult {
 // Both entry points return empty labels for a source-reachable negative cycle.
 // They throw std::out_of_range for an invalid source and std::overflow_error
 // when a finite shortest distance is outside the signed 64-bit range.
+//
+// Built with Clang (CMake option ALBF_VERIFIED), they run LLVM code generated
+// by the Isabelle proofs in proof/, which also bound its running time; the
+// statistics then record only the sizes and whether the dense probe solved the
+// input. Graphs with 2^50 or more edges, which the proofs exclude, raise
+// std::length_error. Without ALBF_VERIFIED they run albf::reference.
 [[nodiscard]] AlmostLinearResult
 almost_linear_bellman_ford(const DirectedGraph &graph, Vertex source);
 
@@ -43,5 +49,14 @@ almost_linear_bellman_ford(const DirectedGraph &graph, Vertex source);
 // independent of the declared vertex count.
 [[nodiscard]] SparseAlmostLinearResult
 almost_linear_bellman_ford_sparse(const DirectedGraph &graph, Vertex source);
+
+// The hand-written C++ implementation of the same algorithm, with full
+// statistics. It is the reference in tests and benchmarks.
+namespace reference {
+[[nodiscard]] AlmostLinearResult
+almost_linear_bellman_ford(const DirectedGraph &graph, Vertex source);
+[[nodiscard]] SparseAlmostLinearResult
+almost_linear_bellman_ford_sparse(const DirectedGraph &graph, Vertex source);
+} // namespace reference
 
 } // namespace albf

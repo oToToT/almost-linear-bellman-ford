@@ -1,4 +1,4 @@
-#include "albf/verified.hpp"
+#include "albf/almost_linear.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -48,49 +48,55 @@ void check(const DirectedGraph &graph, Vertex source) {
 
 } // namespace
 
-SparseSsspResult verified_bellman_ford_sparse(const DirectedGraph &graph,
-                                              Vertex source) {
+SparseAlmostLinearResult almost_linear_bellman_ford_sparse(const DirectedGraph &graph,
+                                                           Vertex source) {
   check(graph, source);
   albf_solve_result out{};
   albf_solve(graph.edges().data(), static_cast<std::int64_t>(graph.edge_count()),
              static_cast<std::int64_t>(source), &out);
-  SparseSsspResult result;
+  SparseAlmostLinearResult result;
+  result.stats.peak_vertices = static_cast<std::size_t>(out.count);
+  result.stats.peak_edges = graph.edge_count();
   if (out.status == 0) {
-    result.distance.reserve(static_cast<std::size_t>(out.count));
+    result.sssp.distance.reserve(static_cast<std::size_t>(out.count));
     for (std::int64_t i = 0; i < out.count; ++i)
-      result.distance.push_back({static_cast<Vertex>(out.vertices[i]), out.distances[i]});
+      result.sssp.distance.push_back({static_cast<Vertex>(out.vertices[i]), out.distances[i]});
   }
   std::free(out.vertices);
   std::free(out.distances);
-  if (out.status == 1) result.status = SsspStatus::reachable_negative_cycle;
+  if (out.status == 1) result.sssp.status = SsspStatus::reachable_negative_cycle;
   if (out.status == 2)
     throw std::overflow_error("a shortest distance is outside the signed 64-bit range");
   return result;
 }
 
-SsspResult verified_bellman_ford(const DirectedGraph &graph, Vertex source) {
+AlmostLinearResult almost_linear_bellman_ford(const DirectedGraph &graph, Vertex source) {
   check(graph, source);
   const std::size_t n = graph.vertex_count();
-  SsspResult result;
+  AlmostLinearResult result;
+  result.stats.peak_vertices = n;
+  result.stats.peak_edges = graph.edge_count();
+  // Keep speculative label storage O(m + 1), as the reference does.
   if (n - 1 <= graph.edge_count()) {
     albf_probe_result probe{};
     albf_dense_probe(static_cast<std::int64_t>(n), static_cast<std::int64_t>(graph.edge_count()),
                      static_cast<std::int64_t>(source), graph.edges().data(), &probe);
     if (probe.solved) {
-      result.distance.assign(n, DistanceLabel{});
+      result.stats.alternating_scan_solved = true;
+      result.sssp.distance.assign(n, DistanceLabel{});
       for (std::size_t v = 0; v < n; ++v)
-        if (probe.reached[v]) result.distance[v] = {DistanceKind::finite, probe.labels[v]};
+        if (probe.reached[v]) result.sssp.distance[v] = {DistanceKind::finite, probe.labels[v]};
     }
     std::free(probe.labels);
     std::free(probe.reached);
     if (probe.solved) return result;
   }
-  SparseSsspResult sparse = verified_bellman_ford_sparse(graph, source);
-  result.status = sparse.status;
-  if (sparse.status == SsspStatus::reachable_negative_cycle) return result;
-  result.distance.assign(n, DistanceLabel{});
-  for (const VertexDistance &label : sparse.distance)
-    result.distance[label.vertex] = {DistanceKind::finite, label.distance};
+  const SparseAlmostLinearResult sparse = almost_linear_bellman_ford_sparse(graph, source);
+  result.sssp.status = sparse.sssp.status;
+  if (sparse.sssp.status == SsspStatus::reachable_negative_cycle) return result;
+  result.sssp.distance.assign(n, DistanceLabel{});
+  for (const VertexDistance &label : sparse.sssp.distance)
+    result.sssp.distance[label.vertex] = {DistanceKind::finite, label.distance};
   return result;
 }
 

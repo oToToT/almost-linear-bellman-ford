@@ -163,7 +163,7 @@ void compare_schedules(const Fixture& fixture, Case test, std::size_t size_index
     // Each solver starts from the same edge list with a cold adjacency index.
     auto graph = fixture.graph;
     if (method == schedules.size()) {
-      elapsed[method] = seconds([&] { results[method] = albf::almost_linear_bellman_ford(graph, 0).sssp; });
+      elapsed[method] = seconds([&] { results[method] = albf::reference::almost_linear_bellman_ford(graph, 0).sssp; });
     } else {
       elapsed[method] = seconds([&] {
         results[method] = albf::bellman_ford(graph, 0, stats[method], schedules[method], shuffle_seed);
@@ -214,7 +214,7 @@ void measure_probe(const albf::DirectedGraph& fixture, const char* name,
       auto graph = fixture;
       albf::AlmostLinearResult result;
       const auto time = seconds([&] {
-        result = probe ? albf::almost_linear_bellman_ford(graph, 0)
+        result = probe ? albf::reference::almost_linear_bellman_ford(graph, 0)
                        : albf::detail::dense_from_sparse(graph, 0);
       });
       verify(result.sssp, reference, graph.vertex_count());
@@ -292,7 +292,7 @@ int main(int argc, char** argv) {
     if (argc != 1 && !compare_baselines) throw std::runtime_error("usage: reproduce_cpp_integer.sh [--baselines|--probe]");
     const auto warmup = generate(Family::chain, 16, seed(UINT64_C(0x5741524d47524150), 0));
     const auto reference = albf::bellman_ford(warmup.graph, 0);
-    verify(albf::almost_linear_bellman_ford(warmup.graph, 0).sssp, reference, 16);
+    verify(albf::reference::almost_linear_bellman_ford(warmup.graph, 0).sssp, reference, 16);
     if (compare_baselines)
       std::cout << "family,n,m,sample,graph_seed,shuffle_seed,method,seconds,bf_passes,bf_edge_scans\n";
     else

@@ -1,5 +1,5 @@
-// Differential test of the machine-checked solver against the C++
-// implementation and plain Bellman-Ford. The proofs establish the contract;
+// Differential test of the public (machine-checked) solver against the C++
+// reference implementation and plain Bellman-Ford. The proofs establish the contract;
 // this checks the glue: the C declarations, the result layout and the frees.
 #include <cstdio>
 #include <limits>
@@ -8,7 +8,6 @@
 #include <string>
 
 #include "albf/almost_linear.hpp"
-#include "albf/verified.hpp"
 
 namespace {
 
@@ -47,10 +46,10 @@ int main() {
     auto g = random_graph(rng, n, m, low, 20);
     const albf::Vertex s = rng() % n;
     const auto expect = albf::bellman_ford(g, s);
-    const auto dense = albf::verified_bellman_ford(g, s);
+    const auto dense = albf::almost_linear_bellman_ford(g, s).sssp;
     check(same_dense(expect, dense), "dense answer differs in round " + std::to_string(round));
-    const auto sparse = albf::verified_bellman_ford_sparse(g, s);
-    const auto cpp = albf::almost_linear_bellman_ford_sparse(g, s).sssp;
+    const auto sparse = albf::almost_linear_bellman_ford_sparse(g, s).sssp;
+    const auto cpp = albf::reference::almost_linear_bellman_ford_sparse(g, s).sssp;
     check(sparse.status == cpp.status && sparse.distance.size() == cpp.distance.size(),
           "sparse answer differs in round " + std::to_string(round));
     for (std::size_t i = 0; i < sparse.distance.size(); ++i)
@@ -67,7 +66,7 @@ int main() {
   big.add_edge(1, 2, -1);
   bool threw = false;
   try {
-    (void)albf::verified_bellman_ford_sparse(big, 0);
+    (void)albf::almost_linear_bellman_ford_sparse(big, 0);
   } catch (const std::overflow_error &) {
     threw = true;
   }

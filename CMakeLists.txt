@@ -54,10 +54,11 @@ if(ALBF_VERIFIED)
     set_target_properties(albf_verified PROPERTIES LINKER_LANGUAGE CXX)
     target_include_directories(albf_verified PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/proof/generated")
 
-    # The machine-checked solver behind include/albf/verified.hpp.
-    add_library(albf_verified_solver src/verified.cpp)
-    target_link_libraries(albf_verified_solver PUBLIC albf albf_verified)
-    albf_enable_warnings(albf_verified_solver)
+    # The public entry points run the generated solver; the hand-written C++
+    # stays available as albf::reference.
+    target_sources(albf PRIVATE src/verified.cpp)
+    target_compile_definitions(albf PRIVATE ALBF_USE_VERIFIED=1)
+    target_link_libraries(albf PUBLIC albf_verified)
 endif()
 
 if(BUILD_TESTING)
@@ -76,7 +77,7 @@ if(BUILD_TESTING)
         add_test(NAME verified_test COMMAND verified_test)
 
         add_executable(verified_solver_test tests/verified_solver_test.cpp)
-        target_link_libraries(verified_solver_test PRIVATE albf_verified_solver)
+        target_link_libraries(verified_solver_test PRIVATE albf)
         albf_enable_warnings(verified_solver_test)
         add_test(NAME verified_solver_test COMMAND verified_solver_test)
     endif()

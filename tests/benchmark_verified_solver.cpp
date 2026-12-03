@@ -1,4 +1,4 @@
-// Compares the machine-checked solver with the C++ implementation on the
+// Compares the public (machine-checked) solver with the C++ reference on the
 // sparse contract: same answers, and the median time of repeated runs.
 #include <algorithm>
 #include <chrono>
@@ -10,7 +10,6 @@
 #include <vector>
 
 #include "albf/almost_linear.hpp"
-#include "albf/verified.hpp"
 
 namespace {
 
@@ -36,11 +35,11 @@ bool same(const albf::SparseSsspResult &a, const albf::SparseSsspResult &b) {
 }
 
 void compare(const std::string &name, const albf::DirectedGraph &graph, int reps = 7) {
-  const auto cpp = albf::almost_linear_bellman_ford_sparse(graph, 0).sssp;
-  const auto ver = albf::verified_bellman_ford_sparse(graph, 0);
+  const auto cpp = albf::reference::almost_linear_bellman_ford_sparse(graph, 0).sssp;
+  const auto ver = albf::almost_linear_bellman_ford_sparse(graph, 0).sssp;
   if (!same(cpp, ver)) throw std::runtime_error("different answers on " + name);
-  const double t_cpp = median_ms(reps, [&] { (void)albf::almost_linear_bellman_ford_sparse(graph, 0); });
-  const double t_ver = median_ms(reps, [&] { (void)albf::verified_bellman_ford_sparse(graph, 0); });
+  const double t_cpp = median_ms(reps, [&] { (void)albf::reference::almost_linear_bellman_ford_sparse(graph, 0); });
+  const double t_ver = median_ms(reps, [&] { (void)albf::almost_linear_bellman_ford_sparse(graph, 0); });
   std::printf("%-28s n=%-8zu m=%-8zu C++ %9.2f ms  verified %9.2f ms  ratio %.2f\n", name.c_str(),
               graph.vertex_count(), graph.edge_count(), t_cpp, t_ver, t_ver / t_cpp);
 }

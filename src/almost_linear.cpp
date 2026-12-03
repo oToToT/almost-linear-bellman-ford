@@ -564,7 +564,7 @@ void verify_integer_overlap_for_testing() {
 #endif
 
 SparseAlmostLinearResult
-almost_linear_bellman_ford_sparse(const DirectedGraph &input, Vertex source) {
+reference::almost_linear_bellman_ford_sparse(const DirectedGraph &input, Vertex source) {
   if (source >= input.vertex_count()) {
     throw std::out_of_range("source vertex is outside the graph");
   }
@@ -593,7 +593,7 @@ almost_linear_bellman_ford_sparse(const DirectedGraph &input, Vertex source) {
 AlmostLinearResult
 detail::dense_from_sparse(const DirectedGraph &graph, Vertex source) {
   SparseAlmostLinearResult sparse =
-      almost_linear_bellman_ford_sparse(graph, source);
+      reference::almost_linear_bellman_ford_sparse(graph, source);
 
   AlmostLinearResult output;
   output.stats = sparse.stats;
@@ -616,7 +616,7 @@ detail::dense_from_sparse(const DirectedGraph &graph, Vertex source) {
 }
 
 AlmostLinearResult
-almost_linear_bellman_ford(const DirectedGraph &graph, Vertex source) {
+reference::almost_linear_bellman_ford(const DirectedGraph &graph, Vertex source) {
   if (source >= graph.vertex_count())
     throw std::out_of_range("source vertex is outside the graph");
 
@@ -634,5 +634,16 @@ almost_linear_bellman_ford(const DirectedGraph &graph, Vertex source) {
   result.stats.edge_scans += probe.edge_scans;
   return result;
 }
+
+#ifndef ALBF_USE_VERIFIED
+AlmostLinearResult almost_linear_bellman_ford(const DirectedGraph &graph, Vertex source) {
+  return reference::almost_linear_bellman_ford(graph, source);
+}
+
+SparseAlmostLinearResult almost_linear_bellman_ford_sparse(const DirectedGraph &graph,
+                                                           Vertex source) {
+  return reference::almost_linear_bellman_ford_sparse(graph, source);
+}
+#endif
 
 } // namespace albf
