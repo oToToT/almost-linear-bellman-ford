@@ -266,7 +266,12 @@ qed
 subsection \<open>The solver as one step\<close>
 
 text \<open>The credits of \<open>albf_solve_impl\<close> depend on the number of reachable vertices. Every
-  currency of them is bounded by their sum, and the sum by a closed form in the edge count.\<close>
+  currency of them is bounded by their sum, and the sum by a closed form in the edge count.
+
+  The factor \<open>288725124540000\<close> contains \<open>127\<close>, the most scaling rounds there can be
+  (\<open>scales_le\<close>). A run has \<open>bits W + bits k + 1\<close> rounds, where \<open>W\<close> is the largest absolute
+  value of a negative weight and \<open>k\<close> the number of reachable vertices. Counting the rounds
+  instead of bounding them, the cost is \<open>O(m (log m)^2 (log log m) log (m W))\<close>.\<close>
 
 definition solve_total :: "nat \<Rightarrow> nat" where
   "solve_total m = prep_bound m + 37 * 288725124540000 * almost_linear (3 * Suc m)

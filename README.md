@@ -71,9 +71,13 @@ instructions of each of the 37 kinds, where, with V = 3(m + 1),
 
     solve_total m = 37 · 288725124540000 · V (⌊log₂ V⌋ + 2)² (⌊log₂(⌊log₂ V⌋ + 2)⌋ + 2) + O(m log m).
 
-So the running time is O(n + m log² m log log m). The constant, about 10¹⁶,
-is far too loose to predict run times. The bound only shows how the cost
-grows.
+So the running time is O(n + m log² m log log m · log(mW)), where W is the
+largest absolute value of a negative weight. The log(mW) factor counts the
+scaling rounds: the solver runs bits(W) + bits(k) + 1 of them, where k is the
+number of reachable vertices. With 64-bit weights and fewer than 2^50 edges
+that is at most 127, and the constant 288725124540000 contains this 127. The
+constant, about 10¹⁶, is far too loose to predict run times. The bound only
+shows how the cost grows.
 
 `src/verified.cpp` only passes the edges, vertex count and source to the
 generated code, copies the results into the C++ types, and turns error

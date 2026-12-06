@@ -48,9 +48,12 @@ and the run cannot spend more. For m edges and n vertices:
 
 `solve_total m` (in `Entry.thy`) is O(m log m) for preparing the graph, plus
 `37 · 288725124540000 · almost_linear (3(m + 1))`, plus smaller terms. Here
-`almost_linear V = V (⌊log V⌋ + 2)² (⌊log (⌊log V⌋ + 2)⌋ + 2)`. In total the
-cost is O(m log² m log log m), plus O(n) for the dense answer. The constant is
-very loose. The bound says how the cost grows with m, not how long a run takes.
+`almost_linear V = V (⌊log V⌋ + 2)² (⌊log (⌊log V⌋ + 2)⌋ + 2)`. The constant
+contains a factor 127, the most scaling rounds the input limits allow (see
+below). Counting the rounds instead, the cost is O(m log² m log log m ·
+log(mW)), where W is the largest absolute value of a negative weight, plus
+O(n) for the dense answer. The constant is very loose. The bound says how the
+cost grows with m, not how long a run takes.
 
 ## How the proof works
 
@@ -98,8 +101,17 @@ piece of size x costs O(x log x) ([ball budgets](math/Ball_Budget.thy),
 A merge round costs time linear in the sizes of the piece and its children
 ([merge work](math/Merge_Closure_Work.thy)). Summed over the recursion, one
 scale costs O(V log² V log log V) for a compact graph of size V
-([recursion](math/Recursion_Cost.thy)), and there are at most 127 scales
-(`scaling_work` in [the scaling loop](top/Scaling_Prog.thy)).
+([recursion](math/Recursion_Cost.thy)). There are bits(W) + bits(k) + 1
+scales for k reachable vertices. With 64-bit weights and k < 2^62 that is at
+most 127 (`scales_le` in [scaling](math/Scaling_Model.thy)), and
+`scaling_work` in [the scaling loop](top/Scaling_Prog.thy) multiplies by this
+127.
+
+The proofs use the input limits in one more place. The proof that the shell
+search never runs out of shells (`lsearch_not_fail` in
+[shells](math/Shell_Model.thy)) assumes that the compact graph's volume is at
+most 2^64. Both uses hold for every input the entry functions accept, but a
+bound for larger inputs would need new proofs.
 
 ## Where to find things
 
