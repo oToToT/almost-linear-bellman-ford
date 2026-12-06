@@ -49,9 +49,8 @@ proof -
     moreover have "i<length(hlist pk pv q)" using buf that by (simp add: hlist_def)
     ultimately show ?thesis using nth_mem by metis
   qed
-  have bits: "bits (L-1)\<le>6" unfolding bits_is_bit_length by (rule bit_length_bound) (use L in simp)
-  have Smax: "S\<le>384*64*6" unfolding S using bits L by (intro mult_mono) auto
-  have bound: "(64*S)*(64*S)\<le>(64*(384*64*6::nat))*(64*(384*64*6))"
+  have Smax: "S\<le>384*64" using L by (simp add: S)
+  have bound: "(64*S)*(64*S)\<le>(64*(384*64::nat))*(64*(384*64))"
     by (intro mult_mono Smax order_refl) simp_all
   show ?thesis
     apply unfold_locales

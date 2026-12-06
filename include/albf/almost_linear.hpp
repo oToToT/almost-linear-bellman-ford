@@ -18,7 +18,7 @@ struct AlmostLinearStats {
   // Largest individual graph encountered, including the input for dense output.
   std::size_t peak_vertices = 0;
   std::size_t peak_edges = 0;
-  // Dense input-order probe. Includes a partial pass if a walk sum overflowed.
+  // Input-order probe. Includes a partial pass if a walk sum overflowed.
   unsigned alternating_passes = 0;
   bool alternating_scan_solved = false;
 };

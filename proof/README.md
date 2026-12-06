@@ -43,17 +43,17 @@ kind. There are 37 kinds, and allocating n elements costs n. The precondition
 of each theorem hands the function a fixed number of credits of every kind,
 and the run cannot spend more. For m edges and n vertices:
 
-- `albf_sparse` gets `solve_total m + 20m + 50` credits of each kind.
+- `albf_sparse` gets `solve_total m + 180m + 200` credits of each kind.
+- On a successful sparse probe, `albf_sparse_probe_correct` needs only `180m + 200` plus the store. `ordered_probe_finishes` proves that an eligible topologically ordered DAG reaches this path if all source path weights fit in a signed 64-bit integer. [Ordered scan proof](entry/Ordered_Probe.thy)
 - `albf_dense` gets `solve_total m + 119m + 24n + 100` credits of each kind.
 
 `solve_total m` (in `Entry.thy`) is O(m log m) for preparing the graph, plus
 `37 · 288725124540000 · almost_linear (3(m + 1))`, plus smaller terms. Here
-`almost_linear V = V (⌊log V⌋ + 2)² (⌊log (⌊log V⌋ + 2)⌋ + 2)`. The constant
+`almost_linear V = V (⌊log V⌋ + 2)²`. The constant
 contains a factor 127, the most scaling rounds the input limits allow (see
-below). Counting the rounds instead, the cost is O(m log² m log log m ·
+below). Counting the rounds instead, the cost is O(m log² m ·
 log(mW)), where W is the largest absolute value of a negative weight, plus
-O(n) for the dense answer. The constant is very loose. The bound says how the
-cost grows with m, not how long a run takes.
+O(n) for the dense answer. The shell-count proof uses the public word-size limit to establish this bound.
 
 ## How the proof works
 
@@ -63,20 +63,19 @@ the step again as an imperative program and refines it to LLVM. That theorem
 says the program returns what the HOL function returns, within a stated number
 of credits.
 
-1. **Keep the reachable part.** A depth-first search from the source finds the
-   k reachable vertices and numbers them 0 to k − 1. Between any two of them,
-   only the cheapest edge is kept. This changes no distance and keeps every
-   negative cycle that the source reaches, including self-loops.
-   ([DFS](math/DFS_Model.thy), [compaction](math/Reachable_Compaction.thy),
-   [parallel edges](math/Input_Graph.thy), [graph arrays](math/Solver.thy))
-2. **Try a cheap check.** `albf_dense` first runs up to three Bellman–Ford
-   passes over the input edges, in alternating order. If a pass changes
-   nothing, the labels are exact: each label is the weight of some walk from
-   the source, and no edge can lower it. If all three passes change something,
-   or a sum leaves the 64-bit range, the full solver runs. The solver itself
-   starts with one pass over the compact graph in depth-first order, which
-   settles every graph whose reachable cycles have no negative edges.
-   ([dense probe](math/Dense_Probe.thy), [ordered scan](math/Scan_Model.thy))
+1. **Check the input labels.** When n ≤ m + 1, both entries run up to three
+   Bellman–Ford passes over the original edges in alternating order.
+   A pass with no changes certifies the labels. Each finite label is the
+   weight of a walk from the source, and every edge satisfies the distance
+   inequality. The sparse entry packs the reachable labels in ascending
+   vertex order. If the input is ineligible, all three passes change a
+   label, or an addition leaves the signed 64-bit range, the full solver
+   runs. [Input probe](math/Dense_Probe.thy) · [Sparse output](entry/Sparse_Probe_Output.thy)
+2. **Keep the reachable part.** A depth-first search numbers the k reachable
+   vertices from 0 to k − 1. Keeping the cheapest arc between each pair
+   preserves distances and reachable negative cycles, including self-loops.
+   A scan in depth-first order settles every graph whose reachable cycles
+   contain only nonnegative edges. [DFS](math/DFS_Model.thy) · [Compaction](math/Reachable_Compaction.thy) · [Parallel edges](math/Input_Graph.thy) · [Ordered scan](math/Scan_Model.thy)
 3. **Scale.** Each scaling round either finds a negative cycle or computes
    prices that make every edge cost of that round nonnegative. A recursion
    computes the prices: it splits the graph into pieces with ball searches,
@@ -100,18 +99,35 @@ piece of size x costs O(x log x) ([ball budgets](math/Ball_Budget.thy),
 [center search](math/Center_Budget.thy), [whole split](math/Split_Budget.thy)).
 A merge round costs time linear in the sizes of the piece and its children
 ([merge work](math/Merge_Closure_Work.thy)). Summed over the recursion, one
-scale costs O(V log² V log log V) for a compact graph of size V
+scale costs O(V log² V) for a compact graph of size V
 ([recursion](math/Recursion_Cost.thy)). There are bits(W) + bits(k) + 1
 scales for k reachable vertices. With 64-bit weights and k < 2^62 that is at
 most 127 (`scales_le` in [scaling](math/Scaling_Model.thy)), and
 `scaling_work` in [the scaling loop](top/Scaling_Prog.thy) multiplies by this
 127.
 
-The proofs use the input limits in one more place. The proof that the shell
-search never runs out of shells (`lsearch_not_fail` in
-[shells](math/Shell_Model.thy)) assumes that the compact graph's volume is at
-most 2^64. Both uses hold for every input the entry functions accept, but a
-bound for larger inputs would need new proofs.
+The shell search has a word-size-independent growth proof. After at most
+25L · bits(L − 1) unsuccessful light shells, the ball reaches the heavy
+threshold. At the public word width, L ≤ 64, so the heavy search's 384L
+shells suffice for both. This choice removes the nested logarithm from the
+per-scale credit bound. [Light-shell proof](math/Shell_Model.thy)
+
+The separate `ALBF_Staged` session checks width-sensitive reconstruction
+using the generated region merge, the staged peeling and restart inequalities,
+and the budgeted ball search with arbitrary equal-key choices. The theorem
+`product_tree_budget` derives a per-scale quadratic logarithm from
+conservation of the existing split potential and the child work charges.
+The residual divider computes its covers using two budgeted CSR searches.
+The sum of the allowances across all candidates in a local division is at
+most 34 times its input mass. The final incidence mass is at most 143/128
+of the initial residual mass. The stage reconstruction proof charges the
+rounds spent on all peeling stages and the residual to the children returned.
+The checked outer loop terminates within 2^τ attempts. Both its small-piece
+and heavy-center outcomes preserve the original split potential.
+A separate lower bound constructs integer mass sequences with Ω(L log L)
+failed shell tests. The general word-RAM target still needs a costed
+implementation of the staged construction and its integration into scaling.
+[Derivation and reconstruction benchmark](../docs/staged-reconstruction.md)
 
 ## Where to find things
 
@@ -123,6 +139,7 @@ bound for larger inputs would need new proofs.
 | `solver/` | `ALBF_Solver` | The split of a piece and the recursion, in LLVM. |
 | `top/` | `ALBF_Top` | The scaling loop, the solver on the compact graph with its total cost (`albf_solve_credits`), and the dense output. |
 | `entry/` | `ALBF_Entry` | The input checks, the two entry theorems and the export. |
+| `staged/` | `ALBF_Staged` | Padded reconstruction, ordered cuts and stage budgets. |
 | `generated/` | | The LLVM IR that the build writes. |
 | `graph_library/` | `ALBF_Graph_Library` | The contract compared with the Isabelle Graph Library, in a separate Isabelle2025-2 build. |
 

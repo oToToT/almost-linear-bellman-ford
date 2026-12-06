@@ -650,27 +650,21 @@ qed
 subsection \<open>A closed form for the solver's credits\<close>
 
 definition almost_linear :: "nat \<Rightarrow> nat" where
-  "almost_linear V = V * (Discrete.log V + 2)^2 * (Discrete.log (Discrete.log V + 2) + 2)"
+  "almost_linear V = V * (Discrete.log V + 2)^2"
 
 lemma almost_linear_mono: "V \<le> W \<Longrightarrow> almost_linear V \<le> almost_linear W"
 proof -
   assume vw: "V \<le> W"
   have l: "Discrete.log V \<le> Discrete.log W" using vw by (rule Discrete.log_le_iff)
-  then have ll: "Discrete.log (Discrete.log V + 2) \<le> Discrete.log (Discrete.log W + 2)"
-    by (intro Discrete.log_le_iff) simp
-  show ?thesis unfolding almost_linear_def using vw l ll
+  show ?thesis unfolding almost_linear_def using vw l
     by (intro mult_le_mono power_mono) simp_all
 qed
 
-lemma almost_linear_ge: "8 * V \<le> almost_linear V"
+lemma almost_linear_ge: "4 * V \<le> almost_linear V"
 proof -
   have "4 \<le> (Discrete.log V + 2)^2" by (simp add: power2_eq_square)
-  moreover have "2 \<le> Discrete.log (Discrete.log V + 2) + 2" by simp
-  ultimately have "4 * 2 \<le> (Discrete.log V + 2)^2 * (Discrete.log (Discrete.log V + 2) + 2)"
-    by (intro mult_le_mono) simp_all
-  then have "V * 8 \<le> V * ((Discrete.log V + 2)^2 * (Discrete.log (Discrete.log V + 2) + 2))"
-    by (intro mult_le_mono2) simp
-  then show ?thesis unfolding almost_linear_def by (simp only: mult.assoc mult.commute[of 8])
+  then have "V * 4 \<le> almost_linear V" unfolding almost_linear_def by (rule mult_le_mono2)
+  then show ?thesis by (simp add: mult.commute)
 qed
 
 lemma real_log_le_dlog: "0 < x \<Longrightarrow> log 2 (real x) \<le> real (Discrete.log x) + 1"
@@ -691,34 +685,20 @@ qed
 lemma work_closed_form:
   fixes V :: nat
   assumes V: "0 < V"
-  shows "127 * (2300000 * (98307 * 9 * 429 / 384) * real V * (log 2 (real V) + 1)^2 * (log 2 (log 2 (real V) + 1) + 1))
+  shows "127 * (2300000 * (98307 * 9 * 429 / 384) * real V * (log 2 (real V) + 1)^2)
     \<le> real (288725124522657 * almost_linear V)"
 proof -
-  let ?d = "real (Discrete.log V)" and ?dd = "real (Discrete.log (Discrete.log V + 2))"
+  let ?d = "real (Discrete.log V)"
   have l0: "0 \<le> log 2 (real V)" using V by simp
   have l1: "log 2 (real V) + 1 \<le> ?d + 2" using real_log_le_dlog[OF V] by simp
-  have l2: "log 2 (log 2 (real V) + 1) \<le> log 2 (?d + 2)" using l0 l1 by simp
-  have l3: "log 2 (?d + 2) \<le> ?dd + 1"
-    using real_log_le_dlog[of "Discrete.log V + 2"] by (simp add: add.commute)
-  have l4: "0 \<le> log 2 (log 2 (real V) + 1)" using l0 by simp
   have sq: "(log 2 (real V) + 1)^2 \<le> (?d + 2)^2" using l0 l1 by (intro power_mono) simp_all
-  have p: "real V * (log 2 (real V) + 1)^2 * (log 2 (log 2 (real V) + 1) + 1)
-      \<le> real V * (?d + 2)^2 * (?dd + 2)"
-    using sq l2 l3 l4 by (intro mult_mono) simp_all
+  have p: "real V * (log 2 (real V) + 1)^2 \<le> real V * (?d + 2)^2"
+    by (intro mult_left_mono sq) simp
   have k: "127 * (2300000 * (98307 * 9 * 429 / 384)) \<le> (288725124522657::real)" by simp
-  have "127 * (2300000 * (98307 * 9 * 429 / 384) * real V * (log 2 (real V) + 1)^2 * (log 2 (log 2 (real V) + 1) + 1))
-      = 127 * (2300000 * (98307 * 9 * 429 / 384)) * (real V * (log 2 (real V) + 1)^2 * (log 2 (log 2 (real V) + 1) + 1))"
-    by (simp add: algebra_simps)
-  also have "\<dots> \<le> 288725124522657 * (real V * (?d + 2)^2 * (?dd + 2))"
-  proof (rule mult_mono[OF k p])
-    show "0 \<le> real V * (log 2 (real V) + 1)^2 * (log 2 (log 2 (real V) + 1) + 1)" using l4 by simp
-  qed simp
-  also have "\<dots> = real (288725124522657 * almost_linear V)"
-  proof -
-    have "real (almost_linear V) = real V * (?d + 2)^2 * (?dd + 2)" by (simp add: almost_linear_def algebra_simps)
-    then show ?thesis by simp
-  qed
-  finally show ?thesis .
+  have "127 * (2300000 * (98307 * 9 * 429 / 384)) * (real V * (log 2 (real V) + 1)^2)
+       \<le> 288725124522657 * (real V * (?d + 2)^2)"
+    by (rule mult_mono[OF k p]) simp_all
+  then show ?thesis by (simp add: almost_linear_def algebra_simps)
 qed
 
 context scale_prog
@@ -753,26 +733,20 @@ proof -
     have a: "N + length to0 + 1 \<le> 2 * ?V" using sizes(1) by simp
     have "(N + length to0 + 1) * (Discrete.log (Suc (length to0)) + 1) \<le> (2 * ?V) * (Discrete.log ?V + 2)"
       using a lg by (rule mult_le_mono)
-    also have "\<dots> \<le> 2 * (?V * (Discrete.log ?V + 2)^2 * (Discrete.log (Discrete.log ?V + 2) + 2))"
+    also have "\<dots> \<le> 2 * ?A"
     proof -
-      define D where "D = Discrete.log ?V + 2"
-      define E where "E = Discrete.log D + 2"
-      have "1 \<le> D" "1 \<le> E" by (simp_all add: D_def E_def)
-      then have "D * 1 * 1 \<le> D * D * E" by (intro mult_le_mono) simp_all
-      then have "D \<le> D * D * E" by (simp only: mult_1_right)
-      then have "?V * D \<le> ?V * (D * D * E)" by (rule mult_le_mono2)
-      then have a: "2 * (?V * D) \<le> 2 * (?V * (D * D * E))" by (rule mult_le_mono2)
-      have b: "2 * ?V * D = 2 * (?V * D)" "?V * D^2 * E = ?V * (D * D * E)"
-        by (simp_all only: mult.assoc power2_eq_square)
-      show ?thesis unfolding E_def[symmetric] D_def[symmetric] b by (rule a)
+      have "(Discrete.log ?V + 2) \<le> (Discrete.log ?V + 2)^2" by (simp add: power2_eq_square)
+      then have "(2 * ?V) * (Discrete.log ?V + 2) \<le> (2 * ?V) * (Discrete.log ?V + 2)^2"
+        by (rule mult_le_mono2)
+      also have "\<dots> = 2 * ?A" by (simp only: almost_linear_def mult.assoc)
+      finally show ?thesis .
     qed
-    finally have X: "(N + length to0 + 1) * (Discrete.log (Suc (length to0)) + 1) \<le> 2 * ?A"
-      unfolding almost_linear_def .
+    finally have X: "(N + length to0 + 1) * (Discrete.log (Suc (length to0)) + 1) \<le> 2 * ?A" .
     show ?thesis using mult_le_mono2[OF X, of 400] by (simp add: algebra_simps)
   qed
   have MV: "M \<le> ?V" using M by simp
   have ar: "200 * (x + y) + 2000 + (49 * x + 21) * 127 \<le> 7000 * a"
-    if "8 * x \<le> a" "y \<le> x" "0 < x" for x y a :: nat
+    if "4 * x \<le> a" "y \<le> x" "0 < x" for x y a :: nat
     using that by (simp add: algebra_simps; linarith)
   have lin: "200 * (?V + M) + 2000 + (49 * ?V + 21) * 127 \<le> 7000 * ?A"
     by (rule ar[OF almost_linear_ge MV V])
@@ -1130,7 +1104,7 @@ subsection \<open>The total cost\<close>
 
 text \<open>The credits of \<open>albf_solve_into\<close>, summed over all LLVM operations: the indexes, sorts, DFS
   and compact edges cost \<open>O(m log m)\<close>, and the rest at most a constant times
-  \<open>almost_linear (3 (m + 1))\<close>, where \<open>almost_linear V = V (log V + 2)\<^sup>2 (log (log V + 2) + 2)\<close>.\<close>
+  \<open>almost_linear (3 (m + 1))\<close>, where \<open>almost_linear V = V (log V + 2)\<^sup>2\<close>.\<close>
 
 definition prep_bound :: "nat \<Rightarrow> nat" where
   "prep_bound m = (4701 + 5 * Discrete.log m + 244 * m + 455 * (m * Discrete.log m))

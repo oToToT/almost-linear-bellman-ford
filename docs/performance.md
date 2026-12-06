@@ -1,5 +1,64 @@
 # Performance on signed-weight shortest paths
 
+## Public sparse solver
+
+The table compares the previous and current generated LLVM behind
+`albf::almost_linear_bellman_ford_sparse`. Both builds use the same C++ API
+and benchmark driver. The current code uses the shorter shell limit and can
+certify distances on the input edge list before building the compact graph.
+
+| Graph | Vertices | Edges | Previous verified (ms) | Current verified (ms) |
+|---|---:|---:|---:|---:|
+| Signed DAG, edges grouped by topological tail | 50,000 | 200,000 | 31.11 | 0.54 |
+| Same DAG, original edge order | 50,000 | 200,000 | 43.66 | 44.25 |
+| Spoked chain | 16,384 | 49,149 | 26.14 | 26.10 |
+| Random graph with feasible prices | 20,000 | 100,000 | 555.3 | 552.1 |
+| Reachable negative cycle | 20,000 | 80,002 | 21.01 | 20.84 |
+| Large spoked chain | 262,144 | 786,429 | 685.2 | 689.0 |
+
+The first two rows use exactly the same weighted arcs and source. Grouping
+the arcs happens outside the timed call. The probe certifies the first row.
+The other five rows exercise the fallback. Each value is the median of five
+paired trials on arm64 macOS with Apple Clang 21. The generated LLVM is
+compiled at `-O2`. Execution order alternates by pair. Each process warms
+up once, times one public call including output conversion, and compares
+both results with the C++ implementation outside the timed region.
+
+```sh
+cmake -S . -B build -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DALBF_VERIFIED=ON
+cmake --build build --target benchmark_verified_solver
+for family in ordered dag spoked priced cycle large; do
+  build/benchmark_verified_solver --sample "$family"
+done
+```
+
+## Pure C++ sparse solver
+
+The signed 64-bit C++ implementation uses the same input-order certificate
+and shell limit as the generated solver. A reusable monotone radix queue
+handles bounded ball-search keys. The final wide-key Dijkstra uses a binary heap.
+
+| Graph | Vertices | Edges | Previous C++ (ms) | Probe + binary heap (ms) | Probe + radix queue (ms) |
+|---|---:|---:|---:|---:|---:|
+| DAG, by tail | 50,000 | 200,000 | 35.82 | 1.28 | 1.29 |
+| Same DAG, input order | 50,000 | 200,000 | 38.12 | 39.82 | 39.90 |
+| Spoked chain | 16,384 | 49,149 | 39.07 | 40.61 | 38.46 |
+| Feasible prices | 20,000 | 100,000 | 580.8 | 578.3 | 550.7 |
+| Negative cycle | 20,000 | 80,002 | 21.26 | 22.38 | 21.90 |
+| Large spoked chain | 262,144 | 786,429 | 790.5 | 798.4 | 773.0 |
+
+The first column of times uses the shortened shell cap and enters compaction
+directly. The middle column adds the sparse probe. The last column uses the
+shipping C++ implementation. Each value is a median of six trials on arm64
+macOS with Apple Clang 21 at `-O3`. Each ordering of the three builds was
+run once per graph. Each process verified its warmup and timed result against
+the generated solver. The warmup can build the graph's lazy edge index.
+
+To time the current C++ implementation with the verified build above, use
+`build/benchmark_verified_solver --sample-cpp ordered`, substituting any of
+the six family names listed above. Building with `-DALBF_VERIFIED=OFF`
+selects this C++ implementation for the public API.
+
 ## Sparse input index construction and lookup
 
 Both implementations indexed the same 131,072 input edges. Each test then
@@ -53,14 +112,11 @@ calls. Each LLVM measurement has two warmups and the full C++ solve has one.
 | Generated `albf_prepare_graph` | Indexes, DFS and 49,148 compact edges, including the minimum weight of the parallel pair | 4.66 ms |
 | Full C++ solver | Every distance, after 17 scaling rounds and 15 recursive merges | 39.48 ms |
 
-The generated preprocessing calls end before scaling. A full generated
-solver timing on this fixture is still open.
+The generated preprocessing calls end before scaling. The public sparse solver table above includes the complete call on the same spoked chain.
 
 ```sh
-cmake -S . -B build -DCMAKE_CXX_COMPILER=clang++ -DALBF_VERIFIED=ON
-cmake --build build --target albf_verified
-clang++ -std=c++17 -O2 -DNDEBUG -Iinclude -Isrc tests/benchmark_verified_probe.cpp \
-  src/almost_linear.cpp src/bellman_ford.cpp build/libalbf_verified.a -o build/benchmark_verified_probe
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ -DALBF_VERIFIED=ON
+cmake --build build --target benchmark_verified_probe
 build/benchmark_verified_probe
 ```
 
@@ -220,7 +276,7 @@ solve at 16,384 vertices, including the full cost of unsuccessful scans.
 The dense solver tries the extra scans when the declared vertex count is at
 most the number of stored edges plus one. This bounds both speculative work
 and label storage by O(m + 1), including on a reachable negative cycle.
-The sparse entry point goes directly to reachable-vertex indexing.
+The verified sparse entry now uses the same scans under this size condition and packs the reached labels in ascending vertex order. Both entries use reachable-vertex indexing when the scans cannot certify the answer.
 
 Each pair uses the same weighted graph, fresh input copies, and the same
 Release flags on arm64 macOS with Apple Clang 21. Each of three seeds runs

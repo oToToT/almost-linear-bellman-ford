@@ -1,4 +1,5 @@
 #include "solver_internal.hpp"
+#include "ball_radix_queue.hpp"
 
 #include <algorithm>
 #include <array>
@@ -184,6 +185,7 @@ class Scaling {
   Vertices mass, member, index, seen;
   std::array<Vertices, 2> banned;
   Labels cost, distance;
+  detail::BallRadixQueue ball_queue;
   std::size_t region_epoch = 0, ball_epoch = 0, ban_epoch = 0, log_mass, shell_count;
   static std::size_t renew(Vertices &marks, std::size_t &epoch) {
     if (epoch == missing - 1) {
@@ -213,15 +215,15 @@ class Scaling {
   // Settle only complete distance layers when comparing a core with its pad.
   Ball ball(V center, int side, std::size_t region_id, std::size_t excluded,
             Weight cap, std::size_t budget) {
-    std::priority_queue<HeapEntry, std::vector<HeapEntry>, std::greater<HeapEntry>> heap;
+    ball_queue.clear();
     const auto t = renew(seen, ball_epoch);
-    heap.emplace(0, center);
+    ball_queue.push({0, center});
     seen[center] = t;
     distance[center] = 0;
     Ball result;
-    while (!heap.empty()) {
-      auto [k, v] = heap.top();
-      heap.pop();
+    while (!ball_queue.empty()) {
+      const auto [key, v] = ball_queue.pop();
+      const auto k = static_cast<Weight>(key);
       if (distance[v] != k) continue;
       if (mass[v] > budget) {
         result.incomplete_at = k;
@@ -236,7 +238,7 @@ class Scaling {
         if (next <= cap && (seen[u] != t || next < distance[u])) {
           seen[u] = t;
           distance[u] = next;
-          heap.emplace(next, u);
+          ball_queue.push({static_cast<std::size_t>(next), u});
         }
       }
     }
@@ -473,11 +475,12 @@ public:
   Scaling(const Graph &graph, AlmostLinearStats &statistics)
       : g(graph), stats(statistics), mass(g.order.size()), member(mass.size()),
         index(mass.size()), seen(mass.size()), banned{Vertices(mass.size()), Vertices(mass.size())},
-        cost(g.edges.size()), distance(mass.size()) {
+        cost(g.edges.size()), distance(mass.size()), ball_queue(mass.size() / 8) {
     for (V i = 0; i < mass.size(); ++i)
       mass[i] = 1 + g.adj[0][i].size() + g.adj[1][i].size();
     log_mass = std::max(1U, bits(volume(g.order) - 1));
-    shell_count = heavy_shell_factor * log_mass * std::max(1U, bits(log_mass - 1));
+    // For L <= 64 the light search needs at most 25 * L * bits(L-1) shells.
+    shell_count = heavy_shell_factor * log_mass;
   }
 
 #ifdef ALBF_TESTING
@@ -563,17 +566,18 @@ void verify_integer_overlap_for_testing() {
 } // namespace detail
 #endif
 
-SparseAlmostLinearResult
-reference::almost_linear_bellman_ford_sparse(const DirectedGraph &input, Vertex source) {
+static SparseAlmostLinearResult compact_distances(const DirectedGraph &input, Vertex source,
+                                                 AlmostLinearStats initial_stats) {
   if (source >= input.vertex_count()) {
     throw std::out_of_range("source vertex is outside the graph");
   }
   static_assert(sizeof(V) <= sizeof(std::uint64_t), "indices must fit in 64 bits");
   Graph graph(input, source);
   SparseAlmostLinearResult result;
+  result.stats = initial_stats;
   auto &stats = result.stats;
-  stats.peak_vertices = graph.ids.size();
-  stats.peak_edges = graph.edges.size();
+  stats.peak_vertices = std::max(stats.peak_vertices, graph.ids.size());
+  stats.peak_edges = std::max(stats.peak_edges, graph.edges.size());
   auto values = graph.ordered_distances(stats);
   stats.ordered_scan_solved = values.has_value();
   if (!values) {
@@ -590,10 +594,26 @@ reference::almost_linear_bellman_ford_sparse(const DirectedGraph &input, Vertex 
   return result;
 }
 
+SparseAlmostLinearResult
+reference::almost_linear_bellman_ford_sparse(const DirectedGraph &input, Vertex source) {
+  SparseAlmostLinearResult result;
+  if (auto labels = detail::alternating_distances(input, source, result.stats)) {
+    const auto reached = std::count_if(labels->begin(), labels->end(), [](const DistanceLabel &label) {
+      return label.kind == DistanceKind::finite;
+    });
+    result.sssp.distance.reserve(reached);
+    for (V v = 0; v < labels->size(); ++v) {
+      if ((*labels)[v].kind == DistanceKind::finite)
+        result.sssp.distance.push_back({v, (*labels)[v].value});
+    }
+    return result;
+  }
+  return compact_distances(input, source, result.stats);
+}
+
 AlmostLinearResult
-detail::dense_from_sparse(const DirectedGraph &graph, Vertex source) {
-  SparseAlmostLinearResult sparse =
-      reference::almost_linear_bellman_ford_sparse(graph, source);
+detail::dense_from_sparse(const DirectedGraph &graph, Vertex source, AlmostLinearStats stats) {
+  auto sparse = compact_distances(graph, source, stats);
 
   AlmostLinearResult output;
   output.stats = sparse.stats;
@@ -617,22 +637,12 @@ detail::dense_from_sparse(const DirectedGraph &graph, Vertex source) {
 
 AlmostLinearResult
 reference::almost_linear_bellman_ford(const DirectedGraph &graph, Vertex source) {
-  if (source >= graph.vertex_count())
-    throw std::out_of_range("source vertex is outside the graph");
-
-  // Keep speculative label storage O(m + 1), even when a sparse graph has
-  // a huge declared universe and a reachable negative cycle returns no labels.
-  AlmostLinearStats probe;
-  if (graph.vertex_count() - 1 <= graph.edge_count()) {
-    AlmostLinearResult candidate;
-    if (detail::try_alternating_scans(graph, source, candidate)) return candidate;
-    probe = candidate.stats;
+  AlmostLinearResult result;
+  if (auto labels = detail::alternating_distances(graph, source, result.stats)) {
+    result.sssp.distance = std::move(*labels);
+    return result;
   }
-
-  auto result = detail::dense_from_sparse(graph, source);
-  result.stats.alternating_passes = probe.alternating_passes;
-  result.stats.edge_scans += probe.edge_scans;
-  return result;
+  return detail::dense_from_sparse(graph, source, result.stats);
 }
 
 #ifndef ALBF_USE_VERIFIED

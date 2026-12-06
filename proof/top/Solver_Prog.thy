@@ -467,14 +467,8 @@ definition params_prog :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow>
      b \<leftarrow> bits_prog t1;
      small \<leftarrow> SPECc2 ''icmp_slt'' (<) b 1;
      lg \<leftarrow> MIf small (RETURN 1) (RETURN b);
-     ASSERT (1 \<le> lg);
-     l1' \<leftarrow> SPECc2 ''sub'' (-) lg 1;
-     bl \<leftarrow> bits_prog l1';
-     sm \<leftarrow> SPECc2 ''icmp_slt'' (<) bl 1;
-     ml \<leftarrow> MIf sm (RETURN 1) (RETURN bl);
-     ASSERT (384 * lg < max_snat 64 \<and> 384 * lg * ml < max_snat 64);
-     x \<leftarrow> SPECc2 ''mul'' (*) 384 lg;
-     sv \<leftarrow> SPECc2 ''mul'' (*) x ml;
+     ASSERT (384 * lg < max_snat 64);
+     sv \<leftarrow> SPECc2 ''mul'' (*) 384 lg;
      bn \<leftarrow> bits_prog n;
      ASSERT (bn + 1 < max_snat 64);
      sh \<leftarrow> SPECc2 ''add'' (+) bn 1;
@@ -484,26 +478,22 @@ definition params_prog :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow>
 lemma params_prog_correct:
   assumes fit: "n + l0 + l1 < 2 ^ 53" "1 \<le> n"
   shows "params_prog n l0 l1 \<le> SPECT (emb (\<lambda>r. r = (max 1 (bits (n + l0 + l1 - 1)),
-      384 * max 1 (bits (n + l0 + l1 - 1)) * max 1 (bits (max 1 (bits (n + l0 + l1 - 1)) - 1)), bits n + 1))
+      384 * max 1 (bits (n + l0 + l1 - 1)), bits n + 1))
     (ecredits (10 * (n + l0 + l1) + 10 * n + 400)))"
 proof -
   have tm: "n + l0 + l1 < max_snat 64" "n + l0 + l1 - 1 < max_snat 64" "n < max_snat 64"
     using fit by (simp_all add: max_snat_def)
   have bt: "bits (n + l0 + l1 - 1) \<le> 53" using fit by (intro bits_lt_pow) simp
   have bn: "bits n \<le> 53" using fit by (intro bits_lt_pow) simp
-  have bl: "bits (x - 1) \<le> 6" if "x \<le> 53" for x using that by (intro bits_lt_pow) simp
-  have big: "384 * x * y < max_snat 64" if "x \<le> 53" "y \<le> 6" for x y
-  proof -
-    have "384 * x * y \<le> 384 * 53 * 6" using that by (intro mult_mono) simp_all
-    then show ?thesis by (simp add: max_snat_def)
-  qed
+  have shell_fit: "384 * bits (n + l0 + l1 - 1) < max_snat 64"
+    using bt by (simp add: max_snat_def; arith)
   show ?thesis
     unfolding params_prog_def SPECc2_def
     apply (rule gwp_specifies_I)
     apply (refine_vcg \<open>-\<close> rules: gwp_use_spec[OF bits_prog_correct])
-    apply (all \<open>(use fit tm bt bn bl big in \<open>simp add: max_def max_snat_def\<close>; fail)?\<close>)
-    apply ((rule emb_leI, (simp add: max_def; fail), (credits_sum3, use bt bl[OF bt] bn in \<open>simp add: max_def\<close>;
-      (use bt bl[OF bt] bn in arith)?)))+
+    apply (all \<open>(use fit tm bt bn shell_fit in \<open>simp add: max_def max_snat_def\<close>; fail)?\<close>)
+    apply ((rule emb_leI, (simp add: max_def; fail), (credits_sum3, use bt bn in \<open>simp add: max_def\<close>;
+      (use bt bn in arith)?)))+
     done
 qed
 
@@ -921,7 +911,7 @@ proof -
   have mass_eq: "map (\<lambda>v. Suc (deg st0 v + deg st1 v)) [0..<N] = mass" by (simp add: mass_def)
   have fitp: "N + m0 + m1 < 2 ^ 53" "1 \<le> N" using small sizes(1) m by simp_all
   note PAR = params_prog_correct[OF fitp]
-  have par_eq: "(max 1 (bits (N + m0 + m1 - 1)), 384 * max 1 (bits (N + m0 + m1 - 1)) * max 1 (bits (max 1 (bits (N + m0 + m1 - 1)) - 1)),
+  have par_eq: "(max 1 (bits (N + m0 + m1 - 1)), 384 * max 1 (bits (N + m0 + m1 - 1)),
       bits N + 1) = (L, S, shift)"
     using vol m by (simp add: L_def S_def shift_def)
   have wb: "\<forall>i<M. - (2 ^ 63) \<le> w ! i \<and> w ! i < 2 ^ 63" using w64 m(3) by simp
@@ -956,7 +946,7 @@ proof -
   have bsmu: "bits (fold (\<lambda>x a. max a (nat (- x))) w 0) + (bits N + 1) < max_snat 64"
     using bsm by (simp add: negative_def shift_def)
   have eqs: "max 1 (bits (N + m0 + m1 - 1)) = L"
-    "384 * L * max 1 (bits (L - 1)) = S"
+    "384 * L = S"
     "shift = bits N + 1" "fold (\<lambda>x a. max a (nat (- x))) w 0 = negative"
     "map (\<lambda>v. Suc (deg st0 v + deg st1 v)) [0..<N] = mass" "map (\<lambda>x. x * 2 ^ (bits N + 1)) w = sw"
     "int (4 * N + 4) = limit"

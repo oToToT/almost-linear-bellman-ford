@@ -22,7 +22,7 @@ locale split_ctx =
       "\<And>e. e < length to1 \<Longrightarrow> to1 ! e < N \<and> eid1 ! e < length cst"
     and mdeg: "\<And>v. v < N \<Longrightarrow> deg st0 v + deg st1 v < mass ! v"
     and mlen: "length mass = N"
-    and S: "S = 384 * L * max 1 (bits (L - 1))" and L: "1 \<le> L" "L \<le> 64"
+    and S: "S = 384 * L" and L: "1 \<le> L" "L \<le> 64"
 begin
 
 definition sst :: "nat \<Rightarrow> nat list" where "sst s = (if s = 0 then st0 else st1)"

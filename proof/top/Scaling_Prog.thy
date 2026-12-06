@@ -761,7 +761,7 @@ text \<open>The work of the potentials over all scales is almost linear in the s
 theorem scaling_work:
   defines "V \<equiv> real (N + length to0 + length to1)"
   shows "real (sum_list (map tw (snd scaling)))
-    \<le> 127 * (2300000 * (98307 * 9 * 429 / 384) * V * (log 2 V + 1)^2 * (log 2 (log 2 V + 1) + 1))"
+    \<le> 127 * (2300000 * (98307 * 9 * 429 / 384) * V * (log 2 V + 1)^2)"
 proof -
   have c: "\<forall>i<M. - 2 \<le> costs scales (replicate N 0) ! i"
     using red0 limit_pos by (auto simp: red_ok_def costs_def)
@@ -784,7 +784,7 @@ proof -
   have tw_eq: "real (tw t) = tsum (\<lambda>s. real (C.pwork s)) t" for t by (rule C.twork_tsum)
   have "real (sum_list (map tw (snd scaling))) = sum_list (map (tsum (\<lambda>s. real (C.pwork s))) (snd scaling))"
     by (simp add: of_nat_sum_list_nat comp_def tw_eq)
-  also have "\<dots> \<le> 127 * (2300000 * (98307 * 9 * 429 / 384) * V * (log 2 V + 1)^2 * (log 2 (log 2 V + 1) + 1))"
+  also have "\<dots> \<le> 127 * (2300000 * (98307 * 9 * 429 / 384) * V * (log 2 V + 1)^2)"
     unfolding V_def by (rule scaling_recursion_cost) (simp, rule lw)
   finally show ?thesis .
 qed

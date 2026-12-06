@@ -184,13 +184,16 @@ SsspResult bellman_ford_impl(const DirectedGraph& graph, Vertex source,
 
 }  // namespace
 
-bool detail::try_alternating_scans(const DirectedGraph& graph, Vertex source,
-                                   AlmostLinearResult& result) {
-    auto& labels = result.sssp.distance;
-    labels.resize(graph.vertex_count());
+std::optional<std::vector<DistanceLabel>> detail::alternating_distances(
+    const DirectedGraph& graph, Vertex source, AlmostLinearStats& stats) {
+    if (source >= graph.vertex_count())
+        throw std::out_of_range("source vertex is outside the graph");
+    // A sparse graph may declare far more vertex IDs than it stores edges.
+    if (graph.vertex_count() - 1 > graph.edge_count()) return std::nullopt;
+
+    std::vector<DistanceLabel> labels(graph.vertex_count());
     labels[source] = {DistanceKind::finite, 0};
     const auto& edges = graph.edges();
-    auto& stats = result.stats;
     stats.peak_vertices = labels.size();
     stats.peak_edges = edges.size();
     try {
@@ -202,14 +205,14 @@ bool detail::try_alternating_scans(const DirectedGraph& graph, Vertex source,
             if (!changed) {
                 // Every finite label is a walk cost and all edge inequalities hold.
                 stats.alternating_scan_solved = true;
-                return true;
+                return labels;
             }
         }
     } catch (const std::overflow_error&) {
         // An intermediate walk can overflow even when every shortest distance fits.
         // The full solver decides between finite output, overflow, and a negative cycle.
     }
-    return false;
+    return std::nullopt;
 }
 
 SsspResult bellman_ford(const DirectedGraph& graph, Vertex source) {

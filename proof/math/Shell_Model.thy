@@ -216,85 +216,114 @@ proof -
   finally show ?thesis .
 qed
 
-lemma bits_ge_2: "2 \<le> x \<Longrightarrow> 2 \<le> bits x"
-proof -
-  assume x: "2 \<le> x"
-  have "0 < x div 2" using x by simp
-  then have "1 \<le> bits (x div 2)" using bits_pos[of "x div 2"] by simp
-  then show ?thesis using bits_pos[of x] x by simp
-qed
+text \<open>At a mass deficit of at least h bits, a failed shell grows the
+  current mass by more than h/(24 L) of itself. In 25 L steps the deficit
+  falls from at most 2h bits to at most h bits. All divisions below are
+  integer divisions, including the allowance in the executable light test.\<close>
 
-lemma L_small: "L \<le> 64 \<Longrightarrow> L \<le> 16 * max 1 (bits (L - 1)) + 3"
-proof -
-  assume L: "L \<le> 64"
-  show ?thesis
-  proof (cases "L \<le> 19")
-    case True then show ?thesis by simp
-  next
-    case False
-    have "\<not> bits (L - 1) \<le> 4"
-    proof
-      assume "bits (L - 1) \<le> 4"
-      then have "(2::nat) ^ bits (L - 1) \<le> 2 ^ 4" by (intro power_increasing) simp_all
-      then show False using less_two_power_bits[of "L - 1"] False by simp
-    qed
-    then show ?thesis using L by simp
+lemma shell_phase:
+  assumes L: "1 \<le> L" and h: "1 \<le> h" "h \<le> L" and start: "1 \<le> sz j"
+    and initial: "T \<le> sz j * 2^(2*h)"
+    and fail: "\<And>i. j \<le> i \<Longrightarrow> i < j+25*L \<Longrightarrow> \<not>light_at (Suc i)"
+  shows "T \<le> sz (j+25*L) * 2^h"
+proof (rule ccontr)
+  assume bad: "\<not> T \<le> sz (j+25*L)*2^h"
+  let ?D = "24*L"
+  let ?m = "Suc (?D div h)"
+  have mul: "?D div h*h \<le> ?D" by simp
+  have "h*?m = h + (?D div h)*h" by (simp add: mult.commute)
+  then have length: "h*?m \<le> 25*L" using mul h(2) by linarith
+  have den: "?D \<le> ?m*h"
+    using div_less_iff_less_mult[of h ?D ?m] h(1) by simp
+  have step: "sz (j+i) + (sz (j+i)+?m-1) div ?m \<le> sz (j+Suc i)" if i: "i < h*?m" for i
+  proof -
+    let ?s = "sz (j+i)"
+    let ?gain = "sz (Suc (j+i)) - ?s"
+    have inrange: "i < 25*L" using i length by arith
+    have pos: "0 < ?s" using sz_mono[of j "j+i"] start by simp
+    have mono: "?s*2^h \<le> sz (j+25*L)*2^h" by (intro mult_le_mono1 sz_mono) (use inrange in simp)
+    have "?s * 2^h \<le> T" using mono bad by linarith
+    then have "2^h \<le> T div ?s" using pos by (simp add: less_eq_div_iff_mult_less_eq mult.commute)
+    then have "(2::nat)^h < 2^bits (T div ?s)" using less_two_power_bits[of "T div ?s"] by arith
+    then have bits: "h \<le> bits (T div ?s)-1" by (simp add: power_strict_increasing_iff)
+    have "?s*h div ?D \<le> ?s*(bits (T div ?s)-1) div ?D" by (intro div_le_mono mult_le_mono2 bits)
+    also have "\<dots> < ?gain" using fail[of "j+i"] inrange by (simp add: light_at_def fraction_eq)
+    finally have prod: "?s*h < ?gain*?D" using L by (simp add: div_less_iff_less_mult)
+    have "?gain*?D \<le> (?gain*?m)*h" unfolding mult.assoc by (rule mult_le_mono2[OF den])
+    then have mass: "?s \<le> ?gain*?m" using prod h(1) by (meson less_imp_le mult_less_cancel2 order.strict_trans2)
+    have "?s+?m-1 < Suc ?gain*?m" using mass by simp
+    then have "(?s+?m-1) div ?m \<le> ?gain" by (simp flip: less_Suc_eq_le add: div_less_iff_less_mult)
+    then show ?thesis using sz_mono[of "j+i" "Suc (j+i)"] by simp
   qed
+  have exact: "(h*?m) div ?m = h" by (rule nonzero_mult_div_cancel_right) simp
+  have grow: "2^h*sz j \<le> sz (j+h*?m)"
+    using doubling[where m="?m" and k="h*?m" and s="\<lambda>i. sz (j+i)", OF _ step] by (simp only: exact add_0_right; simp)
+  have "sz (j+h*?m) \<le> sz (j+25*L)" using length by (intro sz_mono) simp
+  then have "sz j*2^h \<le> sz (j+25*L)" using grow by (simp add: mult.commute)
+  then have "(sz j*2^h)*2^h \<le> sz (j+25*L)*2^h" by (rule mult_le_mono1)
+  moreover have "T \<le> (sz j*2^h)*2^h" using initial by (simp only: mult_2 power_add mult.assoc)
+  ultimately show False using bad by linarith
 qed
 
-theorem lsearch_not_fail:
-  assumes c0: "\<not> inc_le inc (rad 0) \<Longrightarrow> 1 \<le> sz 0" and T: "T \<le> 2 ^ L" and L: "1 \<le> L" "L \<le> 64"
-    and S: "S = 384 * L * max 1 (bits (L - 1))"
+theorem lsearch_size_sensitive:
+  assumes c0: "\<not> inc_le inc (rad 0) \<Longrightarrow> 1 \<le> sz 0"
+    and T: "T \<le> 2^L" and L: "1 \<le> L"
+    and enough: "25*L*bits (L-1) \<le> S"
   shows "lsearch 0 \<noteq> Fail"
 proof
   assume F: "lsearch 0 = Fail"
-  define m where "m = 24 * L"
-  define B where "B = max 1 (bits (L - 1))"
-  have m: "0 < m" using L by (simp add: m_def)
-  note fl = lsearch_fail[OF F]
-  have s0: "1 \<le> sz 0" using c0 fl[of 0] by simp
-  have pos: "1 \<le> sz i" for i using s0 sz_mono[of 0 i] by simp
-  have step: "sz i + (sz i + m - 1) div m \<le> sz (Suc i)" if i: "i < S" for i
-  proof -
-    have nl: "\<not> light_at (Suc i)" and small: "sz i < (T + 7) div 8"
-      using fl[of "Suc i"] fl[of i] i by simp_all
-    have "2 * sz i \<le> T" using small by linarith
-    then have "(2 * sz i) div sz i \<le> T div sz i" by (rule div_le_mono)
-    then have "2 \<le> T div sz i" using pos[of i] by simp
-    then have g: "1 \<le> bits (T div sz i) - 1" using bits_ge_2 by fastforce
-    have "sz i div m \<le> sz i * (bits (T div sz i) - 1) div m"
-      using g by (intro div_le_mono) simp
-    then have "sz i div m < sz (Suc i) - sz i"
-      using nl by (simp add: light_at_def fraction_eq m_def)
-    moreover have "(sz i + m - 1) div m \<le> sz i div m + 1"
-    proof -
-      have "sz i + m - 1 \<le> sz i + 1 * m" by simp
-      then have "(sz i + m - 1) div m \<le> (sz i + 1 * m) div m" by (rule div_le_mono)
-      also have "\<dots> = sz i div m + 1" using m by simp
-      finally show ?thesis .
-    qed
-    ultimately show ?thesis by linarith
-  qed
-  have "2 ^ (S div m) * sz 0 \<le> sz S" by (rule doubling[of m S sz, OF m step])
-  moreover have "S div m = 16 * B" using L by (simp add: S m_def B_def)
-  ultimately have big: "2 ^ (16 * B) \<le> sz S" using s0 by (metis le_trans mult_le_mono2 nat_mult_1_right)
-  have "(T + 7) div 8 \<le> 2 ^ (16 * B)"
-  proof (cases "3 \<le> L")
-    case True
-    have "(2::nat) ^ L = 2 ^ ((L - 3) + 3)" using True by simp
-    then have "(2::nat) ^ L = 2 ^ (L - 3) * 2 ^ 3" by (simp only: power_add)
-    then have "T + 7 \<le> 2 ^ (L - 3) * 8 + 7" using T by simp
-    then have "(T + 7) div 8 \<le> (2 ^ (L - 3) * 8 + 7) div 8" by (rule div_le_mono)
-    also have "\<dots> = 2 ^ (L - 3)" by simp
-    also have "\<dots> \<le> 2 ^ (16 * B)" using L_small[OF L(2)] by (intro power_increasing) (simp_all add: B_def)
-    finally show ?thesis .
+  let ?b = "bits (L-1)"
+  let ?k = "25*L"
+  note fl = lsearch_fail[OF F, of 0]
+  have s0: "1 \<le> sz 0" using c0 fl by simp
+  have start: "L \<le> 2^?b" using less_two_power_bits[of "L-1"] L by arith
+  have phase: "T \<le> sz (?k*i) * 2^(2^(?b-i))" if "i \<le> ?b" for i
+    using that
+  proof (induction i)
+    case 0
+    have "(2::nat)^L \<le> 2^(2^?b)" by (intro power_increasing start) simp
+    also have "\<dots> \<le> sz 0 * 2^(2^?b)" using s0 by simp
+    finally show ?case using T by simp
   next
-    case False
-    then have "T \<le> 4" using T power_increasing[of L 2 "2::nat"] by fastforce
-    then have "(T + 7) div 8 \<le> 1" by simp
-    then show ?thesis by (meson le_trans one_le_power one_le_numeral)
+    case (Suc i)
+    let ?h = "(2::nat)^(?b - Suc i)"
+    have b: "?b-i = Suc (?b-Suc i)" using Suc.prems by arith
+    have hL: "?h \<le> L"
+    proof -
+      have "0 < L-1" using Suc.prems by (cases "L-1=0") auto
+      have "?h \<le> 2^(?b-1)" by (intro power_increasing) auto
+      also have "\<dots> \<le> L-1" by (rule two_power_bits_le[OF \<open>0<L-1\<close>])
+      finally show ?thesis by arith
+    qed
+    have room: "?k*i + ?k \<le> S" using mult_le_mono2[OF Suc.prems, of ?k] enough by (simp add: algebra_simps)
+    have pos: "1 \<le> sz (?k*i)" using s0 sz_mono[of 0 "?k*i"] by simp
+    have init: "T \<le> sz (?k*i)*2^(2*?h)" using Suc.IH Suc.prems b by simp
+    have "T \<le> sz (?k*i+?k)*2^?h"
+      by (rule shell_phase[OF L _ hL pos init]) (use lsearch_fail[OF F] room in auto)
+    then show ?case by (simp add: add.commute)
   qed
-  then show False using big fl[of S] by simp
+  have big: "T \<le> 2*sz (?k*?b)" using phase[of ?b] by simp
+  have small: "sz (?k*?b) < (T+7) div 8" using lsearch_fail[OF F, of "?k*?b"] enough by simp
+  show False using big small by presburger
+qed
+
+theorem lsearch_not_fail:
+  assumes c0: "\<not> inc_le inc (rad 0) \<Longrightarrow> 1 \<le> sz 0" and T: "T \<le> 2^L"
+    and L: "1 \<le> L" "L \<le> 64" and S: "S = 384 * L"
+  shows "lsearch 0 \<noteq> Fail"
+proof (rule lsearch_size_sensitive[OF c0 T L(1)])
+  have b: "bits (L-1) \<le> 6"
+  proof (rule ccontr)
+    assume "\<not> bits (L-1) \<le> 6"
+    then have e: "6 \<le> bits (L-1)-1" by arith
+    have pos: "0 < L-1" using e by (cases "L-1 = 0") auto
+    have "(2::nat)^6 \<le> 2^(bits (L-1)-1)" by (intro power_increasing e) simp
+    also have "\<dots> \<le> L-1" by (rule two_power_bits_le[OF pos])
+    finally show False using L by simp
+  qed
+  have "25*L*bits (L-1) \<le> 25*L*6" by (rule mult_le_mono2[OF b])
+  also have "\<dots> \<le> 384*L" by simp
+  finally show "25*L*bits (L-1) \<le> S" by (simp only: S)
 qed
 
 end

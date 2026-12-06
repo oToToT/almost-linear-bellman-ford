@@ -5,10 +5,12 @@ graphs with signed 64-bit edge weights. It detects negative cycles reachable
 from the source. With Clang it runs machine-checked code (see below);
 otherwise it uses only the C++ standard library.
 
-The dense solver tries up to three alternating Bellman–Ford passes before
-weight scaling. On a held-out directed grid with 16,384 vertices, this reduced
-median solve time from **4.83 ms to 0.217 ms**. On a shuffled tree the check
-fell back and both versions took about **4.8 ms**. [Performance report and reproduction commands](docs/performance.md)
+Both public solvers can certify distances directly from the input edge list
+in up to three alternating Bellman–Ford passes. On a DAG whose edges are
+grouped by tail in topological order, the first pass establishes the distances
+and the second confirms them. The sparse entry takes this path when n ≤ m + 1
+and all source-path sums fit in a signed 64-bit integer. Other inputs can
+fall back to the verified scaling solver. [Performance measurements and reproduction commands](docs/performance.md)
 
 ## Usage
 
@@ -62,42 +64,51 @@ vertex count and source, the generated code does one of two things:
 The dense function also throws `std::length_error` when the distances exist
 but there are 2^63 vertices or more, too many to return one label each.
 
-The same theorems bound the running time by counting LLVM instructions. On a
-graph with n vertices and m edges, either function executes at most
+The same theorems bound the number of LLVM instructions of each of the 37 kinds.
+For n vertices and m edges the sparse entry gets `solve_total m + 180m + 200`
+credits of each kind. When the sparse probe certifies its labels,
+`albf_sparse_probe_correct` gives a linear bound of `180m + 200` credits of
+each kind plus the final store. This includes topologically ordered DAGs when
+n ≤ m + 1 and every source path weight fits in a signed 64-bit integer.
+The dense entry gets `solve_total m + 119m + 24n + 100`.
+With V = 3(m + 1), the common term is
 
-    solve_total m + 119m + 24n + 100
+    solve_total m = 37 · 288725124540000 · V (⌊log₂ V⌋ + 2)² + O(m log m).
 
-instructions of each of the 37 kinds, where, with V = 3(m + 1),
+The public 64-bit bound is O(n + (m + 1) log²(2 + m)). The constant
+288725124540000 includes the maximum of 127 scaling rounds. Counting the
+rounds separately, the compact solver spends O(V log²(2 + V)) per scale,
+where V is the mass of the compact graph. Scaling runs for at most
+bits(W) + bits(k) + 1 rounds, where k is the number of
+reachable vertices and W is the magnitude of the most negative weight.
 
-    solve_total m = 37 · 288725124540000 · V (⌊log₂ V⌋ + 2)² (⌊log₂(⌊log₂ V⌋ + 2)⌋ + 2) + O(m log m).
-
-So the running time is O(n + m log² m log log m · log(mW)), where W is the
-largest absolute value of a negative weight. The log(mW) factor counts the
-scaling rounds: the solver runs bits(W) + bits(k) + 1 of them, where k is the
-number of reachable vertices. With 64-bit weights and fewer than 2^50 edges
-that is at most 127, and the constant 288725124540000 contains this 127. The
-constant, about 10¹⁶, is far too loose to predict run times. The bound only
-shows how the cost grows.
+A sharper analysis of the light shells let us reduce the actual search and
+merge limits. Both shell searches now use 384L, where L is the ceiling of
+the base-two logarithm of the compact mass, with a minimum of one. This
+limit suffices throughout the public word width. For a growing word size,
+the reconstruction proof bounds work across the recursion tree under a
+local cost assumption. The staged constructor still needs a costed LLVM
+implementation and integration with scaling. [Shell proof and comparison with Duong's bound](docs/staged-reconstruction.md)
 
 `src/verified.cpp` only passes the edges, vertex count and source to the
 generated code, copies the results into the C++ types, and turns error
 statuses into the exceptions above.
 
-The hand-written C++ solver is not verified. It is `albf::reference`, in the
-separate `albf_reference` target. It is the readable version of the
-algorithm, reports detailed statistics, and is the baseline in tests and
+The hand-written C++ solver uses the same input certificate and shell cap.
+Its ball searches reuse a bounded-key radix queue and its final Dijkstra
+uses a binary heap for wide keys. The Isabelle theorem covers the generated
+LLVM. We check the hand-written implementation by differential testing.
+The `albf::reference` namespace in the separate `albf_reference` target
+exposes this solver. It reports detailed statistics and is the baseline in tests and
 benchmarks. Without Clang, or with `-DALBF_VERIFIED=OFF`, the library runs
 this solver instead.
 
-Median times of the sparse function, verified code against `albf::reference`
-(`tests/benchmark_verified_solver.cpp`, release build, Apple M-series). The
-dense function shows the same ratios.
+On a signed DAG with 50,000 vertices and 200,000 arcs grouped by topological
+tail, the public sparse solver took 0.54 ms, down from 31.11 ms. The same arcs
+in their original order took 44.25 ms, compared with 43.66 ms previously.
+Both comparisons use medians of five paired trials of the generated solver.
+On the ordered DAG the pure C++ sparse entry took 1.29 ms, down from 35.82 ms,
+in six trials per configuration.
+[Six graph families and benchmark commands](docs/performance.md)
 
-| Graph | Edges | C++ reference | Verified |
-|---|---:|---:|---:|
-| Spoked chain (scaling) | 49,149 | 37.4 ms | 26.0 ms |
-| Random, feasible prices | 500,000 | 3,783 ms | 3,420 ms |
-| Random DAG, negative weights | 200,000 | 37.9 ms | 43.7 ms |
-| Reachable negative cycle | 80,002 | 20.2 ms | 19.6 ms |
-
-[Proof, assumptions and build steps](proof/README.md)
+[Paper and derivations](paper/paper.pdf) · [Proof, assumptions and build steps](proof/README.md)

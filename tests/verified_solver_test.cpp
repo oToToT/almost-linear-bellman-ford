@@ -57,9 +57,40 @@ int main() {
       check(sparse.distance[i].vertex == cpp.distance[i].vertex &&
                 sparse.distance[i].distance == cpp.distance[i].distance,
             "sparse label differs in round " + std::to_string(round));
-    (expect.status == albf::SsspStatus::reachable_negative_cycle ? cycles : solved)++;
+    check(sparse.status == expect.status, "sparse status differs from Bellman-Ford");
+    if (expect.status == albf::SsspStatus::reachable_negative_cycle) {
+      check(sparse.distance.empty(), "negative-cycle output has labels");
+      ++cycles;
+      continue;
+    }
+    std::size_t finite = 0;
+    for (albf::Vertex v = 0; v < expect.distance.size(); ++v) {
+      if (expect.distance[v].kind != albf::DistanceKind::finite) continue;
+      check(finite < sparse.distance.size() && sparse.distance[finite].vertex == v &&
+                sparse.distance[finite].distance == expect.distance[v].value,
+            "sparse label differs from Bellman-Ford in round " + std::to_string(round));
+      ++finite;
+    }
+    check(finite == sparse.distance.size(), "sparse output has extra vertices");
+    ++solved;
   }
   check(cycles > 20 && solved > 20, "test graphs are not varied enough");
+
+  // At the probe's n = m + 1 boundary the finite flags have gaps.
+  // Emit reached IDs in order even when the source comes last.
+  albf::DirectedGraph gapped(7);
+  gapped.add_edge(6, 1, -4);
+  gapped.add_edge(1, 3, 2);
+  gapped.add_edge(3, 1, 1);
+  gapped.add_edge(0, 0, -1);
+  gapped.add_edge(2, 4, -2);
+  gapped.add_edge(4, 5, 0);
+  const auto gapped_labels = albf::almost_linear_bellman_ford_sparse(gapped, 6).sssp;
+  check(gapped_labels.status == albf::SsspStatus::success && gapped_labels.distance.size() == 3 &&
+            gapped_labels.distance[0].vertex == 1 && gapped_labels.distance[0].distance == -4 &&
+            gapped_labels.distance[1].vertex == 3 && gapped_labels.distance[1].distance == -2 &&
+            gapped_labels.distance[2].vertex == 6 && gapped_labels.distance[2].distance == 0,
+        "sparse probe packed the wrong vertices or distances");
 
   // A spoked chain defeats the dense probe, so the dense answer comes from the
   // fallback: the generated solver and the generated per-vertex fill.
@@ -87,6 +118,21 @@ int main() {
     threw = true;
   }
   check(threw, "overflow not reported");
+
+  // A checked addition can overflow on a path that is never shortest.
+  albf::DirectedGraph detour(3);
+  detour.add_edge(0, 1, std::numeric_limits<albf::Weight>::max());
+  detour.add_edge(1, 2, 1);
+  detour.add_edge(0, 2, -5);
+  const auto detour_result = albf::almost_linear_bellman_ford_sparse(detour, 0).sssp;
+  check(detour_result.status == albf::SsspStatus::success && detour_result.distance.size() == 3 &&
+            detour_result.distance[1].distance == std::numeric_limits<albf::Weight>::max() &&
+            detour_result.distance[2].distance == -5,
+        "overflow on a longer path hid a finite distance");
+  big.add_edge(1, 1, -1);
+  check(albf::almost_linear_bellman_ford_sparse(big, 0).sssp.status ==
+            albf::SsspStatus::reachable_negative_cycle,
+        "overflow hid a reachable negative cycle");
 
   // The generated code checks the source itself.
   albf::DirectedGraph small(2);

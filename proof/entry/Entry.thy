@@ -1,6 +1,6 @@
 section \<open>Checked entry points\<close>
 theory Entry
-  imports "ALBF_Top.Solver_Export"
+  imports "ALBF_Top.Solver_Export" Sparse_Probe_Output Ordered_Probe
 begin
 
 text \<open>The two exported functions take any edge array, vertex count and source. They check the
@@ -271,7 +271,7 @@ text \<open>The credits of \<open>albf_solve_impl\<close> depend on the number o
   The factor \<open>288725124540000\<close> contains \<open>127\<close>, the most scaling rounds there can be
   (\<open>scales_le\<close>). A run has \<open>bits W + bits k + 1\<close> rounds, where \<open>W\<close> is the largest absolute
   value of a negative weight and \<open>k\<close> the number of reachable vertices. Counting the rounds
-  instead of bounding them, the cost is \<open>O(m (log m)^2 (log log m) log (m W))\<close>.\<close>
+  instead of bounding them, the cost is \<open>O(m (log m)^2 log (m W))\<close>.\<close>
 
 definition solve_total :: "nat \<Rightarrow> nat" where
   "solve_total m = prep_bound m + 37 * 288725124540000 * almost_linear (3 * Suc m)
@@ -491,10 +491,11 @@ qed
 
 definition "entry_probe \<equiv> dense_probe_prog"
 
-lemma (in input_graph) entry_probe_correct:
+lemma (in input_graph) entry_probe_outcome:
   assumes size: "length es < max_snat 64"
-  shows "entry_probe n (length es) source es \<le> SPECT (emb (\<lambda>(lab, fin, solved). solved \<longrightarrow>
-      length lab = n \<and> length fin = n \<and> sssp_correct n es source (Distances (dense_decode n (lab, fin))))
+  shows "entry_probe n (length es) source es \<le> SPECT (emb (\<lambda>(lab, fin, solved).
+      (solved \<longleftrightarrow> dense_attempt n es source \<noteq> None) \<and> (solved \<longrightarrow>
+      length lab = n \<and> length fin = n \<and> sssp_correct n es source (Distances (dense_decode n (lab, fin)))))
     (ecredits (2 * n + 99 * length es + 34)))"
 proof -
   interpret P: probe_arrays n es by unfold_locales (use wf size in auto)
@@ -508,15 +509,24 @@ proof -
       proof (cases b)
         case True
         have v: "probe_valid n l f" using H True r by simp
-        have "dense_attempt n es source = Some (Distances (probe_decode l f))"
+        have hit: "dense_attempt n es source = Some (Distances (probe_decode l f))"
           using H True r by (simp add: probe_return_def)
-        then have "sssp_correct n es source (Distances (probe_decode l f))" by (rule dense_attempt_sound)
+        have "sssp_correct n es source (Distances (probe_decode l f))" by (rule dense_attempt_sound[OF hit])
         moreover have "probe_decode l f = dense_decode n (l, f)" using v by (simp add: probe_decode_def probe_valid_def)
-        ultimately show ?thesis using v r True by (simp add: probe_valid_def)
-      qed (simp add: r)
+        ultimately show ?thesis using v r True hit by (simp add: probe_valid_def)
+      next
+        case False then show ?thesis using H by (simp add: r probe_return_def)
+      qed
     qed
     done
 qed
+
+lemma (in input_graph) entry_probe_correct:
+  assumes size: "length es < max_snat 64"
+  shows "entry_probe n (length es) source es \<le> SPECT (emb (\<lambda>(lab, fin, solved). solved \<longrightarrow>
+      length lab = n \<and> length fin = n \<and> sssp_correct n es source (Distances (dense_decode n (lab, fin))))
+    (ecredits (2 * n + 99 * length es + 34)))"
+  by (rule order.trans[OF entry_probe_outcome[OF size] SPECT_emb_mono]) auto
 
 lemma entry_probe_hnr:
   "small_arcs es \<Longrightarrow>
@@ -546,9 +556,25 @@ definition sparse_entry :: "arc list \<Rightarrow> nat \<Rightarrow> nat \<Right
      ok \<leftarrow> SPECc2 ''icmp_eq'' (=) c 0;
      MIf ok (doN {
          ASSERT (solve_pre n es m src);
-         (s, k, vs, ds) \<leftarrow> solve_spec n es m src;
-         s \<leftarrow> norm_status s;
-         RETURN (s, k, vs, ds)
+         ASSERT (m + 1 < max_snat 64);
+         cap \<leftarrow> SPECc2 ''add'' (+) m 1;
+         capid \<leftarrow> probe_vertex cap;
+         eligible \<leftarrow> SPECc2 ''icmp_ule'' (\<le>) n capid;
+         (lab, fin, solved) \<leftarrow> MIf eligible (doN {
+             ASSERT (small_arcs es);
+             nv \<leftarrow> index_of_vertex n;
+             sv \<leftarrow> index_of_vertex src;
+             entry_probe nv m sv es
+           }) no_probe;
+         MIf solved (doN {
+             nv \<leftarrow> index_of_vertex n;
+             (k, vs, ds) \<leftarrow> pack_probe nv lab fin;
+             RETURN (0, k, vs, ds)
+           }) (doN {
+             (s, k, vs, ds) \<leftarrow> solve_spec n es m src;
+             s \<leftarrow> norm_status s;
+             RETURN (s, k, vs, ds)
+           })
        }) (empty_sparse c)
    }"
 
@@ -595,7 +621,11 @@ definition dense_entry_post :: "nat \<Rightarrow> arc list \<Rightarrow> nat \<R
      else c = check_status n es src \<and> lab = [] \<and> fin = [])"
 
 definition sparse_bound :: "nat \<Rightarrow> nat" where
-  "sparse_bound m = solve_total m + 20 * m + 50"
+  "sparse_bound m = solve_total m + 180 * m + 200"
+
+definition sparse_run_bound where
+  "sparse_run_bound n es src = 180 * length es + 200 +
+     (if n \<le> length es + 1 \<and> dense_attempt n es src \<noteq> None then 0 else solve_total (length es))"
 
 definition dense_bound :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
   "dense_bound n m = solve_total m + 119 * m + 24 * n + 100"
@@ -605,17 +635,60 @@ lemma public_norm:
   "public_ok (if s = 0 then 0 else if s = 1 then 1 else 2, k, vs, ds) = public_ok (s, k, vs, ds)"
   by (simp_all add: public_answer_def public_ok_def)
 
-lemma sparse_entry_correct:
+lemma sparse_run_correct:
   assumes m: "m = length es" "m < max_snat 64"
+  shows "sparse_entry es m n src \<le> SPECT (emb (sparse_entry_post n es src) (ecredits (sparse_run_bound n es src)))"
+proof -
+  have fits: "m + 1 < max_snat 64" if "input_ok n es src"
+    using that m by (simp add: input_ok_def max_snat_def; arith)
+  have PROBE: "entry_probe n m src es \<le> SPECT (emb (\<lambda>(lab, fin, solved).
+      (solved \<longleftrightarrow> dense_attempt n es src \<noteq> None) \<and> (solved \<longrightarrow>
+      length lab = n \<and> length fin = n \<and> sssp_correct n es src (Distances (dense_decode n (lab, fin)))))
+    (ecredits (101 * m + 36)))" if ok: "input_ok n es src" and elig: "n\<le>m+1"
+  proof -
+    interpret G: input_graph n es src by unfold_locales (use ok in \<open>auto simp: input_ok_def\<close>)
+    have small: "length es < max_snat 64" using m by simp
+    have budget: "2 * n + 99 * length es + 34 \<le> 101 * length es + 36" using elig m(1) by linarith
+    show ?thesis unfolding m(1)
+      by (rule order.trans[OF G.entry_probe_outcome[OF small] SPECT_emb_mono_cost[OF _ ecredits_mono[OF budget]]])
+  qed
+  have PACK: "pack_probe n lab fin \<le> SPECT (emb (\<lambda>(k,vs,ds).
+       sparse_correct n es src (public_answer (0,k,vs,ds)) \<and> public_ok (0,k,vs,ds)) (ecredits (50 * m + 80)))"
+    if ok: "input_ok n es src" and elig: "n\<le>m+1" and valid: "length lab=n" "length fin=n"
+        "sssp_correct n es src (Distances (dense_decode n (lab,fin)))" for lab fin
+  proof -
+    interpret G: input_graph n es src by unfold_locales (use ok in \<open>auto simp: input_ok_def\<close>)
+    have n: "n<max_snat 64" using fits[OF ok] elig by simp
+    have k: "length (live_prefix fin n) \<le> n" by (rule live_prefix_bound)
+    have P: "lift_acost (pack_probe_cost n (length (live_prefix fin n))) \<le> ecredits (50 * m + 80)"
+      apply (rule order.trans[OF lift_le_ecredits ecredits_mono])
+      subgoal by (simp add: pack_probe_cost_def row_loop_cost_def for_it_cost_def for_exit_cost_def llvm_currencies_def)
+      using elig k by (simp add: pack_probe_cost_def credit_sums; arith)
+    have result: "sparse_correct n es src (Sparse_Distances (zip (live_prefix fin n) (map ((!) lab) (live_prefix fin n))))"
+      by (rule G.packed_probe_correct) (use valid(3) in \<open>simp only: fst_conv snd_conv\<close>)
+    show ?thesis
+      apply (rule order.trans[OF pack_probe_correct[OF valid(2,1) n] SPECT_emb_mono_cost[OF _ P]])
+      using result by (auto simp: public_answer_def public_ok_def)
+  qed
+  show ?thesis
+    unfolding sparse_entry_def solve_spec_def SPECc2_def index_of_vertex_def probe_vertex_def
+    apply (rule gwp_specifies_I)
+    apply (refine_vcg \<open>-\<close> rules: gwp_use_spec[OF validate_correct[OF m]] gwp_use_spec[OF empty_sparse_correct]
+        gwp_use_spec[OF norm_status_correct] gwp_use_spec[OF PROBE] gwp_use_spec[OF PACK] gwp_use_spec[OF no_probe_correct])
+    apply (all \<open>(use m fits in \<open>auto simp: check_status_ok solve_pre_def small_arcs_def input_ok_def max_snat_def
+        wf_graph_def; arith\<close>; fail)?\<close>)
+    apply (all \<open>(rule emb_leI)?\<close>)
+    apply (all \<open>(use m in \<open>auto simp: sparse_entry_post_def check_status_ok public_norm public_answer_def public_ok_def\<close>; fail)?\<close>)
+    apply (all \<open>credits_sum4\<close>)
+    apply (all \<open>simp only: sparse_run_bound_def m(1)[symmetric]\<close>)
+    by (all \<open>auto split: if_splits; linarith\<close>)
+qed
+
+lemma sparse_entry_correct:
+  assumes m: "m=length es" "m<max_snat 64"
   shows "sparse_entry es m n src \<le> SPECT (emb (sparse_entry_post n es src) (ecredits (sparse_bound m)))"
-  unfolding sparse_entry_def solve_spec_def SPECc2_def
-  apply (rule gwp_specifies_I)
-  apply (refine_vcg \<open>-\<close> rules: gwp_use_spec[OF validate_correct[OF m]] gwp_use_spec[OF empty_sparse_correct]
-      gwp_use_spec[OF norm_status_correct])
-  apply ((rule emb_leI, (use m in \<open>auto simp: sparse_entry_post_def check_status_ok public_norm\<close>; fail),
-      (credits_sum4, simp add: sparse_bound_def))
-    | (use m in \<open>simp add: check_status_ok solve_pre_def\<close>; fail))+
-  done
+  by (rule order.trans[OF sparse_run_correct[OF m] SPECT_emb_mono_cost[OF _ ecredits_mono]])
+    (use m in \<open>auto simp: sparse_run_bound_def sparse_bound_def\<close>)
 
 lemma distinct_below:
   assumes "distinct vs" "\<forall>v\<in>set vs. v < n"
@@ -713,6 +786,9 @@ sepref_def dense_entry_impl is "uncurry3 dense_entry"
 lemmas sparse_entry_impl_correct =
   llvm_costed_refinement[OF sparse_entry_impl.refine[to_hnr, unfolded APP_def hn_ctxt_def] sparse_entry_correct[OF refl]]
 
+lemmas sparse_run_impl_correct =
+  llvm_costed_refinement[OF sparse_entry_impl.refine[to_hnr, unfolded APP_def hn_ctxt_def] sparse_run_correct[OF refl]]
+
 lemmas dense_entry_impl_correct =
   llvm_costed_refinement[OF dense_entry_impl.refine[to_hnr, unfolded APP_def hn_ctxt_def] dense_entry_correct[OF refl]]
 
@@ -732,10 +808,11 @@ text \<open>For every edge array \<open>es\<close> at \<open>ep\<close>, vertex 
   credits, the function stores a result that satisfies the post. There is no other premise:
   the length word \<open>mi\<close> is a signed 64-bit count, so it already bounds the length. The credits
   bound every one of the 37 LLVM currencies, so a run takes at most 37 times as many operations.
-  \<open>solve_total\<close> is \<open>O(m log\<^sup>2 m log log m)\<close> by \<open>compact_bound_closed\<close>; the dense entry adds
+  \<open>solve_total\<close> is \<open>O(m log\<^sup>2 m)\<close> by \<open>compact_bound_closed\<close>; the dense entry adds
   \<open>O(n + m)\<close>.\<close>
 
 lemmas sparse_into_correct = store_refined_result[OF sparse_entry_impl_correct, folded albf_sparse_into_def]
+lemmas sparse_run_into_correct = store_refined_result[OF sparse_run_impl_correct, folded albf_sparse_into_def]
 lemmas dense_into_correct = store_refined_result[OF dense_entry_impl_correct, folded albf_dense_into_def]
 
 lemma vid_bound: "vid_assn k w = (\<up>(k < max_snat 64) ** vid_assn k w)"
@@ -769,6 +846,36 @@ theorem albf_sparse_correct:
   subgoal by (subst (asm) vid_bound) (simp add: pred_lift_move_merge_simps pred_lift_extract_simps)
   done
 
+theorem albf_sparse_probe_correct:
+  assumes hit: "n \<le> length es + 1" "dense_attempt n es src \<noteq> None"
+  shows
+  "llvm_htriple
+    ($ecredits (180 * length es + 200) ** $$ ''store'' 1 ** \<upharpoonleft>ll_pto old out
+      ** array_assn index_arc_assn es ep ** vid_assn (length es) mi
+      ** index_vertex_assn n ni ** index_vertex_assn src si)
+    (albf_sparse_into ep mi ni si out)
+    (\<lambda>_. EXS r. (EXS x. \<up>(sparse_entry_post n es src x) ** public_result_assn x r) ** \<upharpoonleft>ll_pto r out
+      ** array_assn index_arc_assn es ep ** vid_assn (length es) mi
+      ** index_vertex_assn n ni ** index_vertex_assn src si)"
+proof -
+  have budget: "sparse_run_bound n es src = 180 * length es + 200"
+    using hit by (simp add: sparse_run_bound_def)
+  show ?thesis
+    apply (rule htriple_from_pure[where \<Phi>="length es < max_snat 64"])
+    subgoal premises p using sparse_run_into_correct[OF p, where n=n and src=src] by (simp only: budget sep_conj_ac)
+    subgoal by (subst (asm) vid_bound) (simp add: pred_lift_move_merge_simps pred_lift_extract_simps)
+    done
+qed
+
+context ordered_scan_input
+begin
+
+context assumes ordered: "sweep_ordered es" and size: "n\<le>length es+1" begin
+lemmas albf_sparse_ordered_correct = albf_sparse_probe_correct[OF size ordered_probe_finishes[OF ordered size]]
+end
+
+end
+
 theorem albf_dense_correct:
   "llvm_htriple
     ($ecredits (dense_bound n (length es)) ** $$ ''store'' 1 ** \<upharpoonleft>ll_pto old out
@@ -784,7 +891,8 @@ theorem albf_dense_correct:
   subgoal by (subst (asm) vid_bound) (simp add: pred_lift_move_merge_simps pred_lift_extract_simps)
   done
 
-declare validate_impl_def[llvm_inline] norm_status_impl_def[llvm_inline] empty_sparse_impl_def[llvm_inline]
+declare count_live_impl_def[llvm_inline] pack_probe_impl_def[llvm_inline]
+  validate_impl_def[llvm_inline] norm_status_impl_def[llvm_inline] empty_sparse_impl_def[llvm_inline]
   empty_dense_impl_def[llvm_inline] no_probe_impl_def[llvm_inline] sparse_entry_impl_def[llvm_inline] dense_entry_impl_def[llvm_inline]
   solve_call_def[llvm_inline]
 

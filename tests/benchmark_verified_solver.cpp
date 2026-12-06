@@ -103,6 +103,18 @@ albf::DirectedGraph negative_dag(std::size_t n, std::size_t m, unsigned seed) {
   return g;
 }
 
+// The same DAG in topological tail order. Reordering is outside solve time.
+albf::DirectedGraph by_tail(const albf::DirectedGraph &graph) {
+  albf::DirectedGraph ordered(graph.vertex_count());
+  for (std::size_t u = 0; u < graph.vertex_count(); ++u) {
+    for (const auto id : graph.outgoing_edges(u)) {
+      const auto &edge = graph.edge(id);
+      ordered.add_edge(edge.from, edge.to, edge.weight);
+    }
+  }
+  return ordered;
+}
+
 albf::DirectedGraph with_cycle(std::size_t n, unsigned seed) {
   auto g = priced_random(n, 4 * n, seed);
   g.add_edge(n / 2, n / 3, -1'000'000);
@@ -110,14 +122,49 @@ albf::DirectedGraph with_cycle(std::size_t n, unsigned seed) {
   return g;
 }
 
+albf::DirectedGraph sample_graph(const std::string &family) {
+  if (family == "spoked") return spoked_chain(16'384);
+  if (family == "large") return spoked_chain(262'144);
+  if (family == "priced") return priced_random(20'000, 100'000, 1);
+  if (family == "cycle") return with_cycle(20'000, 4);
+  if (family == "dag") return negative_dag(50'000, 200'000, 3);
+  if (family == "ordered") return by_tail(negative_dag(50'000, 200'000, 3));
+  throw std::invalid_argument("unknown sample family " + family);
+}
+
+void sample_sparse(const std::string &family, bool time_cpp) {
+  const auto graph = sample_graph(family);
+  const auto cpp = albf::reference::almost_linear_bellman_ford_sparse;
+  const auto verified = albf::almost_linear_bellman_ford_sparse;
+  const auto reference = (time_cpp ? verified : cpp)(graph, 0).sssp;
+  const auto timed_solver = time_cpp ? cpp : verified;
+  auto solve = [&] { return timed_solver(graph, 0).sssp; };
+  if (!same(reference, solve())) throw std::runtime_error("warmup differs on " + family);
+  const auto start = std::chrono::steady_clock::now();
+  const auto out = solve();
+  const auto elapsed = std::chrono::steady_clock::now() - start;
+  if (!same(reference, out)) throw std::runtime_error("timed answer differs on " + family);
+  std::printf("%s %.6f\n", family.c_str(), std::chrono::duration<double, std::milli>(elapsed).count());
+}
+
 } // namespace
 
-int main() {
+int main(int argc, char **argv) {
+  if (argc == 3 && (std::string(argv[1]) == "--sample" || std::string(argv[1]) == "--sample-cpp")) {
+    sample_sparse(argv[2], std::string(argv[1]) == "--sample-cpp");
+    return 0;
+  }
+  if (argc != 1) {
+    std::fprintf(stderr, "usage: benchmark_verified_solver [--sample|--sample-cpp spoked|large|priced|cycle|dag|ordered]\n");
+    return 2;
+  }
   compare("spoked chain", spoked_chain(4'096));
   compare("spoked chain", spoked_chain(16'384), 5);
   compare("priced random", priced_random(20'000, 100'000, 1));
   compare("priced random", priced_random(100'000, 500'000, 2), 5);
-  compare("negative DAG", negative_dag(50'000, 200'000, 3));
+  const auto dag = negative_dag(50'000, 200'000, 3);
+  compare("negative DAG", dag);
+  compare("DAG by tail", by_tail(dag));
   compare("negative cycle", with_cycle(20'000, 4));
   return 0;
 }

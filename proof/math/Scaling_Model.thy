@@ -34,7 +34,7 @@ begin
 definition M :: nat where "M = length w"
 definition mass :: "nat list" where "mass = map (\<lambda>v. Suc (deg st0 v + deg st1 v)) [0..<N]"
 definition L :: nat where "L = max 1 (bits (sum_list mass - 1))"
-definition S :: nat where "S = 384 * L * max 1 (bits (L - 1))"
+definition S :: nat where "S = 384 * L"
 
 definition shift :: nat where "shift = bits N + 1"
 definition sw :: "int list" where "sw = map (\<lambda>x. x * 2 ^ shift) w"
@@ -150,7 +150,7 @@ proof unfold_locales
     using h0 h1 by (simp_all add: len_costs)
   show "\<And>v. v < N \<Longrightarrow> deg st0 v + deg st1 v < mass ! v" by (simp add: mass_nth)
   show "length mass = N" by (simp add: mass_def)
-  show "S = 384 * L * max 1 (bits (L - 1))" by (simp add: S_def)
+  show "S = 384 * L" by (simp add: S_def)
   show "1 \<le> L" "L \<le> 64" by (rule L_bounds(1), rule L_bounds(2))
   show "\<And>x e. x < N \<Longrightarrow> e \<in> set (out_edges st0 x) \<Longrightarrow> (x, to0 ! e) \<in> Eg \<and> costs j pr ! (eid0 ! e) = cwj j pr x (to0 ! e)"
   proof -
@@ -505,13 +505,13 @@ theorem scaling_recursion_cost:
         + real (128 * S + 1) * (real (call_volume (piece s)) +
                                 (\<Sum>c\<leftarrow>children s. real (call_volume (piece c)))))"
   shows "sum_list (map (tsum work) (snd scaling))
-     \<le> 127 * (K * (98307 * 9 * 429 / 384) * V * (log 2 V + 1)^2 * (log 2 (log 2 V + 1) + 1))"
+     \<le> 127 * (K * (98307 * 9 * 429 / 384) * V * (log 2 V + 1)^2)"
 proof -
   have mass_sum: "call_volume {..<N} = sum_list mass"
     by (simp add: mass_def sum_list_sum_nth atLeast0LessThan)
   interpret R: recursion "{..<N}" "\<lambda>v. mass ! v" L
     unfolding L_def mass_sum[symmetric] by (rule code_log_mass) (simp_all add: mass_def)
-  let ?B = "K * (98307 * 9 * 429 / 384) * V * (log 2 V + 1)^2 * (log 2 (log 2 V + 1) + 1)"
+  let ?B = "K * (98307 * 9 * 429 / 384) * V * (log 2 V + 1)^2"
   have bound: "tsum work t \<le> ?B" if t: "t \<in> set (snd scaling)" for t
   proof -
     have tree: "R.wf t" "piece t = {..<N}" using scaling_trees(2) t by (auto simp: list_all_iff round_tree_def)
@@ -521,8 +521,7 @@ proof -
   qed
   have V1: "1 \<le> V" using sizes(1) by (simp add: V_def)
   have log1: "0 \<le> log 2 V" using V1 by simp
-  have log2: "0 \<le> log 2 (log 2 V + 1)" using log1 by simp
-  have B: "0 \<le> ?B" using K V1 log1 log2 by (intro mult_nonneg_nonneg) simp_all
+  have B: "0 \<le> ?B" using K V1 log1 by (intro mult_nonneg_nonneg) simp_all
   have const_sum: "sum_list (map (\<lambda>_. b) xs) = real (length xs) * b" for b :: real and xs :: "nat call list"
     by (induction xs) (simp_all add: algebra_simps)
   have "sum_list (map (tsum work) (snd scaling)) \<le> sum_list (map (\<lambda>_. ?B) (snd scaling))"

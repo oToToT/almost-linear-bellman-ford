@@ -13,6 +13,11 @@
         # Isabelle2022 bundles veriT 2021.06.2-rmx for x86-64 only on macOS.
         # nixpkgs builds the same release natively for every platform above.
         verit = pkgs.verit;
+        # LaTeX for the paper (paper/build.sh).
+        tex = pkgs.texliveSmall.withPackages (ps: with ps; [
+          latexmk natbib cleveref enumitem booktabs microtype xcolor mathtools
+          algorithms algorithmicx
+        ]);
       });
     };
 }

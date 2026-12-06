@@ -802,24 +802,8 @@ proof unfold_locales
     using chv by (auto simp: merge_ctx.m_def merge_ctx.cvs_def merge_ctx.cys_def labels_ok_def)
 qed
 
-lemma bits_le_self: "bits x \<le> x"
-proof (induction x rule: less_induct)
-  case (less x)
-  show ?case
-  proof (cases "x = 0")
-    case False
-    then have "bits x = Suc (bits (x div 2))" by (simp add: bits_pos)
-    moreover have "bits (x div 2) \<le> x div 2" using False by (intro less.IH) simp
-    ultimately show ?thesis using False by linarith
-  qed simp
-qed
-
 lemma S_small: "128 * S < 2 ^ 30"
-proof -
-  have "max 1 (bits (L - 1)) \<le> 64" using bits_le_self[of "L - 1"] L by simp
-  then have "S \<le> 384 * 64 * 64" unfolding S using L by (intro mult_mono) simp_all
-  then show ?thesis by simp
-qed
+  using L by (simp add: S; arith)
 
 lemma pot_merge_correct:
   assumes vs: "distinct vs" "set vs \<subseteq> U" "vs \<noteq> []" and ix2: "length ix2 = N"

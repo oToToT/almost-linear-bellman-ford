@@ -1045,8 +1045,8 @@ void test_light_trial() {
     arc(2, 3, -1);
     std::fill(st.begin() + 3, st.end(), to.size());
     const int64_t total = std::accumulate(mass.begin(), mass.end(), int64_t{0}) - mass[4];
-    const int64_t log_mass = bits(total);
-    const int64_t shells = 384 * log_mass * std::max<int64_t>(1, bits(log_mass - 1));
+    const int64_t log_mass = std::max<int64_t>(1, bits(total - 1));
+    const int64_t shells = 384 * log_mass;
     const int64_t keys[] = {0, 1, 2, 2};
     auto *labels = static_cast<int64_t *>(std::calloc(n, sizeof(int64_t)));
     auto *seen = static_cast<int64_t *>(std::calloc(n, sizeof(int64_t)));

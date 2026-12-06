@@ -34,8 +34,11 @@ void compare(Order order, const char *name) {
     for (int trial = 0; trial < 2; ++trial) {
       const int which = (rep + trial) % 2;
       const auto start = Clock::now();
-      if (which == 0) accepted = albf::detail::try_alternating_scans(graph, 0, cpp);
-      else albf_dense_probe(n, graph.edge_count(), 0, graph.edges().data(), &llvm);
+      if (which == 0) {
+        auto labels = albf::detail::alternating_distances(graph, 0, cpp.stats);
+        accepted = labels.has_value();
+        if (labels) cpp.sssp.distance = std::move(*labels);
+      } else albf_dense_probe(n, graph.edge_count(), 0, graph.edges().data(), &llvm);
       const auto us = std::chrono::duration<double, std::micro>(Clock::now() - start).count();
       if (rep >= 4) samples[which].push_back(us);
     }

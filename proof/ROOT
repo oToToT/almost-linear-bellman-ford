@@ -143,3 +143,12 @@ session ALBF_Entry in entry = ALBF_Top +
     ALBF_Verified
   theories
     Entry
+
+session ALBF_Staged in staged = ALBF_Verified +
+  description "
+    Width-sensitive reconstruction with the generated merge, and the budget
+    for ball searches and restarts in a staged decomposition.
+  "
+  options [browser_info = false]
+  sessions ALBF_Math
+  theories Shell_Limit Staged_Merge Ordered_Cuts Peeling Peel_Padding Stage_Radii Residual Radix_Search Ball_Queue Staged_LLVM
