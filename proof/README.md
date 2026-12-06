@@ -112,6 +112,7 @@ scale costs O(V log² V log log V) for a compact graph of size V
 | `top/` | `ALBF_Top` | The scaling loop, the solver on the compact graph with its total cost (`albf_solve_credits`), and the dense output. |
 | `entry/` | `ALBF_Entry` | The input checks, the two entry theorems and the export. |
 | `generated/` | | The LLVM IR that the build writes. |
+| `graph_library/` | `ALBF_Graph_Library` | The contract compared with the Isabelle Graph Library, in a separate Isabelle2025-2 build. |
 
 Only `generated/albf_entry.ll` goes into the `albf` library. The other files
 in `generated/` export single building blocks, which
@@ -122,6 +123,10 @@ in `generated/` export single building blocks, which
 1. [`spec/SSSP_Spec.thy`](spec/SSSP_Spec.thy), the contract. It imports only
    `Main`. The entry theorems also use `check_status` and the result encodings
    in `entry/Entry.thy`, so read those too.
+   [`graph_library/Library_Agreement.thy`](graph_library/Library_Agreement.thy)
+   shows that the contract's negative cycles, reachable vertices and distances
+   are those of the [Isabelle Graph Library](https://github.com/mabdula/Isabelle-Graph-Library)'s
+   Bellman–Ford, so you can also read the contract through that library's definitions.
 2. Isabelle2022 and its kernel.
 3. Isabelle-LLVM's semantics of LLVM, its code generator and its cost model.
 4. Clang. The generator writes an x86-64 target triple and data layout, and
@@ -151,6 +156,14 @@ proof/isabelle.sh jedit   # interactive, with the same settings
 Everything goes into the gitignored `.tools/`, except the nix store path for
 veriT. The first build also builds the framework and its AFP dependencies, so
 it takes much longer than later ones.
+
+The Graph Library needs Isabelle2025-2, so the comparison with it has its own
+toolchain and build, which read the same `spec/SSSP_Spec.thy`:
+
+```sh
+proof/graph_library/setup.sh   # pinned Isabelle2025-2, AFP and the library in .tools/ (about 6 GB)
+proof/graph_library/build.sh
+```
 
 C++ builds compile the IR committed in `generated/`, so they don't need
 Isabelle. With `-DALBF_VERIFIED=OFF`, the library runs the hand-written C++

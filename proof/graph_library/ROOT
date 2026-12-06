@@ -1,0 +1,21 @@
+chapter ALBF
+
+(* Built only by build.sh in this directory, with Isabelle2025-2 and the Isabelle Graph Library.
+   The solver's own build (proof/ROOT, Isabelle2022) does not read this file. *)
+
+session ALBF_Spec in "../spec" = HOL +
+  description "
+    The contract, the same file as in proof/ROOT, checked here with Isabelle2025-2.
+  "
+  theories
+    SSSP_Spec
+
+session ALBF_Graph_Library = Graph_Algorithms_Dev +
+  description "
+    The contract agrees with the shortest paths of the Isabelle Graph Library: its negative
+    cycles, reachable vertices and distances are those of the library's Bellman-Ford.
+  "
+  sessions
+    ALBF_Spec
+  theories
+    Library_Agreement
