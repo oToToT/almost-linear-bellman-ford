@@ -118,8 +118,10 @@ strongly connected graphs it removes every correction round. Isabelle proves
 the public input-to-answer theorem for the local residue solver and for the
 solver that uses stages at every nonterminal split. It generates both
 implementations as Standard ML. The staged program accepts arbitrary
-signed integers and computes exact distances without a word-width limit. The instruction theorem for the public
-LLVM binary covers the original local solver.
+signed integers and computes exact distances without a word-width limit.
+For native use, the C++ solver can supply original edge IDs to a verified
+LLVM entry. A tight spanning tree in discovery order lets the entry
+certify the distances in two sweeps.
 \end{abstract}
 \clearpage
 \tableofcontents
@@ -1462,7 +1464,10 @@ The equivalence covers negative cycles and finite minima
 For every finite edge list with valid endpoints and source,
 \isa{staged\_public\_correct} proves termination with exactly the
 reachable negative-cycle status or the signed distances and unreachable
-vertices. The graph size and all weights and distances are unbounded.
+vertices. The graph size and all weights and distances are unbounded. Auditing
+the proof dependencies exposed two uses of the evaluation oracle to
+enumerate the list $[0,1,2]$. Replacing them by simplification gives an
+empty oracle list for the public theorem. The build checks this property.
 The theorem \isa{all\_scale\_bills} sums the actual plans' charges over
 the correction inputs visited by scaling, including a final failed
 correction. Its bound is zero on the direct branch and otherwise at most
@@ -1471,7 +1476,8 @@ correction. Its bound is zero on the direct branch and otherwise at most
 \]
 where $k$ is the compact vertex count, $W\ge1$ bounds the negative edge
 magnitude, and $h$ is the number of saved bits defined below. This
-formalizes the recursive and scaling sums. The word-operation analysis
+formalizes the recursive and scaling sums. Its proof also has an empty
+oracle list. The word-operation analysis
 above supplies the costs of the mutable radix queue and shared search
 workspace. The Isabelle instruction theorem for the local LLVM solver
 and these stage bills have different cost models.
@@ -1889,6 +1895,46 @@ second experiment. Comparing columns within each experiment avoids treating
 absolute times from the two runs as directly comparable. The public solver
 retains the edge budget on graphs where the extra scan fails.
 
+\paragraph{Cost of checking C++ proposals.}
+We timed the public entry, the checked adaptive entry and the standalone
+C++ solver through their sparse interfaces on the same eight graph families.
+The checked entry requests dense proposal labels when the vertex array
+fits the edge budget. Each cell in
+\cref{tab:hinttimes} is the median of five fresh processes on arm64
+macOS. Each process constructs the graph, computes a reference result,
+runs an untimed warm-up and checks the timed result. We alternated the
+order of the three modes between trials after the proof build completed. The benchmark modes are \isa{--sample}, \isa{--sample-checked}
+and \isa{--sample-cpp} in \isa{benchmark\_verified\_solver}.
+
+\begin{table}[tb]
+\centering\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Graph & Public LLVM & Checked adaptive & C++\\
+\midrule
+Random feasible prices            &   846.42 &     9.36 &     8.56\\
+Modular chain                     &    29.39 &     1.42 &     1.04\\
+Same chain, odd loop              &    30.64 &     1.46 &     1.13\\
+Topologically ordered DAG         &     0.80 &     0.94 &     1.97\\
+Same DAG, input order             &    61.60 &    85.66 &    78.58\\
+Reachable negative cycle          &    21.14 &    51.96 &    31.74\\
+Spoked chain                      &    30.71 &    45.23 &    45.19\\
+Large spoked chain                &   776.08 &  1040.64 &  1022.83\\
+\bottomrule
+\end{tabular}
+\caption{Sparse solve time in milliseconds. The two modular chains have
+16,384 vertices and differ in one self-loop weight. Other input sizes
+appear in \cref{tab:publictimes}.}
+\label{tab:hinttimes}
+\end{table}
+
+The 100,000-edge feasible-price graph benefits from computing the order
+before entering LLVM. Both modular chains also benefit, including the
+one whose odd loop disables the residue shortcut. On the negative-cycle
+input the checked entry pays for the attempted proposal and for the
+verified fallback. On both spoked chains the standalone C++ and checked calls each take
+longer than the original LLVM solve.
+
 We also compared dense answers on identical inputs against FIFO Bellman--Ford
 (SPFA) and an independent C++ implementation of Duong's algorithm using a
 binary heap. At 4,096 vertices with 16,384 feasible-price edges, the medians
@@ -2032,9 +2078,71 @@ the storage and nonnegativity preconditions of the generated heap for the
 actual retained price (\isa{retained\_dpre}). Its LLVM Hoare triple now
 implies that decoding the returned labels yields the original distances.
 The masked subtraction has its own three-instruction refinement.
+We also generalized the native correction loop to a stopping scale
+$q$. Its invariant compares the remaining execution with the list of
+levels $k-1,\ldots,q$ and gives the loop a fixed allowance for each of
+these levels plus the costs of the recursive calls it actually makes.
+At $q=0$ the original scaling-loop theorem follows by specialization.
+The finite-interval specification and its native refinement are
+\isa{scaling\_until\_correct} and \isa{scaling\_until\_impl.refine}.
 The actual scanned representatives lie in $[0,2^H)$, and a shortest
 reduced path needs fewer than $k$ edges. These two facts certify the
 signed arithmetic premises at each vertex (\isa{vertex\_recovery\_llvm}).
+
+\paragraph{Checking the native adaptive result.}
+With $d(s)=0$, the edge inequalities imply $d(v)$ is a lower bound
+on the weight of every walk from $s$ to $v$. To certify equality we
+need a walk attaining each finite label. The input-order proof suggested
+how to supply those witnesses to the existing public entry. The adaptive C++ solver proposes distances. Starting at the
+source, a breadth-first search follows original edges $(u,v,w)$ with
+$d(u)+w=d(v)$, recording the input ID of the first edge to each new
+vertex. Our first implementation looked up each tail by binary search
+in the sparse adjacency index. To obtain a linear extraction bound,
+a backward scan builds one linked list of tight edges per tail in input order. The search visits each reachable vertex once and
+inspects each of its tight edges once. Extracting the IDs from the
+proposal thus takes $O(n+m)$ time and space. Each recorded edge follows
+the edge that discovered its parent. When the graph has a reachable negative cycle, the C++ status
+alone supplies no witness and the native entry solves the original
+instance.
+
+Let $I$ be any list of $b$ proposed IDs, $E$ the nonempty original edge
+array and $t=m+b$. The generated routine \isa{albf\_hint\_fill} writes
+a prefix of $b$ original arcs and then copies all of $E$. For an ID
+outside $[0,m)$, it copies $E[0]$. An unsigned comparison covers every
+64-bit ID. Since the two edge lists have the same set of weighted arcs,
+they admit exactly the same walks, with exactly the same weights. This
+preserves finite distances, unreachable vertices, negative cycles and
+distance overflow, even if every ID is wrong. The input validation
+status is preserved when $t<2^{50}$. The caller uses the original
+entry if the augmented length would exceed its limit, the input is
+empty, or the declared vertex universe is too large for the dense
+proposal. The original entry also handles inputs already grouped by a
+topological tail numbering.
+
+Every vertex with its true finite distance has a tight walk from the
+source. Along a walk the edge inequalities give a nonnegative slack at
+each edge. If the final label equals the walk's weight, their sum is
+zero, so every edge is tight (\isa{shortest\_vertex\_has\_tight\_walk}).
+This also covers zero-weight cycles and parallel arcs. For $n\le t+1$
+the sparse entry attempts the probe. The first sweep reaches all
+proposed finite distances if the tight tree covers their vertices. If every outgoing sum at those distances fits
+in a signed word and satisfies the edge inequality, the suffix and
+the confirmation sweep leave every label unchanged
+(\isa{tight\_tree\_certificate}). If the pass sequence fails to certify the labels, the entry invokes the
+existing verified solver. For the gather, the sum of the per-instruction credit
+allowances is $15t+3$ (\isa{hint\_credit\_total}). On a successful
+probe the sparse public entry additionally allows $180t+200$ of each
+instruction kind and one store of the output structure. Here $b\le\min(m,n-1)$ because the proposer emits
+at most one discovery edge per reached vertex other than the source.
+For arbitrary proposals the composed LLVM contracts
+(\isa{replay\_dense\_correct}, \isa{replay\_sparse\_correct}) refer
+to the original input and charge the public entry at its augmented
+length. In the first export the code generator rejected a bare monadic
+bind between the two routines. We made both function calls explicit in
+the proof and supplied two further call credits. Each composition is
+exported as one LLVM function. All three triples name the exported
+programs and have no oracle dependencies. C++ supplies the buffers and
+reads the result. Computing the proposal adds its own cost.
 
 \paragraph{Costs.}
 Framework specifications state exact costs for each of the 37 kinds of
@@ -2044,8 +2152,8 @@ every kind. A cost with finite support is at most the uniform credits of its
 total, and uniform credits are additive, so the bounds of a composed program
 become arithmetic on natural numbers. We proved loop rules with costs
 (\isa{NREST\_Loops}): one for counted loops and a while rule in which each
-iteration pays from a potential that the body decreases. Amortized bounds,
-such as the budget loop of a split center, use the while rule.
+iteration pays from a decreasing potential. The split-center budget loop
+uses the while rule.
 
 \paragraph{Data structures and code generation.}
 Of the framework's data structures, we used arrays and its verified
@@ -2093,15 +2201,19 @@ graph: the edges whose tail the source reaches, with the cheapest edge between
 each pair of vertices.
 
 \paragraph{Size.}
-\Cref{tab:size} lists the Isabelle sessions. The development behind
-\cref{thm:verified} has 36{,}525 lines in 82 theories. The other sessions
-are counted separately below. No proof uses \isa{sorry}. The contract is
+\Cref{tab:size} lists the Isabelle sessions. The six original native sessions are grouped together in the table, including
+the public-entry corollaries for checking proposals. The additional sessions
+are counted separately. No proof uses \isa{sorry}. The contract is
 146 lines. The generated module \isa{albf\_entry.ll}, which is the only
-verified code linked into the library, has 21{,}919 lines of LLVM IR. The
+verified code linked into the base library, has 21{,}992 lines of LLVM IR. The
 proof does not cover the C++ glue. A differential test compares the verified
-entry points with plain Bellman--Ford and with the C++ solver on 400 random
-graphs with up to 60 vertices and on adversarial chains. The dense and sparse
-entries also matched Bellman--Ford on all $3^9\cdot3=59{,}049$ pairs of a
+entry points and both checked adaptive interfaces with plain Bellman--Ford
+and the C++ solver on 400 random graphs with up to 60 vertices. Further
+fixtures cover adversarial chains, repeated IDs, the largest unsigned
+ID, distance overflow and a sparse vertex universe of size $2^{64}-1$.
+The interface tests also passed with AddressSanitizer and
+UndefinedBehaviorSanitizer on the C++ code. The original entries and
+both checked adaptive interfaces also matched Bellman--Ford on all $3^9\cdot3=59{,}049$ pairs of a
 graph on three vertices and a source, where each directed edge is absent, of
 weight $-2$ or of weight $1$, self-loops included. Of these pairs, 50{,}475
 have a reachable negative cycle. The C++ test suite enumerates the same space.
@@ -2119,15 +2231,15 @@ Session & Theories & Lines & Lemmas & Content\\
 \isa{ALBF\_Math} & 34 & 15{,}144 & 609 & HOL models; correctness and cost\\
 \isa{ALBF\_Verified} & 37 & 12{,}783 & 453 & kernels refined to LLVM\\
 \isa{ALBF\_Solver} & 2 & 3{,}651 & 104 & split and recursion to LLVM\\
-\isa{ALBF\_Top} & 5 & 3{,}593 & 102 & scaling, solver, public entry, dense output\\
-\isa{ALBF\_Entry} & 3 & 1{,}208 & 54 & input checks, main theorems, export\\
+\isa{ALBF\_Top} & 5 & 3{,}633 & 103 & scaling, solver, public entry, dense output\\
+\isa{ALBF\_Entry} & 4 & 1{,}287 & 60 & input checks, main theorems, export\\
 \midrule
-Behind \cref{thm:verified} & 82 & 36{,}525 & 1{,}326 & \\
+Native sessions above & 83 & 36{,}644 & 1{,}333 & \\
 \midrule
 \isa{ALBF\_Staged} & 30 & 5{,}084 & 205 & staged construction and reconstruction\\
-\isa{ALBF\_Adaptive} & 19 & 2{,}296 & 84 & unbounded public staged solver and costs\\
+\isa{ALBF\_Adaptive} & 19 & 2{,}302 & 84 & unbounded public staged solver and costs\\
 \isa{ALBF\_Residue} & 11 & 1{,}408 & 66 & signed residue SSSP and ML export\\
-\isa{ALBF\_Residue\_LLVM} & 4 & 256 & 8 & residue heap and signed recovery to LLVM\\
+\isa{ALBF\_Residue\_LLVM} & 5 & 543 & 26 & native recovery and edge-order checking\\
 \isa{ALBF\_Graph\_Library} & 1 & 492 & 37 & contract and Graph Library (Isabelle2025-2)\\
 \bottomrule
 \end{tabular}
@@ -2151,8 +2263,9 @@ out a linear shell count, and charging a staged reconstruction to the split
 potential pays for the adaptive algorithm of \cref{thm:adaptive}. Isabelle now checks the all-staged recursion from the original unbounded
 edge list through scaling and signed recovery and generates a runnable
 solver from that theorem. The remaining implementation proof concerns the
-cost of the mutable workspace and the refinement of the handwritten C++
-fast path. A cycle of total
+cost of the mutable workspace and direct refinement of the handwritten
+C++ fast path. The checked native API already returns a verified answer
+for every proposed edge order. A cycle of total
 weight $-1$ limits this route to a uniform improvement. Three further
 questions are open.
 The measurements of \cref{sec:experiments} suggest charging each merge round

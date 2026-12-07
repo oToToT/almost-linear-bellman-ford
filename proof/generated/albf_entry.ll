@@ -783,7 +783,7 @@ define void @albf_dense({ i64, { i64, i64 } }* %ep, i64 %m, i64 %n, i64 %src, { 
     %tmpcb = insertvalue { i64, { i64, i64 } } %xo2, { i64, i64 } %tmpaaa, 1
     %xp4 = insertvalue { i128*, { i64, { i64, i64 } } } zeroinitializer, i128* %p2, 0
     %tmpda = insertvalue { i128*, { i64, { i64, i64 } } } %xp4, { i64, { i64, i64 } } %tmpcb, 1
-    %xna4 = call i128* @Entry_albf_dense_into_f_075854332 ({ i128*, { i64, { i64, i64 } } } %tmpda)
+    %xna4 = call i128* @Hinted_Entry_albf_dense_into_f_076836274 ({ i128*, { i64, { i64, i64 } } } %tmpda)
     %xoa4 = sub i64 %m, 0
     %xpa3 = icmp sle i64 %xoa4, 16
     br i1 %xpa3, label %theog, label %elsfg
@@ -1102,7 +1102,7 @@ define void @albf_dense({ i64, { i64, i64 } }* %ep, i64 %m, i64 %n, i64 %src, { 
     %tmpgb = insertvalue { i64, { i64, i64 } } %xw7, { i64, i64 } %tmpaaa1, 1
     %xx6 = insertvalue { i64*, { i64, { i64, i64 } } } zeroinitializer, i64* %vs, 0
     %tmpha4 = insertvalue { i64*, { i64, { i64, i64 } } } %xx6, { i64, { i64, i64 } } %tmpgb, 1
-    %xva9 = call i64* @Entry_albf_dense_into_f_175856608 ({ i64*, { i64, { i64, i64 } } } %tmpha4)
+    %xva9 = call i64* @Hinted_Entry_albf_dense_into_f_176838550 ({ i64*, { i64, { i64, i64 } } } %tmpha4)
     %xwa8 = sub i64 %len, 0
     %xxa10 = icmp sle i64 %xwa8, 16
     br i1 %xxa10, label %theol, label %elsfl
@@ -3618,7 +3618,7 @@ define void @albf_sparse({ i64, { i64, i64 } }* %ep, i64 %m, i64 %n, i64 %src, {
     %tmpcb = insertvalue { i64, { i64, i64 } } %xp2, { i64, i64 } %tmpaaa, 1
     %xq8 = insertvalue { i128*, { i64, { i64, i64 } } } zeroinitializer, i128* %p3, 0
     %tmpda1 = insertvalue { i128*, { i64, { i64, i64 } } } %xq8, { i64, { i64, i64 } } %tmpcb, 1
-    %xoa6 = call i128* @Entry_albf_sparse_into_f_057356706 ({ i128*, { i64, { i64, i64 } } } %tmpda1)
+    %xoa6 = call i128* @Hinted_Entry_albf_sparse_into_f_058338648 ({ i128*, { i64, { i64, i64 } } } %tmpda1)
     %xpa7 = sub i64 %m, 0
     %xqa2 = icmp sle i64 %xpa7, 16
     br i1 %xqa2, label %theok, label %elsfk
@@ -3937,7 +3937,7 @@ define void @albf_sparse({ i64, { i64, i64 } }* %ep, i64 %m, i64 %n, i64 %src, {
     %tmpgb = insertvalue { i64, { i64, i64 } } %xx7, { i64, i64 } %tmpaaa1, 1
     %xy6 = insertvalue { i64*, { i64, { i64, i64 } } } zeroinitializer, i64* %vs, 0
     %tmpha4 = insertvalue { i64*, { i64, { i64, i64 } } } %xy6, { i64, { i64, i64 } } %tmpgb, 1
-    %xwa9 = call i64* @Entry_albf_sparse_into_f_157358982 ({ i64*, { i64, { i64, i64 } } } %tmpha4)
+    %xwa9 = call i64* @Hinted_Entry_albf_sparse_into_f_158340924 ({ i64*, { i64, { i64, i64 } } } %tmpha4)
     %xxa8 = sub i64 %len, 0
     %xya10 = icmp sle i64 %xxa8, 16
     br i1 %xya10, label %theop, label %elsfp
@@ -5366,6 +5366,22 @@ define void @albf_sparse({ i64, { i64, i64 } }* %ep, i64 %m, i64 %n, i64 %src, {
     ret void
 }
 
+define void @albf_replay_dense({ i64, { i64, i64 } }* %ep, i64* %ip, i64 %m, i64 %k, i64 %t, { i64, { i64, i64 } }* %bp, i64 %n, i64 %s, { i64, { i64*, i1* } }* %out) {
+
+  start:
+    %p = call { i64, { i64, i64 } }* @albf_hint_fill ({ i64, { i64, i64 } }* %ep, i64* %ip, i64 %m, i64 %k, i64 %t, { i64, { i64, i64 } }* %bp)
+    call void @albf_dense ({ i64, { i64, i64 } }* %p, i64 %t, i64 %n, i64 %s, { i64, { i64*, i1* } }* %out)
+    ret void
+}
+
+define void @albf_replay_sparse({ i64, { i64, i64 } }* %ep, i64* %ip, i64 %m, i64 %k, i64 %t, { i64, { i64, i64 } }* %bp, i64 %n, i64 %s, { i64, { i64, { i64*, i64* } } }* %out) {
+
+  start:
+    %p = call { i64, { i64, i64 } }* @albf_hint_fill ({ i64, { i64, i64 } }* %ep, i64* %ip, i64 %m, i64 %k, i64 %t, { i64, { i64, i64 } }* %bp)
+    call void @albf_sparse ({ i64, { i64, i64 } }* %p, i64 %t, i64 %n, i64 %s, { i64, { i64, { i64*, i64* } } }* %out)
+    ret void
+}
+
 define { i1, { { { i64, i1 }, i64* }*, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } } @Split_Prog_split_prog_impl(i64 %x, i64* %x1, i64* %x2, i64* %x3, i64* %x4, i64* %x5, i64* %x6, i64* %x7, i64* %x8, i64 %x9, i64 %x10, i64* %x11, i64 %x12, i64 %x13, i64* %x14, i64* %x15, i64* %x16, i64* %x17, i64* %x18, i64 %x19) {
 
   start:
@@ -5396,7 +5412,7 @@ define { i1, { { { i64, i1 }, i64* }*, { i64, { i64*, { i64*, { i64*, { i64*, { 
   while_end:
     %a12 = extractvalue { i64, i64 } %xb, 0
     %xaa1 = extractvalue { i64, i64 } %xb, 1
-    %xba1 = call i64 @Entry_split_prog_impl_f_071167392 (i64 %xaa1)
+    %xba1 = call i64 @Hinted_Entry_split_prog_impl_f_072149334 (i64 %xaa1)
     %xca = add i64 %xba1, 3
     %xda = add i64 %xaa1, 3
     %xea = udiv i64 %xda, 4
@@ -6737,7 +6753,7 @@ define { i1, { { { i64, i1 }, i64* }*, { i64, { i64*, { i64*, { i64*, { i64*, { 
 
   elsfk:
     %aaxa3 = udiv i64 %xaa1, %a1ee1
-    %aaya2 = call i64 @Entry_split_prog_impl_f_171167532 (i64 %aaxa3)
+    %aaya2 = call i64 @Hinted_Entry_split_prog_impl_f_172149474 (i64 %aaxa3)
     %aaza4 = udiv i64 %a1ee1, %a1bf1
     %aba4 = urem i64 %a1ee1, %a1bf1
     %abb3 = mul i64 %aaza4, %aaya2
@@ -7967,7 +7983,7 @@ define { i1, { { { i64, i1 }, i64* }*, { i64, { i64*, { i64*, { i64*, { i64*, { 
 
   elsgv:
     %abfa4 = udiv i64 %xaa1, %a1ee4
-    %abga2 = call i64 @Entry_split_prog_impl_f_271167686 (i64 %abfa4)
+    %abga2 = call i64 @Hinted_Entry_split_prog_impl_f_272149628 (i64 %abfa4)
     %abha4 = udiv i64 %a1ee4, %a1bf3
     %abi7 = urem i64 %a1ee4, %a1bf3
     %abj5 = mul i64 %abha4, %abga2
@@ -13563,7 +13579,7 @@ define { i64, { i64, { i64*, i64* } } } @Public_Prog_public_rest_impl(i128* %x, 
     br label %ctd_iga
 
   elsfa:
-    %yya7 = call i64 @Entry_public_rest_impl_f_061111330 (i64 %ywa5)
+    %yya7 = call i64 @Hinted_Entry_public_rest_impl_f_062093272 (i64 %ywa5)
     %x67 = add i64 %yya7, 1
     br label %ctd_iga
 
@@ -13588,7 +13604,7 @@ define { i64, { i64, { i64*, i64* } } } @Public_Prog_public_rest_impl(i128* %x, 
     br label %ctd_igc
 
   elsfc:
-    %zda3 = call i64 @Entry_public_rest_impl_f_161111470 (i64 %x2)
+    %zda3 = call i64 @Hinted_Entry_public_rest_impl_f_162093412 (i64 %x2)
     %x68 = add i64 %zda3, 1
     br label %ctd_igc
 
@@ -16301,8 +16317,65 @@ define { i64*, { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, { i
     %tmpg = insertvalue { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } } %xg, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } %tmpf, 1
     %xh = insertvalue { i64*, { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } } } zeroinitializer, i64* %x11, 0
     %tmph = insertvalue { i64*, { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } } } %xh, { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } } %tmpg, 1
-    %x22 = call { i64*, { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } } } } @Entry_potential_impl_f_062296050 (i64 %x, i64* %x4, i64* %x5, i64* %x6, i64* %x8, i64 %x9, i64 %x10, i64* %x1, i64* %x2, i64* %x3, i64* %x7, { i64*, { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } } } %tmph)
+    %x22 = call { i64*, { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } } } } @Hinted_Entry_potential_impl_f_063277992 (i64 %x, i64* %x4, i64* %x5, i64* %x6, i64* %x8, i64 %x9, i64 %x10, i64* %x1, i64* %x2, i64* %x3, i64* %x7, { i64*, { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } } } %tmph)
     ret { i64*, { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } } } } %x22
+}
+
+define { i64, { i64, i64 } }* @albf_hint_fill({ i64, { i64, i64 } }* %x, i64* %x1, i64 %x2, i64 %x3, i64 %x4, { i64, { i64, i64 } }* %x5) {
+
+  start:
+    %x6 = insertvalue { i64, { i64, { i64, i64 } }* } zeroinitializer, i64 0, 0
+    %xa = insertvalue { i64, { i64, { i64, i64 } }* } %x6, { i64, { i64, i64 } }* %x5, 1
+    br label %while_start
+
+  while_start:
+    %xb = phi { i64, { i64, { i64, i64 } }* } [ %x10, %ctd_if ], [ %xa, %start ]
+    %a1 = extractvalue { i64, { i64, { i64, i64 } }* } %xb, 0
+    %a2 = extractvalue { i64, { i64, { i64, i64 } }* } %xb, 1
+    %x7 = icmp slt i64 %a1, %x4
+    br i1 %x7, label %while_body, label %while_end
+
+  while_body:
+    %a11 = extractvalue { i64, { i64, { i64, i64 } }* } %xb, 0
+    %a21 = extractvalue { i64, { i64, { i64, i64 } }* } %xb, 1
+    %xaa = icmp slt i64 %a11, %x3
+    br i1 %xaa, label %then, label %else
+
+  then:
+    %xba = getelementptr i64, i64* %x1, i64 %a11
+    %xc = load i64, i64* %xba
+    %xd = icmp ult i64 %xc, %x2
+    br i1 %xd, label %thena, label %elsea
+
+  thena:
+    br label %ctd_ifa
+
+  elsea:
+    br label %ctd_ifa
+
+  ctd_ifa:
+    %x8 = phi i64 [ 0, %elsea ], [ %xc, %thena ]
+    br label %ctd_if
+
+  else:
+    %x9 = sub i64 %a11, %x3
+    br label %ctd_if
+
+  ctd_if:
+    %xba1 = phi i64 [ %x9, %else ], [ %x8, %ctd_ifa ]
+    %xc1 = getelementptr { i64, { i64, i64 } }, { i64, { i64, i64 } }* %x, i64 %xba1
+    %xd1 = load { i64, { i64, i64 } }, { i64, { i64, i64 } }* %xc1
+    %p = getelementptr { i64, { i64, i64 } }, { i64, { i64, i64 } }* %a21, i64 %a11
+    store { i64, { i64, i64 } } %xd1, { i64, { i64, i64 } }* %p
+    %xfa = add i64 %a11, 1
+    %xg = insertvalue { i64, { i64, { i64, i64 } }* } zeroinitializer, i64 %xfa, 0
+    %x10 = insertvalue { i64, { i64, { i64, i64 } }* } %xg, { i64, { i64, i64 } }* %a21, 1
+    br label %while_start
+
+  while_end:
+    %a12 = extractvalue { i64, { i64, { i64, i64 } }* } %xb, 0
+    %x11 = extractvalue { i64, { i64, { i64, i64 } }* } %xb, 1
+    ret { i64, { i64, i64 } }* %x11
 }
 
 define { i64*, { { { i64, i64 }, { i64*, i64* } }*, { i64, { i64*, i64 } } } } @Merge_Region_merge_region_impl(i64* %x, i64 %x1, i64* %x2, i64* %x3, i64* %x4, i64* %x5, i64* %x6, { { i64, i64 }, { i64*, i64* } }* %x7, i64 %x8, i64 %x9) {
@@ -18610,7 +18683,7 @@ define { i64*, { { { i64, i64 }, { i64*, i64* } }*, { i64, { i64*, i64 } } } } @
     ret { i64*, { { { i64, i64 }, { i64*, i64* } }*, { i64, { i64*, i64 } } } } %x150
 }
 
-define i64 @Entry_log2_iter_impl_f_074020082(i64 %x) {
+define i64 @Hinted_Entry_log2_iter_impl_f_075002024(i64 %x) {
 
   start:
     %x1 = icmp slt i64 %x, 2
@@ -18621,7 +18694,7 @@ define i64 @Entry_log2_iter_impl_f_074020082(i64 %x) {
 
   else:
     %xa = udiv i64 %x, 2
-    %xb = call i64 @Entry_log2_iter_impl_f_074020082 (i64 %xa)
+    %xb = call i64 @Hinted_Entry_log2_iter_impl_f_075002024 (i64 %xa)
     %x2 = add i64 %xb, 1
     br label %ctd_if
 
@@ -18630,7 +18703,7 @@ define i64 @Entry_log2_iter_impl_f_074020082(i64 %x) {
     ret i64 %x3
 }
 
-define { i64*, { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } } } } @Entry_potential_impl_f_062296050(i64 %ai, i64* %bip, i64* %bio, i64* %bin, i64* %bil, i64 %bik, i64 %bij, i64* %bis, i64* %bir, i64* %biq, i64* %bim, { i64*, { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } } } %x) {
+define { i64*, { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } } } } @Hinted_Entry_potential_impl_f_063277992(i64 %ai, i64* %bip, i64* %bio, i64* %bin, i64* %bil, i64 %bik, i64 %bij, i64* %bis, i64* %bir, i64* %biq, i64* %bim, { i64*, { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } } } %x) {
 
   start:
     %a1 = extractvalue { i64*, { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } } } %x, 0
@@ -18904,7 +18977,7 @@ define { i64*, { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, { i
     %tmpt1 = insertvalue { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } } %za1, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } %tmps1, 1
     %zb1 = insertvalue { i64*, { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } } } zeroinitializer, i64* %a2ag, 0
     %zc1 = insertvalue { i64*, { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } } } %zb1, { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } } %tmpt1, 1
-    %yta = call { i64*, { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } } } } @Entry_potential_impl_f_062296050 (i64 %ai, i64* %bip, i64* %bio, i64* %bin, i64* %bil, i64 %bik, i64 %bij, i64* %bis, i64* %bir, i64* %biq, i64* %bim, { i64*, { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } } } %zc1)
+    %yta = call { i64*, { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } } } } @Hinted_Entry_potential_impl_f_063277992 (i64 %ai, i64* %bip, i64* %bio, i64* %bin, i64* %bil, i64 %bik, i64 %bij, i64* %bis, i64* %bir, i64* %biq, i64* %bim, { i64*, { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } } } %zc1)
     %a1ai = extractvalue { i64*, { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } } } } %yta, 0
     %yua = extractvalue { i64*, { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } } } } %yta, 1
     %a1aj = extractvalue { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } } } %yua, 0
@@ -19335,7 +19408,7 @@ define { i64*, { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, { i
     ret { i64*, { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } } } } %x30
 }
 
-define i128* @Entry_albf_dense_into_f_075854332({ i128*, { i64, { i64, i64 } } } %x) {
+define i128* @Hinted_Entry_albf_dense_into_f_076836274({ i128*, { i64, { i64, i64 } } } %x) {
 
   start:
     %a1c = extractvalue { i128*, { i64, { i64, i64 } } } %x, 0
@@ -19607,14 +19680,14 @@ define i128* @Entry_albf_dense_into_f_075854332({ i128*, { i64, { i64, i64 } } }
     %tmpja = insertvalue { i64, { i64, i64 } } %yo2, { i64, i64 } %tmpia, 1
     %yp = insertvalue { i128*, { i64, { i64, i64 } } } zeroinitializer, i128* %a1ca, 0
     %yq = insertvalue { i128*, { i64, { i64, i64 } } } %yp, { i64, { i64, i64 } } %tmpja, 1
-    %yna = call i128* @Entry_albf_dense_into_f_075854332 ({ i128*, { i64, { i64, i64 } } } %yq)
+    %yna = call i128* @Hinted_Entry_albf_dense_into_f_076836274 ({ i128*, { i64, { i64, i64 } } } %yq)
     %yr = insertvalue { i64, i64 } zeroinitializer, i64 %a1ba, 0
     %tmpkb = insertvalue { i64, i64 } %yr, i64 %yma, 1
     %ys4 = insertvalue { i64, { i64, i64 } } zeroinitializer, i64 %a2c2, 0
     %tmpla = insertvalue { i64, { i64, i64 } } %ys4, { i64, i64 } %tmpkb, 1
     %yt4 = insertvalue { i128*, { i64, { i64, i64 } } } zeroinitializer, i128* %yna, 0
     %x6 = insertvalue { i128*, { i64, { i64, i64 } } } %yt4, { i64, { i64, i64 } } %tmpla, 1
-    %x7 = call i128* @Entry_albf_dense_into_f_075854332 ({ i128*, { i64, { i64, i64 } } } %x6)
+    %x7 = call i128* @Hinted_Entry_albf_dense_into_f_076836274 ({ i128*, { i64, { i64, i64 } } } %x6)
     br label %ctd_ifa
 
   ctd_ifa:
@@ -19629,7 +19702,7 @@ define i128* @Entry_albf_dense_into_f_075854332({ i128*, { i64, { i64, i64 } } }
     ret i128* %x9
 }
 
-define i64* @Entry_albf_dense_into_f_175856608({ i64*, { i64, { i64, i64 } } } %x) {
+define i64* @Hinted_Entry_albf_dense_into_f_176838550({ i64*, { i64, { i64, i64 } } } %x) {
 
   start:
     %a1d = extractvalue { i64*, { i64, { i64, i64 } } } %x, 0
@@ -19901,14 +19974,14 @@ define i64* @Entry_albf_dense_into_f_175856608({ i64*, { i64, { i64, i64 } } } %
     %tmpna = insertvalue { i64, { i64, i64 } } %yw2, { i64, i64 } %tmpma, 1
     %yx = insertvalue { i64*, { i64, { i64, i64 } } } zeroinitializer, i64* %a1ca, 0
     %yy = insertvalue { i64*, { i64, { i64, i64 } } } %yx, { i64, { i64, i64 } } %tmpna, 1
-    %yva = call i64* @Entry_albf_dense_into_f_175856608 ({ i64*, { i64, { i64, i64 } } } %yy)
+    %yva = call i64* @Hinted_Entry_albf_dense_into_f_176838550 ({ i64*, { i64, { i64, i64 } } } %yy)
     %yz = insertvalue { i64, i64 } zeroinitializer, i64 %a1ba, 0
     %tmpob = insertvalue { i64, i64 } %yz, i64 %yua, 1
     %za4 = insertvalue { i64, { i64, i64 } } zeroinitializer, i64 %a2c2, 0
     %tmppa = insertvalue { i64, { i64, i64 } } %za4, { i64, i64 } %tmpob, 1
     %zb4 = insertvalue { i64*, { i64, { i64, i64 } } } zeroinitializer, i64* %yva, 0
     %x6 = insertvalue { i64*, { i64, { i64, i64 } } } %zb4, { i64, { i64, i64 } } %tmppa, 1
-    %x7 = call i64* @Entry_albf_dense_into_f_175856608 ({ i64*, { i64, { i64, i64 } } } %x6)
+    %x7 = call i64* @Hinted_Entry_albf_dense_into_f_176838550 ({ i64*, { i64, { i64, i64 } } } %x6)
     br label %ctd_ifa
 
   ctd_ifa:
@@ -19923,7 +19996,7 @@ define i64* @Entry_albf_dense_into_f_175856608({ i64*, { i64, { i64, i64 } } } %
     ret i64* %x9
 }
 
-define i64 @Entry_split_prog_impl_f_071167392(i64 %x) {
+define i64 @Hinted_Entry_split_prog_impl_f_072149334(i64 %x) {
 
   start:
     %xba = icmp slt i64 %x, 2
@@ -19934,7 +20007,7 @@ define i64 @Entry_split_prog_impl_f_071167392(i64 %x) {
 
   else:
     %xca = udiv i64 %x, 2
-    %xda = call i64 @Entry_split_prog_impl_f_071167392 (i64 %xca)
+    %xda = call i64 @Hinted_Entry_split_prog_impl_f_072149334 (i64 %xca)
     %x1 = add i64 %xda, 1
     br label %ctd_if
 
@@ -19943,7 +20016,7 @@ define i64 @Entry_split_prog_impl_f_071167392(i64 %x) {
     ret i64 %x2
 }
 
-define i64 @Entry_split_prog_impl_f_171167532(i64 %x) {
+define i64 @Hinted_Entry_split_prog_impl_f_172149474(i64 %x) {
 
   start:
     %aaya = icmp slt i64 %x, 2
@@ -19954,7 +20027,7 @@ define i64 @Entry_split_prog_impl_f_171167532(i64 %x) {
 
   else:
     %aaza = udiv i64 %x, 2
-    %abaa = call i64 @Entry_split_prog_impl_f_171167532 (i64 %aaza)
+    %abaa = call i64 @Hinted_Entry_split_prog_impl_f_172149474 (i64 %aaza)
     %x1 = add i64 %abaa, 1
     br label %ctd_if
 
@@ -19963,7 +20036,7 @@ define i64 @Entry_split_prog_impl_f_171167532(i64 %x) {
     ret i64 %x2
 }
 
-define i64 @Entry_split_prog_impl_f_271167686(i64 %x) {
+define i64 @Hinted_Entry_split_prog_impl_f_272149628(i64 %x) {
 
   start:
     %abga = icmp slt i64 %x, 2
@@ -19974,7 +20047,7 @@ define i64 @Entry_split_prog_impl_f_271167686(i64 %x) {
 
   else:
     %abha = udiv i64 %x, 2
-    %abia = call i64 @Entry_split_prog_impl_f_271167686 (i64 %abha)
+    %abia = call i64 @Hinted_Entry_split_prog_impl_f_272149628 (i64 %abha)
     %x1 = add i64 %abia, 1
     br label %ctd_if
 
@@ -19983,7 +20056,7 @@ define i64 @Entry_split_prog_impl_f_271167686(i64 %x) {
     ret i64 %x2
 }
 
-define i128* @Entry_albf_sparse_into_f_057356706({ i128*, { i64, { i64, i64 } } } %x) {
+define i128* @Hinted_Entry_albf_sparse_into_f_058338648({ i128*, { i64, { i64, i64 } } } %x) {
 
   start:
     %a1c = extractvalue { i128*, { i64, { i64, i64 } } } %x, 0
@@ -20255,14 +20328,14 @@ define i128* @Entry_albf_sparse_into_f_057356706({ i128*, { i64, { i64, i64 } } 
     %tmpja = insertvalue { i64, { i64, i64 } } %yp2, { i64, i64 } %tmpia, 1
     %yq = insertvalue { i128*, { i64, { i64, i64 } } } zeroinitializer, i128* %a1ca, 0
     %yr = insertvalue { i128*, { i64, { i64, i64 } } } %yq, { i64, { i64, i64 } } %tmpja, 1
-    %yoa = call i128* @Entry_albf_sparse_into_f_057356706 ({ i128*, { i64, { i64, i64 } } } %yr)
+    %yoa = call i128* @Hinted_Entry_albf_sparse_into_f_058338648 ({ i128*, { i64, { i64, i64 } } } %yr)
     %ys = insertvalue { i64, i64 } zeroinitializer, i64 %a1ba, 0
     %tmpkb = insertvalue { i64, i64 } %ys, i64 %yna, 1
     %yt4 = insertvalue { i64, { i64, i64 } } zeroinitializer, i64 %a2c2, 0
     %tmpla = insertvalue { i64, { i64, i64 } } %yt4, { i64, i64 } %tmpkb, 1
     %yu4 = insertvalue { i128*, { i64, { i64, i64 } } } zeroinitializer, i128* %yoa, 0
     %x6 = insertvalue { i128*, { i64, { i64, i64 } } } %yu4, { i64, { i64, i64 } } %tmpla, 1
-    %x7 = call i128* @Entry_albf_sparse_into_f_057356706 ({ i128*, { i64, { i64, i64 } } } %x6)
+    %x7 = call i128* @Hinted_Entry_albf_sparse_into_f_058338648 ({ i128*, { i64, { i64, i64 } } } %x6)
     br label %ctd_ifa
 
   ctd_ifa:
@@ -20277,7 +20350,7 @@ define i128* @Entry_albf_sparse_into_f_057356706({ i128*, { i64, { i64, i64 } } 
     ret i128* %x9
 }
 
-define i64* @Entry_albf_sparse_into_f_157358982({ i64*, { i64, { i64, i64 } } } %x) {
+define i64* @Hinted_Entry_albf_sparse_into_f_158340924({ i64*, { i64, { i64, i64 } } } %x) {
 
   start:
     %a1d = extractvalue { i64*, { i64, { i64, i64 } } } %x, 0
@@ -20549,14 +20622,14 @@ define i64* @Entry_albf_sparse_into_f_157358982({ i64*, { i64, { i64, i64 } } } 
     %tmpna = insertvalue { i64, { i64, i64 } } %yx2, { i64, i64 } %tmpma, 1
     %yy = insertvalue { i64*, { i64, { i64, i64 } } } zeroinitializer, i64* %a1ca, 0
     %yz = insertvalue { i64*, { i64, { i64, i64 } } } %yy, { i64, { i64, i64 } } %tmpna, 1
-    %ywa = call i64* @Entry_albf_sparse_into_f_157358982 ({ i64*, { i64, { i64, i64 } } } %yz)
+    %ywa = call i64* @Hinted_Entry_albf_sparse_into_f_158340924 ({ i64*, { i64, { i64, i64 } } } %yz)
     %za = insertvalue { i64, i64 } zeroinitializer, i64 %a1ba, 0
     %tmpob = insertvalue { i64, i64 } %za, i64 %yva, 1
     %zb4 = insertvalue { i64, { i64, i64 } } zeroinitializer, i64 %a2c2, 0
     %tmppa = insertvalue { i64, { i64, i64 } } %zb4, { i64, i64 } %tmpob, 1
     %zc4 = insertvalue { i64*, { i64, { i64, i64 } } } zeroinitializer, i64* %ywa, 0
     %x6 = insertvalue { i64*, { i64, { i64, i64 } } } %zc4, { i64, { i64, i64 } } %tmppa, 1
-    %x7 = call i64* @Entry_albf_sparse_into_f_157358982 ({ i64*, { i64, { i64, i64 } } } %x6)
+    %x7 = call i64* @Hinted_Entry_albf_sparse_into_f_158340924 ({ i64*, { i64, { i64, i64 } } } %x6)
     br label %ctd_ifa
 
   ctd_ifa:
@@ -20571,7 +20644,7 @@ define i64* @Entry_albf_sparse_into_f_157358982({ i64*, { i64, { i64, i64 } } } 
     ret i64* %x9
 }
 
-define i64 @Entry_public_rest_impl_f_061111330(i64 %x) {
+define i64 @Hinted_Entry_public_rest_impl_f_062093272(i64 %x) {
 
   start:
     %yya = icmp slt i64 %x, 2
@@ -20582,7 +20655,7 @@ define i64 @Entry_public_rest_impl_f_061111330(i64 %x) {
 
   else:
     %yza = udiv i64 %x, 2
-    %zaa = call i64 @Entry_public_rest_impl_f_061111330 (i64 %yza)
+    %zaa = call i64 @Hinted_Entry_public_rest_impl_f_062093272 (i64 %yza)
     %x1 = add i64 %zaa, 1
     br label %ctd_if
 
@@ -20591,7 +20664,7 @@ define i64 @Entry_public_rest_impl_f_061111330(i64 %x) {
     ret i64 %x2
 }
 
-define i64 @Entry_public_rest_impl_f_161111470(i64 %x) {
+define i64 @Hinted_Entry_public_rest_impl_f_162093412(i64 %x) {
 
   start:
     %zda = icmp slt i64 %x, 2
@@ -20602,7 +20675,7 @@ define i64 @Entry_public_rest_impl_f_161111470(i64 %x) {
 
   else:
     %zea = udiv i64 %x, 2
-    %zfa = call i64 @Entry_public_rest_impl_f_161111470 (i64 %zea)
+    %zfa = call i64 @Hinted_Entry_public_rest_impl_f_162093412 (i64 %zea)
     %x1 = add i64 %zfa, 1
     br label %ctd_if
 
@@ -20614,7 +20687,7 @@ define i64 @Entry_public_rest_impl_f_161111470(i64 %x) {
 define i64 @Sorting_Log2_size_t_context_log2_iter_impl(i64 %x) {
 
   start:
-    %x1 = call i64 @Entry_log2_iter_impl_f_074020082 (i64 %x)
+    %x1 = call i64 @Hinted_Entry_log2_iter_impl_f_075002024 (i64 %x)
     ret i64 %x1
 }
 

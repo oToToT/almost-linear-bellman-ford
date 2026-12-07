@@ -8,7 +8,10 @@
 #include <stdexcept>
 #include <string>
 
-#include "albf/almost_linear.hpp"
+#include "albf/checked.hpp"
+#include "../src/hint_abi.hpp"
+#include "../src/verified_order.hpp"
+#include "three_vertex_inputs.hpp"
 
 namespace {
 
@@ -38,6 +41,47 @@ albf::DirectedGraph random_graph(std::mt19937_64 &rng, std::size_t n, std::size_
 } // namespace
 
 int main() {
+  {
+    // A repeated ID and an invalid proposal must preserve the original arcs.
+    const std::vector<albf::Edge> input{{0, 1, -7}, {1, 0, 8}, {0, 1, -4}};
+    const std::vector<std::uint64_t> ids{2, 99, std::numeric_limits<std::uint64_t>::max(), 2};
+    std::vector<albf::Edge> out(input.size() + ids.size());
+    auto* filled = albf_hint_fill(input.data(), ids.data(), 3, 4, 7, out.data());
+    check(filled == out.data(), "native prefix buffer address");
+    const std::vector<std::size_t> order{2, 0, 0, 2, 0, 1, 2};
+    for (std::size_t i = 0; i < order.size(); ++i) {
+      const auto& e = input[order[i]];
+      check(out[i].from == e.from && out[i].to == e.to && out[i].weight == e.weight,
+            "native prefix changed an original edge");
+    }
+    albf::DirectedGraph graph(3);
+    for (const auto& e : input) graph.add_edge(e.from, e.to, e.weight);
+    const auto result = albf::detail::solve_dense_with_order(graph, 0, ids).sssp;
+    check(same_dense(result, albf::bellman_ford(graph, 0)), "invalid IDs changed the dense answer");
+    graph.add_edge(1, 0, 6);
+    const auto cycle = albf::detail::solve_sparse_with_order(graph, 0, ids).sssp;
+    check(cycle.status == albf::SsspStatus::reachable_negative_cycle && cycle.distance.empty(),
+          "invalid IDs hid a negative cycle in the original suffix");
+  }
+  for_each_three_vertex_input([](const albf::DirectedGraph& graph, albf::Vertex source) {
+    const auto expected = albf::bellman_ford(graph, source);
+    check(same_dense(albf::checked_adaptive_sssp(graph, source).sssp, expected),
+          "exhaustive checked dense answer differs");
+    const auto sparse = albf::checked_adaptive_sssp_sparse(graph, source).sssp;
+    check(sparse.status == expected.status, "exhaustive checked sparse status differs");
+    std::size_t finite = 0;
+    if (expected.status == albf::SsspStatus::success) {
+      for (albf::Vertex v = 0; v < 3; ++v) {
+        const auto label = expected.distance[v];
+        if (label.kind != albf::DistanceKind::finite) continue;
+        check(finite < sparse.distance.size() && sparse.distance[finite].vertex == v &&
+                  sparse.distance[finite].distance == label.value,
+              "exhaustive checked sparse distance differs");
+        ++finite;
+      }
+    }
+    check(finite == sparse.distance.size(), "exhaustive checked sparse count differs");
+  });
   std::mt19937_64 rng(20261203);
   std::size_t cycles = 0, solved = 0;
   for (int round = 0; round < 400; ++round) {
@@ -47,12 +91,21 @@ int main() {
     auto g = random_graph(rng, n, m, low, 20);
     const albf::Vertex s = rng() % n;
     const auto expect = albf::bellman_ford(g, s);
+    const auto checked = albf::checked_adaptive_sssp(g, s).sssp;
+    check(same_dense(checked, expect), "checked adaptive dense result differs");
+    const auto certified_sparse = albf::checked_adaptive_sssp_sparse(g, s).sssp;
     const auto dense = albf::almost_linear_bellman_ford(g, s).sssp;
     check(same_dense(expect, dense), "dense answer differs in round " + std::to_string(round));
     const auto sparse = albf::almost_linear_bellman_ford_sparse(g, s).sssp;
     const auto cpp = albf::reference::almost_linear_bellman_ford_sparse(g, s).sssp;
     check(sparse.status == cpp.status && sparse.distance.size() == cpp.distance.size(),
           "sparse answer differs in round " + std::to_string(round));
+    check(certified_sparse.status == sparse.status && certified_sparse.distance.size() == sparse.distance.size(),
+          "checked adaptive sparse result differs");
+    for (std::size_t i = 0; i < certified_sparse.distance.size(); ++i)
+      check(certified_sparse.distance[i].vertex == sparse.distance[i].vertex &&
+                certified_sparse.distance[i].distance == sparse.distance[i].distance,
+            "checked adaptive sparse labels differ");
     for (std::size_t i = 0; i < sparse.distance.size(); ++i)
       check(sparse.distance[i].vertex == cpp.distance[i].vertex &&
                 sparse.distance[i].distance == cpp.distance[i].distance,
@@ -119,6 +172,14 @@ int main() {
   }
   check(threw, "overflow not reported");
 
+  threw = false;
+  try {
+    (void)albf::checked_adaptive_sssp_sparse(big, 0);
+  } catch (const std::overflow_error &) {
+    threw = true;
+  }
+  check(threw, "checked adaptive solver missed a distance overflow");
+
   // A checked addition can overflow on a path that is never shortest.
   albf::DirectedGraph detour(3);
   detour.add_edge(0, 1, std::numeric_limits<albf::Weight>::max());
@@ -148,6 +209,14 @@ int main() {
     check(rejected, "invalid source accepted");
   }
 
+  bool checked_rejected = false;
+  try {
+    (void)albf::checked_adaptive_sssp_sparse(small, 2);
+  } catch (const std::out_of_range &) {
+    checked_rejected = true;
+  }
+  check(checked_rejected, "checked adaptive solver accepted an invalid source");
+
   // Any 64-bit vertex count works for the sparse answer and for a negative
   // cycle; one label per vertex needs fewer than 2^63 vertices.
   albf::DirectedGraph huge(std::numeric_limits<albf::Vertex>::max());
@@ -157,6 +226,10 @@ int main() {
   check(far.status == albf::SsspStatus::success && far.distance.size() == 3 &&
             far.distance[2].vertex == (1ull << 40) && far.distance[2].distance == 3,
         "sparse answer on a huge vertex set differs");
+  const auto checked_far = albf::checked_adaptive_sssp_sparse(huge, 1).sssp;
+  check(checked_far.status == far.status && checked_far.distance.size() == 3 &&
+            checked_far.distance[2].vertex == (1ull << 40) && checked_far.distance[2].distance == 3,
+        "checked adaptive solver changed a sparse result on a huge vertex set");
   bool too_many = false;
   try {
     (void)albf::almost_linear_bellman_ford(huge, 1);

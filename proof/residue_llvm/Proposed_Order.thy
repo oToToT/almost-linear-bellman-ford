@@ -270,14 +270,15 @@ lemma replay_then_consume:
       (P \<and>* array_assn index_arc_assn (hinted_arcs es ids) p \<and>* vid_assn t ti)
       (consume p) (\<lambda>r. Q r \<and>* array_assn index_arc_assn (hinted_arcs es ids) p \<and>* vid_assn t ti)"
   shows "llvm_htriple
-    (($lift_acost (row_loop_cost t hint_charge)) \<and>* array_assn index_arc_assn es ep
+    (($$ ''call'' 1) \<and>* ($$ ''call'' 1) \<and>* ($lift_acost (row_loop_cost t hint_charge)) \<and>* array_assn index_arc_assn es ep
      \<and>* array_assn index_vertex_assn ids ip \<and>* index_vertex_assn m mi \<and>* vid_assn k ki
      \<and>* vid_assn t ti \<and>* array_assn index_arc_assn buf bp \<and>* P)
-    (doM { p \<leftarrow> hint_fill_impl ep ip mi ki ti bp; consume p })
+    (doM { p \<leftarrow> ll_call (hint_fill_impl ep ip mi ki ti bp); ll_call (consume p) })
     (\<lambda>r. EXS p. Q r \<and>* array_assn index_arc_assn (hinted_arcs es ids) p
      \<and>* array_assn index_arc_assn es ep \<and>* array_assn index_vertex_assn ids ip
      \<and>* index_vertex_assn m mi \<and>* vid_assn k ki \<and>* vid_assn t ti
        \<and>* invalid_assn (array_assn index_arc_assn) buf bp)"
+  unfolding ll_call_def
   supply [vcg_rules] = hint_fill_array[OF len] consumer
   by vcg
 

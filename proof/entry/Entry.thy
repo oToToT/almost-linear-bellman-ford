@@ -896,6 +896,6 @@ declare count_live_impl_def[llvm_inline] pack_probe_impl_def[llvm_inline]
   empty_dense_impl_def[llvm_inline] no_probe_impl_def[llvm_inline] sparse_entry_impl_def[llvm_inline] dense_entry_impl_def[llvm_inline]
   solve_call_def[llvm_inline]
 
-export_llvm albf_sparse_into is "albf_sparse" albf_dense_into is "albf_dense" file "../generated/albf_entry.ll"
+text \<open>Hinted_Entry exports these entries together with the two checked replay entries.\<close>
 
 end

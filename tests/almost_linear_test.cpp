@@ -1,6 +1,7 @@
 #include "albf/almost_linear.hpp"
 #include "ball_radix_queue.hpp"
 #include "solver_internal.hpp"
+#include "three_vertex_inputs.hpp"
 
 #include <iostream>
 #include <limits>
@@ -63,19 +64,7 @@ AlmostLinearStats compare(const DirectedGraph &g, Vertex source) {
 }
 
 void differential() {
-  // Every three-vertex directed graph, including self-loops, with weights in {-2,1}.
-  for (unsigned mask = 0; mask < 19683; ++mask) {
-    DirectedGraph g(3);
-    auto digits = mask;
-    for (Vertex i = 0; i < 3; ++i) {
-      for (Vertex j = 0; j < 3; ++j) {
-        const auto kind = digits % 3;
-        digits /= 3;
-        if (kind) g.add_edge(i, j, kind == 1 ? -2 : 1);
-      }
-    }
-    for (Vertex s = 0; s < 3; ++s) compare(g, s);
-  }
+  for_each_three_vertex_input(compare);
   std::mt19937_64 rng(32451);
   for (int trial = 0; trial < 1200; ++trial) {
     const Vertex n = 2 + rng() % 72, source = rng() % n;

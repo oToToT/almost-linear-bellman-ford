@@ -41,6 +41,12 @@ vertex order. Both functions return `SsspStatus::reachable_negative_cycle` with
 empty labels for a reachable negative cycle. A finite distance outside the
 signed 64-bit range raises `std::overflow_error`.
 
+Clang builds also provide `albf::checked_adaptive_sssp` and
+`albf::checked_adaptive_sssp_sparse` in `albf/checked.hpp`. Link the
+`albf_checked` target. The adaptive C++ solver proposes IDs of tight edges.
+Generated LLVM replays the original edges and computes the public answer.
+[Proof of the composed native calls](proof/entry/Hinted_Entry.thy)
+
 ## Build and test
 
 ```sh

@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-#include "albf/almost_linear.hpp"
+#include "albf/checked.hpp"
 #include "../src/solver_internal.hpp"
 
 namespace {
@@ -154,6 +154,7 @@ void sample_sparse(const std::string &family, const std::string &mode) {
   const auto verified = albf::almost_linear_bellman_ford_sparse;
   const auto reference = (time_cpp ? verified : cpp)(graph, 0).sssp;
   auto timed_solver = time_cpp ? cpp : verified;
+  if (mode == "--sample-checked") timed_solver = albf::checked_adaptive_sssp_sparse;
   if (mode == "--sample-staged") timed_solver = albf::detail::staged_sparse;
   if (mode == "--sample-local") timed_solver = albf::detail::local_sparse;
   auto solve = [&] { return timed_solver(graph, 0).sssp; };
@@ -163,7 +164,7 @@ void sample_sparse(const std::string &family, const std::string &mode) {
   const auto elapsed = std::chrono::steady_clock::now() - start;
   if (!same(reference, result.sssp)) throw std::runtime_error("timed answer differs on " + family);
   std::printf("%s %.6f", family.c_str(), std::chrono::duration<double, std::milli>(elapsed).count());
-  if (time_cpp && (family == "lattice" || family == "lattice-odd"))
+  if (time_cpp && mode != "--sample-checked" && (family == "lattice" || family == "lattice-odd"))
     std::printf(" h=%u scales=%llu", result.stats.saved_scale_bits,
                 static_cast<unsigned long long>(result.stats.integer_scales));
   std::putchar('\n');
@@ -172,12 +173,12 @@ void sample_sparse(const std::string &family, const std::string &mode) {
 } // namespace
 
 int main(int argc, char **argv) {
-  if (argc == 3 && (std::string(argv[1]) == "--sample" || std::string(argv[1]) == "--sample-cpp" || std::string(argv[1]) == "--sample-staged" || std::string(argv[1]) == "--sample-local")) {
+  if (argc == 3 && (std::string(argv[1]) == "--sample" || std::string(argv[1]) == "--sample-cpp" || std::string(argv[1]) == "--sample-staged" || std::string(argv[1]) == "--sample-local" || std::string(argv[1]) == "--sample-checked")) {
     sample_sparse(argv[2], argv[1]);
     return 0;
   }
   if (argc != 1) {
-    std::fprintf(stderr, "usage: benchmark_verified_solver [--sample|--sample-cpp|--sample-staged|--sample-local spoked|large|priced|cycle|dag|ordered|lattice|lattice-odd]\n");
+    std::fprintf(stderr, "usage: benchmark_verified_solver [--sample|--sample-cpp|--sample-staged|--sample-local|--sample-checked spoked|large|priced|cycle|dag|ordered|lattice|lattice-odd]\n");
     return 2;
   }
   compare("spoked chain", spoked_chain(4'096));

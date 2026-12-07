@@ -71,6 +71,10 @@ if(ALBF_VERIFIED)
     target_compile_definitions(albf_reference PRIVATE ALBF_USE_VERIFIED=1)
     target_link_libraries(albf_reference PUBLIC albf)
     albf_enable_warnings(albf_reference)
+
+    add_library(albf_checked src/checked.cpp)
+    target_link_libraries(albf_checked PUBLIC albf_reference)
+    albf_enable_warnings(albf_checked)
 else()
     # Without Clang the public functions run the hand-written C++ solver.
     target_sources(albf PRIVATE src/almost_linear.cpp)
@@ -100,7 +104,7 @@ if(BUILD_TESTING)
         target_include_directories(albf_kernels PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/proof/generated")
 
         add_executable(benchmark_verified_solver EXCLUDE_FROM_ALL tests/benchmark_verified_solver.cpp)
-        target_link_libraries(benchmark_verified_solver PRIVATE albf_reference)
+        target_link_libraries(benchmark_verified_solver PRIVATE albf_checked)
         albf_enable_warnings(benchmark_verified_solver)
 
         add_executable(benchmark_verified_probe EXCLUDE_FROM_ALL tests/benchmark_verified_probe.cpp)
@@ -140,7 +144,7 @@ if(BUILD_TESTING)
         add_test(NAME verified_test COMMAND verified_test)
 
         add_executable(verified_solver_test tests/verified_solver_test.cpp)
-        target_link_libraries(verified_solver_test PRIVATE albf_reference)
+        target_link_libraries(verified_solver_test PRIVATE albf_checked)
         albf_enable_warnings(verified_solver_test)
         add_test(NAME verified_solver_test COMMAND verified_solver_test)
     endif()

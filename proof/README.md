@@ -179,6 +179,15 @@ poly --script tests/staged_sml.ML
 correctness theorem covers every valid finite edge list. The signed 64-bit
 local export also checks the overflow status. [Generated staged Standard ML](generated/staged_sssp.ML)
 
+The optional native `albf_checked` library passes IDs from the adaptive C++
+solver to `albf_hint_fill` and then to the sparse or dense generated entry.
+For every sequence of unsigned IDs the resulting walks and distances are
+exactly those of the original graph. The composed triples account for the
+gather, both function calls, the native entry and its output store. A parent-before-child order of
+tight tree edges gives a linear sparse check when all outgoing candidate sums
+fit. The standalone C++ computation of the proposal has a separate cost.
+[Edge-order and cost proof](residue_llvm/Proposed_Order.thy) · [Native composition](entry/Hinted_Entry.thy)
+
 ## Where to find things
 
 | Directory | Session | What it holds |

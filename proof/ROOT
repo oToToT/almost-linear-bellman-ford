@@ -141,8 +141,9 @@ session ALBF_Entry in entry = ALBF_Top +
     ALBF_Spec
     ALBF_Math
     ALBF_Verified
+    ALBF_Residue_LLVM
   theories
-    Entry
+    Hinted_Entry
 
 session ALBF_Staged in staged = ALBF_Verified +
   description "
