@@ -1435,13 +1435,46 @@ Either the child mass drops to at most seven eighths of the parent mass
 or its diameter parameter halves. Thus $M(P)+d$ decreases strictly on
 every nonempty recursive call. Induction gives a total charge of at most
 $3\cdot800544\,M(P)L^2$ (\isa{staged\_recursive\_work}).
-This is a theorem about the computed all-staged recursion. The theorem
-\isa{execution\_work} separately sums supplied local bills over the
-correction trees visited by the unbounded scaling loop. The paper supplies
-the implementation-level charging argument. The generated LLVM proof in
-\cref{sec:verification} covers the local solver. A machine-checked refinement
-from the complete adaptive recursion and mutable search workspace to those
-local bills remains open.
+To connect this accounting to returned labels, we found that a flat child
+list loses the order and widths of the intermediate merges. We kept an
+ordered tree of merge operations in the restart result. Replaying the
+peeling stages from the inside out puts an out-pad before the residual
+and an in-pad after it. The leaves of this tree agree as a multiset with
+the child requests in the cost recurrence (\isa{produced\_layout}).
+Each successful child supplies prices on its own vertices. Induction over
+the merge tree proves feasibility on the parent, and induction over
+$M(P)+d$ then proves that a restricted call reaches a successful return
+(\isa{computed\_region\_solver}). Both proofs use the actual Gauss--Seidel
+passes and the CSR merge.
+
+The public HOL program \isa{staged\_public} uses this recursion at
+every nonterminal split. Set $L=\max\{256,\bits(V)\}$, which permits a
+stage index even on a small input, and $Q=\lfloor\sqrt L\rfloor$. The
+constant floor on $L$ preserves $L=O(\log(2+V))$. To remove the weight
+range from preprocessing, run the existing DFS on the same endpoints
+with all weights set to zero. Use the discovery order to name the
+reachable vertices and put the original minimum parallel weight back
+on each compact arc. Every original walk projects to a compact walk of
+no greater weight, and each compact walk lifts back at no greater cost.
+The equivalence covers negative cycles and finite minima
+(\isa{cycle\_transfer}, \isa{distance\_transfer}).
+
+For every finite edge list with valid endpoints and source,
+\isa{staged\_public\_correct} proves termination with exactly the
+reachable negative-cycle status or the signed distances and unreachable
+vertices. The graph size and all weights and distances are unbounded.
+The theorem \isa{all\_scale\_bills} sums the actual plans' charges over
+the correction inputs visited by scaling, including a final failed
+correction. Its bound is zero on the direct branch and otherwise at most
+\[
+  3\cdot800544\,V L^2\bigl(\log_2(kW)+3-h\bigr),
+\]
+where $k$ is the compact vertex count, $W\ge1$ bounds the negative edge
+magnitude, and $h$ is the number of saved bits defined below. This
+formalizes the recursive and scaling sums. The word-operation analysis
+above supplies the costs of the mutable radix queue and shared search
+workspace. The Isabelle instruction theorem for the local LLVM solver
+and these stage bills have different cost models.
 
 \subsection{Saving scaling rounds with endpoint residues}
 \label{sec:residue}
@@ -1965,8 +1998,10 @@ $2k(2^j-1)$. Together with feasibility on every outgoing arc, this proves
 the storage and nonnegativity preconditions of the generated heap for the
 actual retained price (\isa{retained\_dpre}). Its LLVM Hoare triple now
 implies that decoding the returned labels yields the original distances.
-The masked subtraction has its own three-instruction refinement
-(\isa{recover\_word\_llvm}).
+The masked subtraction has its own three-instruction refinement.
+The actual scanned representatives lie in $[0,2^H)$, and a shortest
+reduced path needs fewer than $k$ edges. These two facts certify the
+signed arithmetic premises at each vertex (\isa{vertex\_recovery\_llvm}).
 
 \paragraph{Costs.}
 Framework specifications state exact costs for each of the 37 kinds of
@@ -2057,9 +2092,9 @@ Session & Theories & Lines & Lemmas & Content\\
 Behind \cref{thm:verified} & 82 & 36{,}525 & 1{,}326 & \\
 \midrule
 \isa{ALBF\_Staged} & 30 & 5{,}038 & 200 & staged construction and reconstruction\\
-\isa{ALBF\_Adaptive} & 5 & 714 & 18 & computed staged recursion and accounting\\
+\isa{ALBF\_Adaptive} & 17 & 2{,}040 & 67 & unbounded public staged solver and costs\\
 \isa{ALBF\_Residue} & 11 & 1{,}380 & 63 & signed residue SSSP and ML export\\
-\isa{ALBF\_Residue\_LLVM} & 3 & 162 & 5 & residue heap and signed recovery to LLVM\\
+\isa{ALBF\_Residue\_LLVM} & 4 & 256 & 8 & residue heap and signed recovery to LLVM\\
 \isa{ALBF\_Graph\_Library} & 1 & 492 & 37 & contract and Graph Library (Isabelle2025-2)\\
 \bottomrule
 \end{tabular}
@@ -2080,11 +2115,11 @@ small cost on the others.
 
 For growing word sizes, the slow mass profile of \cref{sec:lowerbound} rules
 out a linear shell count, and charging a staged reconstruction to the split
-potential pays for the adaptive algorithm of \cref{thm:adaptive}. What remains is a
-checked cost for the mutable queue and search workspace and a refinement of
-the whole staged recursion through scaling. The public Standard ML solver
-for \cref{thm:residue} has an end-to-end functional proof, including the
-corrections it computes on modular inputs. A cycle of total
+potential pays for the adaptive algorithm of \cref{thm:adaptive}. Isabelle now checks the all-staged recursion from the original unbounded
+edge list through scaling and signed recovery. The remaining implementation
+proof concerns the cost of its mutable workspace and the refinement of the
+handwritten fast path. The public Standard ML solver checks the local
+recursion with endpoint residues. A cycle of total
 weight $-1$ limits this route to a uniform improvement. Three further
 questions are open.
 The measurements of \cref{sec:experiments} suggest charging each merge round

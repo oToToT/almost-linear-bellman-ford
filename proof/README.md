@@ -118,9 +118,13 @@ The short local split can exhaust its shells as the word size grows.
 The C++ solver then discards the attempt and runs the staged constructor.
 The two constructors may be mixed in one recursion. Section 6 of the
 paper proves a deterministic O(V log²(2+V)) word-operation bound per
-scale, including failed attempts. The sessions `ALBF_Staged` and `ALBF_Adaptive` check the
-following components. Refining the complete adaptive branch to LLVM with
-an instruction bound remains open. [Paper](../paper/paper.pdf)
+scale, including failed attempts. Isabelle proves the public all-staged algorithm on arbitrary integer
+weights and graph sizes. `staged_public_correct` covers coalescing, signed
+distances, unreachable vertices and reachable negative cycles.
+`all_scale_bills` sums the computed stage charges on the correction inputs
+actually visited. The C++ radix queue and mutable workspace still need
+an instruction-level refinement to attach this bound to that binary.
+[Paper](../paper/paper.pdf)
 
 | Theories | What they prove |
 |---|---|
