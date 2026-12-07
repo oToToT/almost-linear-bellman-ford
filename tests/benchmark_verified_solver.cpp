@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "albf/almost_linear.hpp"
+#include "../src/solver_internal.hpp"
 
 namespace {
 
@@ -122,7 +123,21 @@ albf::DirectedGraph with_cycle(std::size_t n, unsigned seed) {
   return g;
 }
 
+// The odd self-loop changes the lattice but cannot change a shortest path.
+albf::DirectedGraph residue_chain(bool odd) {
+  constexpr albf::Weight n = 16384, gap = 4 * n;
+  albf::DirectedGraph g(n);
+  for (albf::Weight v = n - 1; v > 0; --v) g.add_edge(0, v, gap - v);
+  for (int parity : {0, 1})
+    for (albf::Weight v = n - 1; v > 0; --v)
+      if ((v & 1) == parity) g.add_edge(v - 1, v, -1);
+  for (albf::Weight v = 1; v < n; ++v) g.add_edge(v, v - 1, 1);
+  g.add_edge(n - 1, n - 1, gap + odd);
+  return g;
+}
+
 albf::DirectedGraph sample_graph(const std::string &family) {
+  if (family == "lattice" || family == "lattice-odd") return residue_chain(family == "lattice-odd");
   if (family == "spoked") return spoked_chain(16'384);
   if (family == "large") return spoked_chain(262'144);
   if (family == "priced") return priced_random(20'000, 100'000, 1);
@@ -132,30 +147,37 @@ albf::DirectedGraph sample_graph(const std::string &family) {
   throw std::invalid_argument("unknown sample family " + family);
 }
 
-void sample_sparse(const std::string &family, bool time_cpp) {
+void sample_sparse(const std::string &family, const std::string &mode) {
   const auto graph = sample_graph(family);
+  const bool time_cpp = mode != "--sample";
   const auto cpp = albf::reference::almost_linear_bellman_ford_sparse;
   const auto verified = albf::almost_linear_bellman_ford_sparse;
   const auto reference = (time_cpp ? verified : cpp)(graph, 0).sssp;
-  const auto timed_solver = time_cpp ? cpp : verified;
+  auto timed_solver = time_cpp ? cpp : verified;
+  if (mode == "--sample-staged") timed_solver = albf::detail::staged_sparse;
+  if (mode == "--sample-local") timed_solver = albf::detail::local_sparse;
   auto solve = [&] { return timed_solver(graph, 0).sssp; };
   if (!same(reference, solve())) throw std::runtime_error("warmup differs on " + family);
   const auto start = std::chrono::steady_clock::now();
-  const auto out = solve();
+  const auto result = timed_solver(graph, 0);
   const auto elapsed = std::chrono::steady_clock::now() - start;
-  if (!same(reference, out)) throw std::runtime_error("timed answer differs on " + family);
-  std::printf("%s %.6f\n", family.c_str(), std::chrono::duration<double, std::milli>(elapsed).count());
+  if (!same(reference, result.sssp)) throw std::runtime_error("timed answer differs on " + family);
+  std::printf("%s %.6f", family.c_str(), std::chrono::duration<double, std::milli>(elapsed).count());
+  if (time_cpp && (family == "lattice" || family == "lattice-odd"))
+    std::printf(" h=%u scales=%llu", result.stats.saved_scale_bits,
+                static_cast<unsigned long long>(result.stats.integer_scales));
+  std::putchar('\n');
 }
 
 } // namespace
 
 int main(int argc, char **argv) {
-  if (argc == 3 && (std::string(argv[1]) == "--sample" || std::string(argv[1]) == "--sample-cpp")) {
-    sample_sparse(argv[2], std::string(argv[1]) == "--sample-cpp");
+  if (argc == 3 && (std::string(argv[1]) == "--sample" || std::string(argv[1]) == "--sample-cpp" || std::string(argv[1]) == "--sample-staged" || std::string(argv[1]) == "--sample-local")) {
+    sample_sparse(argv[2], argv[1]);
     return 0;
   }
   if (argc != 1) {
-    std::fprintf(stderr, "usage: benchmark_verified_solver [--sample|--sample-cpp spoked|large|priced|cycle|dag|ordered]\n");
+    std::fprintf(stderr, "usage: benchmark_verified_solver [--sample|--sample-cpp|--sample-staged|--sample-local spoked|large|priced|cycle|dag|ordered|lattice|lattice-odd]\n");
     return 2;
   }
   compare("spoked chain", spoked_chain(4'096));

@@ -112,22 +112,32 @@ threshold. At the public word width, L ≤ 64, so the heavy search's 384L
 shells suffice for both. This choice removes the nested logarithm from the
 per-scale credit bound. [Light-shell proof](math/Shell_Model.thy)
 
-The separate `ALBF_Staged` session checks width-sensitive reconstruction
-using the generated region merge, the staged peeling and restart inequalities,
-and the budgeted ball search with arbitrary equal-key choices. The theorem
-`product_tree_budget` derives a per-scale quadratic logarithm from
-conservation of the existing split potential and the child work charges.
-The residual divider computes its covers using two budgeted CSR searches.
-The sum of the allowances across all candidates in a local division is at
-most 34 times its input mass. The final incidence mass is at most 143/128
-of the initial residual mass. The stage reconstruction proof charges the
-rounds spent on all peeling stages and the residual to the children returned.
-The checked outer loop terminates within 2^τ attempts. Both its small-piece
-and heavy-center outcomes preserve the original split potential.
-A separate lower bound constructs integer mass sequences with Ω(L log L)
-failed shell tests. The general word-RAM target still needs a costed
-implementation of the staged construction and its integration into scaling.
-[Derivation and reconstruction benchmark](../docs/staged-reconstruction.md)
+## Adaptive splitting on a growing-word RAM
+
+The short local split can exhaust its shells as the word size grows.
+The C++ solver then discards the attempt and runs the staged constructor.
+The two constructors may be mixed in one recursion. Section 6 of the
+paper proves a deterministic O(V log²(2+V)) word-operation bound per
+scale, including failed attempts. The sessions `ALBF_Staged` and `ALBF_Adaptive` check the
+following components. Refining the complete adaptive branch to LLVM with
+an instruction bound remains open. [Paper](../paper/paper.pdf)
+
+| Theories | What they prove |
+|---|---|
+| `adaptive/Adaptive_Driver`, `Adaptive_Frontier` | Both outcomes of the computed restart driver, including ambient searches, and the sizes, credits and potential of the actual recursive children. |
+| `adaptive/Word_Scaling` | The scale loop with no bound on word size, its correction contract, and a cost bound from local bills for visited nodes. |
+| `adaptive/Dyadic_Certificate`, `Residue_Scaling` | The largest accepted dyadic modulus, its scan count, negative-cycle preservation and exact signed distance recovery. |
+| `adaptive/Adaptive_SSSP` | The computed modulus equals the common modulus of source-walk differences. The scaling reduction gives the original distance specification given a restricted-correction solver. The direct Dijkstra case requires no corrections. |
+| `adaptive/Adaptive_Work` | The per-parent cost of a discarded local attempt can be added throughout the recursion within the quadratic-logarithmic budget. |
+| `Shell_Limit` | A sequence of ball masses on which L(log₂ L − 3) shell tests fail. |
+| `Reconstruction_Potential`, `Staged_Merge` | The decrease of the split potential pays for merges at several widths (`product_tree_budget`). |
+| `Peeling`, `Peel_Padding`, `Stage_Radii`, `Peel_Cursor` | Peeling in stages with integer radii, and the cost of the generated shell cursor. |
+| `Residual`, `Residual_Price`, `Budgeted_Divider`, `Center_Doubling`, `Fixed_Shells`, `Local_Division`, `Trace_Divider`, `Budgeted_Trials`, `Queue_Traces` | The residual cover and the budgets of its searches. |
+| `Restart_Driver`, `Restart_Scans`, `Ambient_Heavy`, `Stage_Conservation` | The restart driver returns within 2^τ attempts, and both of its outcomes conserve the potential. |
+| `Stage_Accounting`, `Reconstruction_Work`, `Completed_Work` | The total work of the searches, the center scans and the merge rounds (`computed_small_work`). |
+| `Radix_Search`, `Radix_Encoding`, `Radix_Work`, `Queue_Work`, `Ball_Queue` | A monotone radix queue for the ball searches and its amortized cost. |
+| `Staged_LLVM` | The generated merge applied to a padded cover (`padded_region_into_correct`). |
+| `Ordered_Cuts` | The cuts that one scan finds in a fixed vertex order (`scan_padded`). |
 
 ## Where to find things
 
@@ -139,6 +149,7 @@ implementation of the staged construction and its integration into scaling.
 | `solver/` | `ALBF_Solver` | The split of a piece and the recursion, in LLVM. |
 | `top/` | `ALBF_Top` | The scaling loop, the solver on the compact graph with its total cost (`albf_solve_credits`), and the dense output. |
 | `entry/` | `ALBF_Entry` | The input checks, the two entry theorems and the export. |
+| `adaptive/` | `ALBF_Adaptive` | Word-independent scaling and adaptive accounting. |
 | `staged/` | `ALBF_Staged` | Padded reconstruction, ordered cuts and stage budgets. |
 | `generated/` | | The LLVM IR that the build writes. |
 | `graph_library/` | `ALBF_Graph_Library` | The contract compared with the Isabelle Graph Library, in a separate Isabelle2025-2 build. |

@@ -152,3 +152,9 @@ session ALBF_Staged in staged = ALBF_Verified +
   options [browser_info = false]
   sessions ALBF_Math
   theories Shell_Limit Staged_Merge Ordered_Cuts Peeling Peel_Padding Stage_Radii Residual Radix_Search Ball_Queue Staged_LLVM
+
+session ALBF_Adaptive in adaptive = ALBF_Staged +
+  description "Deterministic short-shell fallback, work certificates and unbounded scaling."
+  options [browser_info = false]
+  sessions ALBF_Math
+  theories Adaptive_Frontier Adaptive_SSSP

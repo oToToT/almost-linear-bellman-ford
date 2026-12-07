@@ -1,5 +1,6 @@
 #include "albf/almost_linear.hpp"
 #include "ball_radix_queue.hpp"
+#include "solver_internal.hpp"
 
 #include <iostream>
 #include <limits>
@@ -7,7 +8,11 @@
 #include <set>
 #include <stdexcept>
 
-namespace albf::detail { void verify_integer_overlap_for_testing(); }
+namespace albf::detail {
+void verify_integer_overlap_for_testing();
+void verify_stages_for_testing();
+void verify_residue_scaling_for_testing();
+}
 
 namespace {
 using namespace albf;
@@ -86,6 +91,18 @@ void differential() {
       g.add_edge(e.to, e.from, -e.weight - 1);
     }
     compare(g, source);
+    const auto oracle = bellman_ford(g, source);
+    const auto staged = detail::staged_sparse(g, source).sssp;
+    check(staged.status == oracle.status, "eager staged cycle status differs");
+    std::size_t i = 0;
+    if (oracle.status == SsspStatus::success)
+      for (Vertex v = 0; v < n; ++v) {
+        if (oracle.distance[v].kind != DistanceKind::finite) continue;
+        check(i < staged.distance.size() && staged.distance[i].vertex == v &&
+              staged.distance[i].distance == oracle.distance[v].value, "eager staged distance differs");
+        ++i;
+      }
+    check(i == staged.distance.size(), "extra labels from eager staged solve");
   }
 }
 
@@ -172,7 +189,7 @@ void bounded_scans() {
   g.add_edge(3, 0, -1);
   auto stats = compare(g, 2);
   check(!stats.alternating_scan_solved && stats.alternating_passes == 3 &&
-        stats.ordered_scan_solved && stats.edge_scans > 3 * g.edge_count(),
+        stats.queue_scan_solved && stats.edge_scans == 3 * g.edge_count() + g.edge_count(),
         "uncertified third pass or missing fallback work");
 
   DirectedGraph easy(4);
@@ -282,6 +299,8 @@ void wide_and_sparse() {
 int main() {
   try {
     albf::detail::verify_integer_overlap_for_testing();
+    albf::detail::verify_stages_for_testing();
+    albf::detail::verify_residue_scaling_for_testing();
     radix_records();
     baseline_schedules();
     bounded_scans();

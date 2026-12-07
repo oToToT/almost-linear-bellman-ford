@@ -1,5 +1,5 @@
 {
-  description = "Almost-linear Bellman-Ford: pinned helpers for the proof toolchain (proof/README.md)";
+  description = "Almost-linear Bellman-Ford: pinned helpers for the proof toolchain and the paper";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 
@@ -13,10 +13,11 @@
         # Isabelle2022 bundles veriT 2021.06.2-rmx for x86-64 only on macOS.
         # nixpkgs builds the same release natively for every platform above.
         verit = pkgs.verit;
-        # LaTeX for the paper (paper/build.sh).
+        # LaTeX for the paper (paper/build.sh): Libertine fonts, biblatex with biber.
         tex = pkgs.texliveSmall.withPackages (ps: with ps; [
-          latexmk natbib cleveref enumitem booktabs microtype xcolor mathtools
-          algorithms algorithmicx
+          latexmk biblatex biber csquotes cleveref booktabs microtype xcolor mathtools
+          libertine newtx inconsolata fontaxes mweights kastrup parskip xurl
+          algorithm2e ifoddpage relsize pgf
         ]);
       });
     };

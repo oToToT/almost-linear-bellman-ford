@@ -1,27 +1,67 @@
-\documentclass[11pt,letterpaper]{article}
-
-\usepackage[T1]{fontenc}
+\documentclass[11pt]{article}
+% Formatting follows arXiv:2611.34911: Libertine, one-inch margins, a title
+% page with the abstract, a table of contents and alphabetic citations.
+\usepackage{amsmath,amssymb,amsfonts,amsthm,mathtools}
 \usepackage[utf8]{inputenc}
-\usepackage{lmodern}
+\usepackage[T1]{fontenc}
+\usepackage[tt=false,type1=true]{libertine}
+\usepackage[varqu]{zi4}
+\usepackage[libertine]{newtxmath}
 \usepackage[margin=1in]{geometry}
-\usepackage{amsmath,amssymb,amsthm,mathtools}
-\usepackage{booktabs}
-\usepackage{microtype}
-\usepackage{xcolor}
-\usepackage{enumitem}
-\usepackage{algorithm}
-\usepackage{algpseudocode}
-\usepackage[numbers,sort&compress]{natbib}
-\usepackage[colorlinks,linkcolor=blue!50!black,citecolor=green!35!black,urlcolor=blue!50!black]{hyperref}
-\usepackage[capitalise,noabbrev]{cleveref}
+\usepackage{microtype,parskip}
+\usepackage{graphicx,xcolor}
+\usepackage{booktabs,array}
 
-\newtheorem{theorem}{Theorem}[section]
-\newtheorem{lemma}[theorem]{Lemma}
-\newtheorem{corollary}[theorem]{Corollary}
+\usepackage[ruled,vlined]{algorithm2e}
+\SetAlgoNoLine
+\DontPrintSemicolon
+\LinesNumbered
+\SetKwComment{Comment}{\textcolor{blue}{// }}{}
+\newcommand{\cmt}[1]{\Comment*[r]{\textcolor{blue}{#1}}}
+\SetKwInput{KwIn}{Input}
+\SetKwInput{KwOut}{Output}
+\SetKw{Return}{return}
+\SetKwProg{Fn}{Function}{}{}
+
+\usepackage{subcaption}
+\captionsetup{subrefformat=parens}
+
+\definecolor{ForestGreen}{rgb}{0.1333,0.5451,0.1333}
+\definecolor{DarkRed}{rgb}{0.65,0,0}
+\definecolor{LinkBlue}{rgb}{0.0,0.22,0.52}
+\usepackage[bookmarks=true]{hyperref}
+\hypersetup{
+    colorlinks=true,
+    linkcolor=DarkRed,
+    urlcolor=LinkBlue,
+    citecolor=ForestGreen,
+    linktocpage=true,
+    bookmarksopen=true,
+    bookmarksnumbered=true
+}
+\usepackage[nameinlink,capitalise,noabbrev]{cleveref}
+\usepackage{csquotes}
+\usepackage[style=alphabetic,natbib=true,maxalphanames=3,minalphanames=3,maxbibnames=99,maxcitenames=3]{biblatex}
+\addbibresource{refs.bib}
+
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
+\usepackage{xurl}
+\urlstyle{same}
+\setcounter{tocdepth}{2}
+\setlength{\emergencystretch}{2em}
+
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}
+\newtheorem{corollary}{Corollary}[section]
+\newtheorem{lemma}[corollary]{Lemma}
+\newtheorem*{thmformal}{\Cref{thm:verified}, formal statement}
 \theoremstyle{definition}
-\newtheorem{definition}[theorem]{Definition}
+\newtheorem{definition}[corollary]{Definition}
+\crefname{algocf}{Algorithm}{Algorithms}
+\Crefname{algocf}{Algorithm}{Algorithms}
 
-\newcommand{\isa}[1]{\texttt{#1}}
+\newcommand{\isa}[1]{\textup{\texttt{#1}}}
 \newcommand{\bits}{\operatorname{bits}}
 \newcommand{\pos}[1]{#1^{+}}
 \newcommand{\vol}{\operatorname{vol}}
@@ -29,83 +69,95 @@
 \newcommand{\NegCycle}{\proc{NegativeCycle}}
 \newcommand{\Overflow}{\proc{Overflow}}
 \newcommand{\Dist}{\proc{Distances}}
-\newcommand{\albf}{\textsf{albf}}
-\newcommand{\formal}[1]{\hfill{\small(Isabelle: \isa{#1})}}
 
+\hypersetup{pdftitle={Negative-Weight Shortest Paths in Near-Linear Time: Simple, Deterministic, and Verified},pdfauthor={Tommy Chiang}}
 \title{Negative-Weight Shortest Paths in Near-Linear Time:\\ Simple, Deterministic, and Verified}
 \author{Tommy Chiang}
 \date{}
-\hypersetup{pdftitle={Negative-Weight Shortest Paths in Near-Linear Time: Simple, Deterministic, and Verified},pdfauthor={Tommy Chiang}}
 
 \begin{document}
 \maketitle
-
 \begin{abstract}
 We give a deterministic algorithm for single-source shortest paths in directed
-graphs with integer weights at least $-W$. Its scaling step uses one potential
-to handle negative cycles, and its ordered merge uses Dial's buckets and
-Bellman--Ford sweeps. With a growing word size, the local decomposition gives
-$O(n+m\log^2 n\log\log n\log(nW))$ time. For the signed 64-bit implementation,
-we prove a sharper bound down to the generated LLVM instructions:
-$O(n+(m+1)\log^2(2+m))$ for dense output and the same bound without the
-additive $n$ for sparse output. A dyadic growth argument lets both ball
-searches use the same shell limit. Throughout the supported range this
-matches the graph-size dependence of Duong's bound on simple graphs. Our
-interface returns exact distances, overflow, or reachable negative-cycle status.
+graphs with $n$ vertices, $m$ edges and integer weights at least $-W$,
+together with a machine-checked proof that an implementation of it is correct
+and fast. On a word RAM the algorithm runs in
+$O(n+m\log^2 n\log\log n\cdot\log(nW))$ time. It is a variant of a recent
+algorithm of Duong. It keeps his decomposition of a vertex set and replaces
+the merge of the recursive answers, the scaling step and the integer priority
+queue by simpler parts. Apart from bit scaling, it uses only Bellman--Ford
+passes, Dijkstra's algorithm with a binary heap, Dial's bucket queue and ball
+growing.
 
-An input-order certificate gives linear work on eligible topologically
-ordered DAGs. On one 200{,}000-edge DAG it reduces the verified sparse solve
-from 31.11 to 0.54 milliseconds. The same arcs in their original order take
-44.25 milliseconds, compared with 43.66 previously.
+The implementation is LLVM code generated from a proof in Isabelle. For every
+input with signed 64-bit weights, malformed input included, the proof shows
+that the code returns the exact distances, reports a negative cycle reachable
+from the source, or reports that a distance overflows. It also bounds the
+number of executed LLVM instructions by an explicit function of the form
+$O(n+(m+1)\log^2(2+m))$, which covers all of the at most 127 scaling rounds.
+This bound has no nested logarithm: a dyadic growth argument lets both ball
+searches of the decomposition share one shell limit on every input that fits
+in a machine word.
 
-For growing word sizes we construct a mass sequence that forces
-$\Omega(L\log L)$ failed shells, where $L$ is the logarithmic graph mass.
-We therefore use the decrease of the original split potential to pay for
-reconstruction at several widths. Isabelle checks the resulting amortization,
-the restart driver, and the work counts of its small-frontier outcome.
-A complete costed implementation of this staged algorithm remains open.
+Two results go beyond the verified solver. A certificate computed by three
+passes over the input edge list makes the solver linear on acyclic graphs
+whose edges arrive in topological order. On one such graph with 200{,}000
+edges it reduces the verified solve from 31.11 to 0.54 milliseconds. For
+growing word sizes, we construct a sequence of ball masses on which
+$\Omega(L\log L)$ shell tests fail, where $L$ is the logarithm of the graph
+size, so a better shell count cannot remove the factor $\log\log n$. We
+instead charge a decomposition at several widths to the decrease of the
+potential that already bounds our recursion. Isabelle checks this
+amortization, the restart driver and the work counts of its searches. A
+deterministic variant first tries a short local split and constructs stages
+only when that attempt fails. We prove a growing-word RAM bound of
+$O(n+(m+1)\log^2(2+n)\log(2+nW))$ for this variant and implement it in C++.
+A linear-time residue test saves $h$ binary scaling rounds when walk
+weights with the same endpoints agree modulo $2^h$. On some signed,
+strongly connected graphs it removes every correction round. An end-to-end
+instruction refinement of the variant remains open.
 \end{abstract}
+\clearpage
+\tableofcontents
+\clearpage
 
 \section{Introduction}
 \label{sec:intro}
 
-Single-source shortest paths with negative edge weights is one of the oldest
-problems in algorithm design. Bellman--Ford--Moore~\cite{Bellman58,Ford56,Moore59}
-solves it in $O(mn)$ time on a graph with $n$ vertices and $m$ edges. For
-integer weights at least $-W$, the scaling algorithms of Gabow~\cite{Gabow85}
-and of Gabow and Tarjan~\cite{GabowT89} culminated in Goldberg's
-$O(m\sqrt{n}\log W)$~\cite{Goldberg95}, a bound that stood for almost three
-decades. In 2022,
+The single-source shortest paths problem with negative edge weights is one of
+the oldest problems in algorithm design. The Bellman--Ford--Moore
+algorithm~\cite{Bellman58,Ford56,Moore59} solves it in $O(mn)$ time on a graph
+with $n$ vertices and $m$ edges. For integer weights at least $-W$, the
+scaling algorithms of Gabow~\cite{Gabow85} and of Gabow and
+Tarjan~\cite{GabowT89} culminated in Goldberg's $O(m\sqrt{n}\log W)$
+bound~\cite{Goldberg95}, which stood for almost three decades. In 2022,
 Bernstein, Nanongkai and Wulff-Nilsen gave a randomized near-linear
 algorithm~\cite{BernsteinNW22}, and Chen et al.\ obtained almost-linear time
-through minimum-cost flow~\cite{ChenKLPGS22}. Many results followed: faster
-randomized algorithms~\cite{BringmannCF23,LiMR26}, deterministic near-linear
-ones~\cite{Li26,HaeuplerJS26,Duong26}, and, for real weights, a sequence of
-improvements~\cite{Fineman24,HuangJQ25,HuangJQ26,LiLRZ26,QuanrudT26} that ends,
+through minimum-cost flow~\cite{ChenKLPGS22}. Faster randomized
+algorithms~\cite{BringmannCF23,LiMR26} and deterministic near-linear
+ones~\cite{Li26,HaeuplerJS26,Duong26} followed. For real weights, a sequence
+of improvements~\cite{Fineman24,HuangJQ25,HuangJQ26,LiLRZ26,QuanrudT26} ends,
 for now, with the $m^{1+o(1)}$ randomized algorithm of Hair, Li, Li and
 Zhang~\cite{HairLLZ26}.
 
-\paragraph{In pursuit of simplicity.}
 These algorithms are far from the textbook. Bringmann, Cassis and Fischer
 observed that the nine logarithmic factors of the first near-linear algorithm
-rule it out as a practical candidate, and they reduced their
-number~\cite{BringmannCF23}. Cassis, Karrenbauer, Nusser and Rinaldi then
-engineered the algorithm of Bringmann et al.: on the hardest of their
-instances it was faster than a Goldberg--Radzik baseline by up to almost two
-orders of magnitude~\cite{CassisKNR25}. That algorithm is randomized. The deterministic
+rule it out in practice, and they reduced that number~\cite{BringmannCF23}.
+Cassis, Karrenbauer, Nusser and Rinaldi then engineered the algorithm of
+Bringmann et al.: on the hardest of their instances it was faster than a
+Goldberg--Radzik baseline by up to almost two orders of
+magnitude~\cite{CassisKNR25}. That algorithm is randomized. The deterministic
 algorithms~\cite{Li26,HaeuplerJS26,Duong26} replace its random decompositions
-by deterministic ones, and to our knowledge none of them has been implemented.
+by deterministic ones, and to our knowledge none of them had been implemented.
 
-Determinism is more than a matter of taste here. A deterministic algorithm has
-a worst-case running time that holds for every input, so the bound can be
-stated, tested and, as we show, checked by a machine. This paper asks how
-simple a deterministic near-linear algorithm can be. We measure simplicity by
-the length of a complete implementation and by whether its correctness and
-running time can be verified end to end.
+A deterministic algorithm has a worst-case running time that holds for every
+input, so the bound can be stated, tested and, as we show, checked by a
+machine. This paper asks how simple a deterministic near-linear algorithm can
+be. We measure simplicity by the length of a complete implementation and by
+whether its correctness and running time can be verified end to end.
 
-\paragraph{The word-RAM result.}
-Throughout, $\lg x=\log_2 x$, and $\log x$ stands for $\max(1,\lg x)$.
-We take $W\ge1$ to bound the magnitude of negative weights.
+Throughout, $\lg x=\log_2 x$, and $\log x$ stands for $\max(1,\lg x)$. The
+number $W\ge1$ bounds the magnitude of the negative weights.
 
 \begin{theorem}
 \label{thm:alg}
@@ -113,8 +165,10 @@ There is a deterministic algorithm that, given a directed graph with $n$
 vertices, $m$ edges and integer edge weights at least $-W$, and a source $s$,
 either computes the distance from $s$ to every vertex or reports that a
 negative cycle is reachable from $s$. It runs in
-$O(n + m\log^2 n\,\log\log n\cdot\log(nW))$ time on a word RAM whose words
-hold $n$, $m$ and the weights.
+\[
+  O\bigl(n + m\log^2 n\,\log\log n\cdot\log(nW)\bigr)
+\]
+time on a word RAM whose words hold $n$, $m$ and the weights.
 \end{theorem}
 
 Our algorithm is a variant of Duong's~\cite{Duong26}, and we want to be
@@ -123,26 +177,82 @@ decomposition, with the same thresholds, and so is the recursion around it:
 split, recurse on the pieces, merge. His analysis of the walks that a merge
 has to follow and his accounting of the recursion carry over with small
 changes. What is ours is the merge itself, which needs no integer priority
-queue, the scaling step with its single invariant, the implementation, and the
+queue, the scaling step with its single invariant, the implementation and the
 machine-checked proof.
 
-\Cref{tab:algorithms} in \cref{sec:cost} lists the bounds of earlier
-algorithms. The best published deterministic bound is Li's
-$O((m+n\log\log n)\log^3 n\log(nW))$~\cite{Li26}, and ours is smaller by a
-factor of at least $\log n/\log\log n$. A recent preprint by
-Duong~\cite{Duong26} gives $O((m+n\log\log n)\log^2 n\log(nW))$. For
-$m\ge n$, the growing-word bound of \cref{thm:alg} exceeds it by a factor of $\Theta(\min(m/n,\log\log n))$;
-the two bounds coincide up to a constant factor when $m=O(n)$, where both are
-$O(n\log^2 n\log\log n\log(nW))$. Duong's bound relies on Thorup's integer
-priority queue~\cite{Thorup04}; with a binary or Fibonacci heap instead, his
-analysis gives a bound larger than ours on sparse graphs
-(\cref{sec:cost}). The first version of his preprint claimed
-$O((m+n\log\log n)\log^2 n\log\log n\log(nW))$, which our bound improves by
-a factor of $\log\log n$ when $m=O(n)$. Among randomized algorithms, that of
-Li, Mowry and Rao~\cite{LiMR26} is faster than ours by a factor of at most
-$\log n$. Beyond the bound, we believe the appeal of our variant lies in its
-simplicity.
-\begin{itemize}[leftmargin=*]
+The second result is about a program. We wrote the algorithm in
+Isabelle/HOL~\cite{NipkowPW02}, proved it correct and fast, and generated LLVM
+code from the proof with Isabelle-LLVM with
+Time~\cite{Lammich19,HaslbeckL21,HaslbeckL22}. This framework refines programs
+in a monad with costs into LLVM code and proves Hoare triples for that code in
+a separation logic with time credits. Each executed LLVM instruction costs one
+credit of its kind.
+
+\begin{theorem}[64-bit entry points]
+\label{thm:verified}
+For every input with signed 64-bit weights and 64-bit vertex IDs, the LLVM
+code generated from our proof returns an error status if the input is
+malformed or has $2^{50}$ or more edges. Otherwise it returns the exact
+distances, reports a negative cycle reachable from the source, or reports that
+some distance does not fit in 64 bits. The dense entry point may also report
+that $n\ge2^{63}$ labels cannot be returned. On every input, the number of
+executed LLVM instructions of each kind is at most an explicit function of $n$
+and $m$. This function is $O((m+1)\log^2(2+m))$ for sparse output and
+$O(n+(m+1)\log^2(2+m))$ for dense output.
+\end{theorem}
+
+\Cref{sec:verification} gives the formal statement. The theorem has no
+premises, so it covers malformed input. Because the inputs are bounded, the
+content of the bound is its explicit constant and not its growth. The leading
+term is $C\cdot V(\lfloor\lg V\rfloor+2)^2$ with $V=3(m+1)$ and
+$C\approx1.07\times10^{16}$. The constant contains a factor of 127, the
+largest number of scaling rounds that 64-bit inputs allow, so one scaling
+round costs $O(V\log^2 V)$.
+
+Unlike the bound of \cref{thm:alg}, this one has no factor that grows like
+$\log\log n$. The reason is a sharper count for one of the two ball searches
+of the decomposition. For a graph of mass at most $2^L$, the search for a
+light shell needs at most $25L\lceil\lg L\rceil$ steps (\cref{lem:light}).
+The other search uses $384L$ steps, which is more whenever $L\le2^{15}$. On
+every input that fits in a machine word, both searches can therefore share the
+limit $384L$. The number of merge rounds is proportional to this limit, and so
+it loses its nested logarithm. In this range, the cost of a scaling round
+depends on the size of the graph as in Duong's bound, without the term
+$n\log\log n$ that his priority queue adds.
+
+Two further results go beyond the verified solver.
+
+\paragraph{An input-order certificate.}
+Before anything else, the solver makes up to three Bellman--Ford passes over
+the input edge list: forward, backward and forward again. A pass that changes
+no label certifies the labels as the distances. On an acyclic graph whose
+edges arrive grouped by tail in a topological order, the first pass computes
+the distances and the second confirms them. In this case the verified bound is
+linear: $180m+200$ instructions of each kind (\cref{thm:ordered}). On one such
+graph with 200{,}000 edges, the certificate reduces the verified solve from
+31.11 to 0.54 milliseconds. With the same edges in their original order the
+certificate fails, and the solve takes 44.25 milliseconds where it took 43.66
+before (\cref{sec:experiments}).
+
+\paragraph{Toward removing the nested logarithm.}
+On a word RAM with growing word size, the factor $\log\log n$ of
+\cref{thm:alg} remains. A better count of shells cannot remove it: we
+construct a sequence of ball masses on which $L(\lg L-3)$ consecutive shell
+tests fail (\cref{sec:lowerbound}). Duong removes the factor by decomposing at
+several widths before merging~\cite{Duong26}, and his bound relies on Thorup's
+integer priority queue~\cite{Thorup04}. We adapt his construction to our merge
+and our potential and check its amortization in Isabelle. The decrease of the
+split potential pays for merges at several widths, the restart driver
+terminates and conserves the potential, and the budgets of its searches leave
+room for a radix queue in place of Thorup's. Our adaptive algorithm tries a
+short local split first. Its cost can be charged to either kind of returned
+cover even if the entire first attempt is discarded. \Cref{thm:adaptive}
+proves the resulting word-RAM bound. The end-to-end LLVM theorem still
+concerns the local algorithm of \cref{thm:verified}.
+
+\paragraph{What makes the algorithm simple.}
+Beyond the bound, we believe the appeal of our variant lies in its simplicity.
+\begin{itemize}
 \item \emph{One invariant handles negative cycles.} Bit scaling with an extra
   $+2$ per edge makes every closed walk cost at least its number of edges in
   each round, unless the graph has a negative cycle. Bringmann et al.\ call
@@ -152,16 +262,17 @@ simplicity.
   out, and the analysis shows that no check fails otherwise.
 \item \emph{One recursive procedure.} Each scaling round calls
   $\proc{Potential}(P,d)$ once. The procedure runs a few Bellman--Ford passes
-  over $P$ (two, or $|P|$ if $|P|\le16$). If they do not settle $P$, it splits $P$ into an ordered cover by
-  growing balls, using Duong's local decomposition~\cite{Duong26}, recurses on
-  the pieces, and merges their answers.
+  over $P$ (two, or $|P|$ if $|P|\le16$). If they do not settle $P$, it splits
+  $P$ into an ordered cover by growing balls, using Duong's local
+  decomposition~\cite{Duong26}, recurses on the pieces, and merges their
+  answers.
 \item \emph{A merge by rounds.} The merge alternates two simple steps: a
   Dijkstra-like closure with Dial's bucket queue over a copy graph whose edges
   never go up in the order of the cover, and a synchronous Bellman--Ford
   sweep. A counting argument with shells, which follows Duong's bound on the
   ascents of a walk, limits the number of rounds.
-\item \emph{Elementary data structures.} Arrays, a binary heap and Dial's bucket
-  queue~\cite{Dial69}. The $n\log\log n$ terms in the bounds of
+\item \emph{Elementary data structures.} Arrays, a binary heap and Dial's
+  bucket queue~\cite{Dial69}. The $n\log\log n$ terms in the bounds of
   \cref{tab:algorithms} come from running Dijkstra's algorithm with Thorup's
   integer priority queue~\cite{Thorup04}, which we do not use. The engineered
   implementation of Cassis et al.\ also replaces it, by a
@@ -174,57 +285,169 @@ simplicity.
 \paragraph{Implementation.}
 Bernstein et al.\ offered a full implementation of their maximum-flow
 algorithm as evidence of its simplicity~\cite{BernsteinBLST25}. We do the
-same. The core of our C++ implementation uses only the standard library (\cref{sec:implementation}). To our knowledge, it is
-the first implementation of a deterministic near-linear algorithm for the
-problem.
+same. The hand-written C++ solver includes the adaptive constructor and uses only the standard
+library (\cref{sec:implementation}). To our knowledge, no deterministic
+near-linear algorithm for the problem had been implemented before.
 
 \paragraph{Verification.}
 Simplicity is hard to measure, so we offer a stronger piece of evidence: the
-algorithm is simple enough that we could prove, in Isabelle/HOL~\cite{NipkowPW02},
-that an implementation of it is correct and fast. We used Isabelle-LLVM with
-Time~\cite{Lammich19,HaslbeckL21,HaslbeckL22}, which refines programs in a
-monad with costs into LLVM code and proves Hoare triples for that code in a
-separation logic with time credits. Each executed LLVM instruction costs one
-credit.
-
-\begin{theorem}[64-bit entry points, \cref{thm:main}]
-\label{thm:verified}
-For every input with signed 64-bit weights and 64-bit vertex IDs, the LLVM
-code generated from our proof returns an error status if the input is
-malformed or has $2^{50}$ or more edges. Otherwise it returns the exact
-distances, reports a negative cycle reachable from the source, or reports that
-some distance does not fit in 64 bits. The dense entry point may also report
-that $n\ge2^{63}$ labels cannot be returned. On every input the number of
-LLVM instructions of each kind is $O((m+1)\log^2(2+m))$ for sparse output
-and $O(n+(m+1)\log^2(2+m))$ for dense output, with explicit credit functions.
-\end{theorem}
-
-The theorem has no premises, so it covers malformed input. The public bound includes at most 127 scaling rounds.
-Writing $V$ for the compact graph mass, the checked per-scale cost is
-$O(V\log^2(2+V))$. For simple graphs $m\le n^2$, so this matches the
-graph-size factor of Duong's theorem throughout the supported range and
-avoids its vertex-side $\log\log n$ on sparse reachable graphs. Duong's
-algorithm can also return a negative-cycle witness~\cite[Theorem~1.1]{Duong26}.
-The formalization exposed a gap in the original $64S$ merge-round estimate:
-a comparison walk can have positive part almost $2d$. The corrected limit
-is $128S$ (\cref{sec:correctness}). A separate inspection of the integer
-growth test yielded the smaller $S$ in \cref{lem:light}. The staged
-construction and its remaining implementation obligations appear in
-\cref{sec:staged}.
+algorithm is simple enough that we could prove \cref{thm:verified} about its
+generated code. The formal proof also changed the algorithm. It exposed a gap
+in our original estimate of the number of merge rounds, $64S$: a shortest walk
+inside a piece of diameter $d$ can have a positive part of almost $2d$, not
+$d$. The corrected limit is $128S$ (\cref{sec:correctness}).
 
 \paragraph{Practicality.}
-The constants are large. The public shell count is $384L$ for
-$L\approx\log m$, and the leading constant of the verified bound is about
-$10^{16}$. These numbers come from the analysis and say little about actual
-running times. Unlike the maximum-flow implementation of Bernstein et al.,
-which they describe as not at all practical~\cite{BernsteinBLST25}, ours is
-usable. On a negative chain that is hard for Bellman--Ford, an earlier
-version was 80 times faster than Bellman--Ford in insertion order. On easy inputs, however, a
-well-scheduled Bellman--Ford is faster (\cref{sec:experiments}).
+The constants are large. The shell count is $384L$ for $L\approx\lg m$, and
+the leading constant of the verified bound is about $10^{16}$. These numbers
+come from the analysis and say little about actual running times. Unlike the
+maximum-flow implementation of Bernstein et al., which they describe as not at
+all practical~\cite{BernsteinBLST25}, ours is usable. On a negative chain that
+is hard for Bellman--Ford, an earlier version was 80 times faster than
+Bellman--Ford in insertion order. On easy inputs, however, a well-scheduled
+Bellman--Ford is faster (\cref{sec:experiments}).
 
-\subsection{Technical overview}
+\subsection{Related Work}
+\label{sec:related}
 
-\paragraph{Scaling to restricted costs.}
+\paragraph{Negative-weight shortest paths.}
+Bernstein, Nanongkai and Wulff-Nilsen~\cite{BernsteinNW22,BernsteinNW25} gave
+the first near-linear algorithm for integer weights. Their framework combines
+Goldberg's scaling~\cite{Goldberg95} with low-diameter decompositions and the
+hybrid of Bellman--Ford and Dijkstra~\cite{DinitzI17}. Bringmann, Cassis and
+Fischer~\cite{BringmannCF23} reduced the number of logarithmic factors and
+introduced restricted graphs, and Li, Mowry and Rao~\cite{LiMR26} reduced it
+further with directed low-diameter decompositions. Chen et
+al.~\cite{ChenKLPGS22} and van den Brand et al.~\cite{BrandCKLPGSS23} solve the
+problem in almost-linear time through minimum-cost flow, the latter
+deterministically. Li~\cite{Li26} gave a deterministic near-linear algorithm
+based on deterministic padded decompositions, and Haeupler, Jiang and
+Saranurak~\cite{HaeuplerJS26} another one based on path covers.
+Duong~\cite{Duong26} improved Li's bound by a logarithmic factor with
+size-sensitive padded decompositions, which build on the trade-off of Li,
+Mowry and Rao and on Seymour's approach~\cite{Seymour95}.
+\Cref{tab:algorithms} lists the bounds.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{@{}p{6.4cm}p{7.1cm}l@{}}
+\toprule
+Algorithm & Time & \\
+\midrule
+\multicolumn{3}{@{}l}{\emph{Integer weights at least $-W$}}\\
+Goldberg~\cite{Goldberg95} & $O(m\sqrt{n}\log W)$ & det.\\
+Bernstein, Nanongkai, Wulff-Nilsen~\cite{BernsteinNW22} & $O(m\log^8 n\log W)$ & rand.\\
+Chen et al.~\cite{ChenKLPGS22} (min-cost flow) & $m^{1+o(1)}\log W$ & rand.\\
+Bringmann, Cassis, Fischer~\cite{BringmannCF23}$^\dagger$ & $O((m+n\log\log n)\log^2 n\log(nW))$ & rand.\\
+van den Brand et al.~\cite{BrandCKLPGSS23} (min-cost flow) & $m^{1+o(1)}\log W$ & det.\\
+Li, Mowry, Rao~\cite{LiMR26} & $O((m+n\log\log n)\log n\log\log n\log(nW))$ & rand.\\
+Li~\cite{Li26} & $O((m+n\log\log n)\log^3 n\log(nW))$ & det.\\
+Haeupler, Jiang, Saranurak~\cite{HaeuplerJS26} & $O(m\log^8 n\log(nW))$ & det.\\
+Duong~\cite{Duong26} (preprint) & $O((m+n\log\log n)\log^2 n\log(nW))$ & det.\\
+Local algorithm (\cref{thm:alg})$^{\dagger\ddagger}$ & $O(n+m\log^2 n\log\log n\log(nW))$ & det.\\
+Adaptive algorithm (\cref{thm:adaptive})$^\dagger$ & $O(n+(m+1)\log^2(2+n)\log(2+nW))$ & det.\\
+\midrule
+\multicolumn{3}{@{}l}{\emph{Real weights}}\\
+Bellman--Ford--Moore~\cite{Bellman58,Ford56,Moore59} & $O(mn)$ & det.\\
+Fineman~\cite{Fineman24} & $\tilde O(mn^{8/9})$ & rand.\\
+Huang, Jin, Quanrud~\cite{HuangJQ25} & $\tilde O(mn^{4/5}+n^{9/5})$ & rand.\\
+Huang, Jin, Quanrud~\cite{HuangJQ26} & $\tilde O(mn^{3/4}+m^{4/5}n)$ & rand.\\
+Li, Li, Rao, Zhang~\cite{LiLRZ26} & $O(n^{2.5}\log^{4.5}n)$ & rand.\\
+Quanrud, Tajkhorshid~\cite{QuanrudT26} & $O(mn^{0.6957})$ for $m\ge n^{1.0274}$ & rand.\\
+Hair, Li, Li, Zhang~\cite{HairLLZ26} (preprint) & $m^{1+o(1)}$ & rand.\\
+\bottomrule
+\end{tabular}
+\caption{Single-source shortest-path algorithms for negative weights, with the
+  bounds stated in their main theorems. The two minimum-cost-flow algorithms
+  solve the problem through a reduction. $^\dagger$Implemented
+  (\cite{CassisKNR25} for Bringmann et al.). $^\ddagger$Verified for 64-bit
+  inputs, where the checked bound has no factor $\log\log n$
+  (\cref{thm:verified}).}
+\label{tab:algorithms}
+\end{table}
+
+The best published deterministic bound is Li's
+$O((m+n\log\log n)\log^3 n\log(nW))$~\cite{Li26}, and the bound of
+\cref{thm:alg} is smaller by a factor of at least $\log n/\log\log n$.
+Duong's preprint~\cite{Duong26} gives $O((m+n\log\log n)\log^2 n\log(nW))$.
+For $m\ge n$, the local bound of \cref{thm:alg} exceeds it by a factor of
+$\Theta(\min(m/n,\log\log n))$, and the two coincide up to a constant factor
+when $m=O(n)$. The adaptive bound of \cref{thm:adaptive} removes Duong's
+vertex-side $\log\log n$ term and matches his leading term on denser
+graphs. His theorem additionally returns a cycle witness. The first version of his preprint claimed
+$O((m+n\log\log n)\log^2 n\log\log n\log(nW))$, which our bound improves by
+a factor of $\log\log n$ when $m=O(n)$. Among randomized algorithms, that of
+Li, Mowry and Rao~\cite{LiMR26} is faster than ours by a factor of at most
+$\log n$. \Cref{sec:comparison} compares our bound with Duong's in more
+detail.
+
+\paragraph{Relation to Duong's algorithm.}
+Our split is Duong's local decomposition~\cite[Lemma~4.9]{Duong26}: out-balls
+and in-balls, a light-shell test whose allowance grows with $\log(T/b)$, a
+heavy case with three pieces whose central piece gets half the diameter
+parameter, and an ordered cover, all with the same thresholds. The recursion
+around the split, the bound on the ascents of a walk and the accounting by a
+potential are his as well, up to small changes. Our merge and our scaling
+differ. The merge runs rounds of Dial's bucket queue on integer costs, where
+his runs the hybrid of Bellman--Ford and Dijkstra with Thorup's queue on an
+auxiliary graph with shifted potentials. The verified solver uses only the
+local split. The staged construction of \cref{sec:staged} adapts Duong's
+peeling and restart argument to our merge and potential.
+
+\paragraph{Real weights.}
+Fineman~\cite{Fineman24} broke the $O(mn)$ barrier, and Huang, Jin and
+Quanrud~\cite{HuangJQ25,HuangJQ26}, Li, Li, Rao and Zhang~\cite{LiLRZ26} and
+Quanrud and Tajkhorshid~\cite{QuanrudT26} improved the bound. Hair, Li, Li and
+Zhang~\cite{HairLLZ26} reached $m^{1+o(1)}$ by analyzing the shortcutting
+approach of Li et al.\ more precisely. Our project began as a C++
+transcription of their algorithm. We switched to integer weights because their
+running time holds with high probability, and verifying it would require a
+probabilistic analysis of running time on top of everything described here.
+
+\paragraph{Simplicity as a goal.}
+Li and Mowry~\cite{LiM24} simplified the algorithm of Bringmann et al.\ without
+improving its bound: their recursion integrates negative-cycle finding into
+the hybrid of Bellman--Ford and Dijkstra. That work was later merged
+into~\cite{LiMR26}. Bernstein, Blikstad, Li, Saranurak and
+Tu~\cite{BernsteinBLST25} argue for the simplicity of a combinatorial
+maximum-flow algorithm by implementing it in full. We follow their example and
+add a machine-checked proof.
+
+\paragraph{Verified graph algorithms and verified running times.}
+Shortest-path algorithms verified in Isabelle include Dijkstra's
+algorithm~\cite{NordhoffL12} and the Floyd--Warshall
+algorithm~\cite{WimmerL17}. Bellman--Ford has been verified in Isabelle as a
+dynamic program~\cite{WimmerHN18}, with path reconstruction as part of the
+analysis of capacity scaling~\cite{AbdulazizA26}, and in the Isabelle Graph
+Library~\cite{AbdulazizALR26}. Outside Isabelle it has been verified in
+Why3~\cite{TakeiF-Why3BF} and PVS~\cite{ConradD24}, and a parallel GPU version
+in VerCors~\cite{SafariOH21}. Network-flow algorithms have been verified down
+to efficient code~\cite{LammichS16,LammichS19}, and the capacity-scaling
+algorithms for minimum-cost flow have been formally
+analyzed~\cite{AbdulazizA24}. Nipkow, Eberl and Haslbeck survey verified
+textbook algorithms and their running times~\cite{NipkowEH20}. Time credits in
+separation logic go back to Atkey~\cite{Atkey11}. Chargu\'eraud and Pottier
+used them to verify the amortized complexity of
+union-find~\cite{ChargueraudP19}, and Gu\'eneau, Chargu\'eraud and Pottier
+formalized asymptotic complexity claims for programs~\cite{GueneauCP18}.
+Isabelle-LLVM with Time~\cite{HaslbeckL19,HaslbeckL21,HaslbeckL22,Haslbeck21}
+brings such reasoning to LLVM code. It has been used for sorting
+algorithms~\cite{HaslbeckL21}, and Isabelle-LLVM without time underlies
+verified sorting~\cite{Lammich20} and the verified SAT solver
+IsaSAT~\cite{FleuryL23}.
+
+\paragraph{Certifying algorithms.}
+A certifying solver~\cite{McConnellMNS11} would return either a negative cycle
+or a feasible potential with a shortest-path tree, and a small verified
+checker could validate the answer. This establishes the correctness of each
+answer but says nothing about running time, which is the point of a
+near-linear algorithm.
+
+\subsection{Technical Overview}
+\label{sec:overview}
+
+\paragraph{Which property of the costs does the algorithm need?}
 We process the bits of the weights from the most significant one, as in
 Goldberg's algorithm~\cite{Goldberg95}. After multiplying the weights by
 $2^\sigma>2k$, where $k\le n$ is the number of vertices that the source
@@ -237,44 +460,67 @@ about the costs. It implies that inside a set of weak diameter $d$, a shortest
 walk has fewer than $d$ edges and therefore a positive part below $2d$
 (\cref{lem:short}).
 
-\paragraph{Decomposing by ball growing.}
+\paragraph{How is a piece split?}
 $\proc{Potential}(P,d)$ computes a feasible potential for the costs inside a
 set $P$ of weak diameter at most $d$. If two Bellman--Ford passes do not
-settle $P$, the procedure splits $P$ into an ordered cover by growing out-balls
-and in-balls with Dijkstra's algorithm. It looks for a \emph{light shell},
-whose mass is small compared with the ball inside it, where the allowed mass
+settle $P$, the procedure splits $P$ into an ordered cover by growing
+out-balls and in-balls with Dijkstra's algorithm. It looks for a \emph{light
+shell}, whose mass is small compared with the ball inside it. The allowed mass
 grows with $\log(T/b)$ for a ball of mass $b$ in a piece of mass $T$, the
 size-sensitive trade-off of Li, Mowry and Rao~\cite{LiMR26}. This split is the
 local decomposition of Duong~\cite[Lemma~4.9]{Duong26}, with the same
-thresholds, and we claim no novelty for it. A light shell cuts off a small piece. If no light shell
-exists on either side of a center, the center has heavy balls on both sides,
-and the piece is cut into three parts, one of which has half the diameter
-parameter.
+thresholds, and we claim no novelty for it. A light shell cuts off a small
+piece. If no light shell exists on either side of a center, the center has
+heavy balls on both sides, and the piece is cut into three parts, one of which
+has half the diameter parameter (\cref{fig:split}).
 
-\paragraph{Merging by rounds.}
+\paragraph{How are the answers merged?}
 Given feasible potentials for the pieces of an ordered cover, we need one for
-$P$. Walks that stay in pieces of non-increasing order are easy: a copy graph
+$P$. Walks that stay in pieces of non-increasing order are easy. A copy graph
 with one copy of each vertex per piece and suitable offsets turns them into
 walks with non-negative lengths, which one pass of Dial's bucket queue
 handles. The difficulty is an edge that goes up in the order. Our merge
 handles such edges one round at a time: each round computes the best walks
-whose pieces do not go up, then crosses one more edge with a Bellman--Ford
+whose pieces do not go up, and then crosses one more edge with a Bellman--Ford
 sweep. Because the cover comes from ball growing, a walk that goes up must
 cross a whole shell, which costs $d/(64S)$ of positive part. A shortest walk
 has positive part below $2d$, so $128S$ rounds suffice.
 
-\paragraph{Cost.}
+\paragraph{Where does the time go?}
 With budget doubling, the ball searches of a split cost $O(x\log x)$ on a
 piece of volume $x$, and a merge round costs time linear in the volume. The
 potential $\Phi(x,d)=x(1+\lg x/(12L))(1+\lg d/(96L))$ of a call does not
 increase from a parent to its children, so each level of the recursion has
-total volume $O(m)$. The recursion has depth $O(\log n)$. A round therefore
-costs $O(m\log^2 n)$ for the splits and $O(m\log n\cdot S)=O(m\log^2 n\log\log n)$
-for the merges with growing word size. For the public shell count $S=384L$, both totals are $O(m\log^2 n)$.
+total volume $O(m)$. The recursion has depth $O(\log n)$. A scaling round
+therefore costs $O(m\log^2 n)$ for the splits and $O(m\log n\cdot S)$ for the
+merges. On a word RAM, $S=\Theta(\log n\log\log n)$, which gives
+\cref{thm:alg}. On 64-bit inputs, $S=384L$, and both totals are
+$O(m\log^2 n)$.
+
+\paragraph{Why does one shell limit suffice on 64-bit inputs?}
+A failed light test means that the ball grew by more than a fraction
+$h/(24L)$ of its mass, where $h$ is the number of bits by which the ball is
+still smaller than its piece. While this deficit is at least $h$, the ball
+doubles every $24L/h+1$ tests, so $25L$ tests halve an upper bound of $2h$ on
+the deficit. Halving the bound from $L$ down to one takes $\lceil\lg L\rceil$
+such phases. The heavy search needs $384L$ shells for a different reason, a
+pigeonhole argument, and $25\lceil\lg L\rceil\le384$ for $L\le2^{15}$.
+
+\paragraph{Why does the nested logarithm not go away by itself?}
+The phases above are not an artifact of the proof. A mass sequence that
+doubles $h$ times in $L$ equal steps per phase, with $h$ halving from $L/4$ to
+$4$, fails every light test and stays below the heavy threshold. A linear
+shell count is therefore impossible for this split. The alternative is to
+split several times before merging, so that most merges run on small pieces.
+The potential $\Phi$ already measures what such a schedule can afford. Its
+excess over the mass, scaled by $12L$, drops from a parent of mass $M$ to its
+children by at least a constant fraction of their credits $y\lg(M/y)$, where
+$y$ is the mass of a child. \Cref{sec:staged} develops this accounting.
 
 \section{Preliminaries}
 \label{sec:prelim}
 
+\paragraph{Graphs and walks.}
 A graph $G$ consists of vertices $\{0,\dots,n-1\}$ and a list $E$ of edges
 $(u,v,x)$ with tail $u$, head $v$ and integer weight $x$. Parallel edges and
 self-loops are allowed. A walk is a sequence of edges, each starting where the
@@ -285,6 +531,7 @@ part}. The source $s$ reaches a negative cycle if it reaches a vertex $v$ that
 lies on a closed walk of negative weight. Otherwise the distance from $s$ to a
 vertex $v$ that $s$ reaches is the least weight of a walk from $s$ to $v$.
 
+\paragraph{Potentials.}
 For a set $P$ of vertices, $G[P]$ is the subgraph induced by $P$. A
 \emph{potential} on $P$ is a function $\varphi\colon P\to\mathbb{Z}$, and it is
 \emph{feasible} for $c$ if every edge $(u,v)$ of $G[P]$ has non-negative
@@ -299,43 +546,46 @@ $u,v\in P$ there is a walk from $u$ to $v$ in the whole graph with
 $\pos{c}$ at most $d$.
 \end{definition}
 
+\paragraph{Mass and the two parameters.}
 For $x\ge0$, $\bits(x)$ is the number of binary digits of $x$, with
-$\bits(0)=0$. The algorithm works on the subgraph reachable from the source,
-with $k$ vertices and $m'\le m$ edges. Each such vertex $v$ has \emph{mass}
-$\mu(v)=1+\deg^+(v)+\deg^-(v)$, and the volume $\vol(P)$ of a set is the sum of
-the masses of its vertices. The total volume is $V=k+2m'\le 3(m+1)$. We set
+$\bits(0)=0$, so $\bits(x-1)=\lceil\lg x\rceil$ for $x\ge1$. The algorithm
+works on the subgraph reachable from the source, with $k$ vertices and
+$m'\le m$ edges. Each such vertex $v$ has \emph{mass}
+$\mu(v)=1+\deg^+(v)+\deg^-(v)$, and the volume $\vol(P)$ of a set is the sum
+of the masses of its vertices. The total volume is $V=k+2m'\le 3(m+1)$. We set
 \[
   L=\max(1,\bits(V-1)),\qquad
   S=\max\{384L,\,25L\,\bits(L-1)\}.
 \]
-Then $V\le2^L$. The second term accounts for the light search with arbitrary
-$L$. At the public word width, $\bits(L-1)\le6$, so both implementations set
-$S=384L$. The larger expression is used in the growing-word analysis.
+Then $V\le2^L$. The number $S$ is the shell count of a ball search, and
+$128S$ is the round limit of a merge. Since $25\cdot15\le384$, we have
+$S=384L$ whenever $L\le2^{15}$, that is, for every graph of volume at most
+$2^{32768}$. Both implementations have $L\le64$ and use $S=384L$. The second
+term matters only in the analysis for growing word sizes.
 
-\section{The algorithm}
+\section{The Algorithm}
 \label{sec:algorithm}
 
 \Cref{alg:solve} gives the outer structure and \cref{alg:potential} the
 recursion that each scaling round runs.
 
 \begin{algorithm}[t]
-\caption{The solver.}
+\caption{The solver}
 \label{alg:solve}
-\begin{algorithmic}[1]
-\Require edges $E$, vertex count $n$, source $s$
-\State if $n-1\le |E|$, try the input-order certificate of \cref{sec:implementation}; return on success
-\State DFS from $s$; rename the $k$ reachable vertices to $0,\dots,k-1$ (with $s\mapsto 0$) and keep only the cheapest edge between each ordered pair
-\State $\sigma\gets \bits(k)+1$; \quad $w'(e)\gets 2^{\sigma}w(e)$; \quad $W\gets\max(\{-w(e) : w(e)<0\}\cup\{0\})$
-\State $J\gets \bits(W)+\sigma$ \textbf{if} $W>0$ \textbf{else} $0$; \quad $p\gets 0$
-\For{$j = J-1$ \textbf{down to} $0$} \Comment{one scaling round}
-  \State $p\gets 2p$
-  \State $c(u,v)\gets \min\bigl(4k+4,\ \lfloor w'(u,v)/2^{j}\rfloor + 2 + p(u) - p(v)\bigr)$ \Comment{$c\ge -2$}
-  \State $\varphi\gets \proc{Potential}(\{0,\dots,k-1\},\,4k)$ under costs $c$ \Comment{may report \NegCycle}
-  \State $p\gets p+\varphi$
-\EndFor
-\State $D\gets$ Dijkstra's algorithm from $0$ with lengths $w'(u,v)+2+p(u)-p(v)\ \ (\ge 0)$
-\State \Return $\mathit{dist}(v) = \lfloor (D(v)+p(v)-p(0))/2^{\sigma}\rfloor$ for every reachable $v$
-\end{algorithmic}
+\KwIn{Edges $E$, vertex count $n$, source $s$.}
+\KwOut{The distance from $s$ to every vertex that $s$ reaches, or \NegCycle.}
+\lIf{$n-1\le|E|$ and the input-order certificate of \cref{sec:certificate} succeeds}{\Return its labels}
+Run a depth-first search from $s$, rename the $k$ reachable vertices to $0,\dots,k-1$ with $s\mapsto0$, and keep only the cheapest edge between each ordered pair\;
+$\sigma\gets\bits(k)+1$;\quad $w'(e)\gets2^{\sigma}w(e)$;\quad $W\gets\max(\{-w(e):w(e)<0\}\cup\{0\})$\;
+$J\gets\bits(W)+\sigma$ if $W>0$, and $J\gets0$ otherwise;\quad $p\gets0$\;
+\For{$j=J-1$ down to $0$}{
+  $p\gets2p$ \cmt{one scaling round}
+  $c(u,v)\gets\min\bigl(4k+4,\ \lfloor w'(u,v)/2^{j}\rfloor+2+p(u)-p(v)\bigr)$ \cmt{$c\ge-2$}
+  $\varphi\gets\proc{Potential}(\{0,\dots,k-1\},\,4k)$ under the costs $c$ \cmt{may report a negative cycle}
+  $p\gets p+\varphi$\;
+}
+$D\gets$ Dijkstra's algorithm from $0$ with the lengths $w'(u,v)+2+p(u)-p(v)\ge0$\;
+\Return $\mathit{dist}(v)=\lfloor(D(v)+p(v)-p(0))/2^{\sigma}\rfloor$ for every reachable $v$\;
 \end{algorithm}
 
 \paragraph{Compaction.}
@@ -346,53 +596,52 @@ included.
 
 \paragraph{Scaling.}
 The weights are multiplied by $2^{\sigma}$ with $\sigma=\bits(k)+1$, so that
-$2^\sigma > 2k$. Round $j$ works with the costs
-$c_j(u,v) = \min(4k+4,\ \lfloor w'(u,v)/2^j\rfloor + 2 + p(u)-p(v))$. On entry
-to round $j$, the reduced costs of round $j+1$ are non-negative. Doubling the
-prices and halving the scale then gives $c_j\ge -2$, because
+$2^\sigma>2k$. Round $j$ works with the costs
+$c_j(u,v)=\min(4k+4,\ \lfloor w'(u,v)/2^j\rfloor+2+p(u)-p(v))$. On entry to
+round $j$, the reduced costs of round $j+1$ are non-negative. Doubling the
+prices and halving the scale then gives $c_j\ge-2$, because
 $2\lfloor x/2^{j+1}\rfloor\le\lfloor x/2^j\rfloor$. The recursion
-\proc{Potential} returns a potential $\varphi$ that is feasible for $c_j$, or it
-reports a negative cycle. There are $J=\bits(W)+\bits(k)+1=O(\log(kW))$ rounds
-if some weight is negative, and none otherwise. The cap $4k+4$ keeps the costs
-small: they fit in a word of $O(\log k)$ bits.
+\proc{Potential} returns a potential $\varphi$ that is feasible for $c_j$, or
+it reports a negative cycle. There are $J=\bits(W)+\bits(k)+1=O(\log(kW))$
+rounds if some weight is negative, and none otherwise. The cap $4k+4$ keeps
+the costs small: they fit in a word of $O(\log k)$ bits.
 
 \paragraph{Distance recovery.}
 After the last round, Dijkstra's algorithm~\cite{Dijkstra59} runs on the
 non-negative reduced lengths $w'(u,v)+2+p(u)-p(v)$. \Cref{lem:recover} shows
 that rounding its results gives the exact distances.
 
-\begin{algorithm}[!tbp]
-\caption{The recursion of one scaling round, on a piece $P$ with diameter parameter $d$.}
+\begin{algorithm}[t]
+\caption{The recursion of one scaling round, on a piece $P$ with diameter parameter $d$}
 \label{alg:potential}
-\begin{algorithmic}[1]
-\Function{Potential}{$P$, $d$}
-  \State $d\gets\min(d, 4|P|)$; \quad $\varphi\gets 0$ on $P$
-  \For{$|P|$ passes if $|P|\le 16$, else $2$}
-     \State one in-place Bellman--Ford pass over $G[P]$ under $c$
-     \If{some label is below $-2|P|$} \Return \NegCycle \EndIf
-     \If{no label changed} \Return $\varphi$ \EndIf
-  \EndFor
-  \If{$|P|\le 16$ \textbf{or} $d<2$} \Return \NegCycle \EndIf
-  \State $(Q_1,\dots,Q_r)\gets\proc{Split}(P,d)$ \Comment{an ordered cover; one piece may be marked ``half''}
-  \State $\varphi_i\gets\proc{Potential}(Q_i,\ d \text{ or } d/2)$ for each non-empty $Q_i$, in order
-  \State \Return $\proc{Merge}(P, (Q_i,\varphi_i)_i, 128S)$
-\EndFunction
-\Statex
-\Function{Merge}{$P$, $(Q_i,\varphi_i)_{i=1}^r$, $B$}
-  \State one copy $(v,i)$ per $v\in Q_i$, with offset $o(v,i) = \sum_{i'\le i}(2|Q_{i'}|+2) + \varphi_i(v)$
-  \State for each edge $(u,v)$ of $G[P]$ and each copy $(u,i)$: if $i^*=\max\{i'\le i : v\in Q_{i'}\}$ exists, add an edge to $(v,i^*)$
-  \Statex \hspace{\algorithmicindent} of length $c(u,v)+o(u,i)-o(v,i^*)\ \ (\ge 0)$
-  \State $\ell\gets 0$ on $P$
-  \For{$\mathit{round} = 0,\dots,\min(B, |P|-1)$}
-     \State close the keys $\ell(v)-o(v,i)$ over the copy edges with Dial's bucket queue; lower $\ell$ accordingly
-     \State $\ell'\gets$ one synchronous Bellman--Ford sweep of $\ell$ over $G[P]$
-     \If{a label of $\ell$ or $\ell'$ is below $-2|P|$} \Return \NegCycle \EndIf
-     \If{$\ell'=\ell$} \Return $\ell$ \EndIf
-     \State $\ell\gets\ell'$
-  \EndFor
-  \State \Return \NegCycle
-\EndFunction
-\end{algorithmic}
+\Fn{\proc{Potential}$(P,d)$}{
+  $d\gets\min(d,4|P|)$;\quad $\varphi\gets0$ on $P$\;
+  \For{$|P|$ passes if $|P|\le16$, and $2$ passes otherwise}{
+    run one in-place Bellman--Ford pass over $G[P]$ under $c$\;
+    \lIf{some label is below $-2|P|$}{\Return \NegCycle}
+    \lIf{no label changed}{\Return $\varphi$}
+  }
+  \lIf{$|P|\le16$ or $d<2$}{\Return \NegCycle}
+  $(Q_1,\dots,Q_r)\gets\proc{Split}(P,d)$ \cmt{an ordered cover; one piece may be marked ``half''}
+  $\varphi_i\gets\proc{Potential}(Q_i,d)$ for each non-empty $Q_i$ in order, with $d/2$ if $Q_i$ is marked ``half''\;
+  \Return $\proc{Merge}(P,(Q_i,\varphi_i)_i,128S)$\;
+}
+\BlankLine
+\Fn{\proc{Merge}$(P,(Q_i,\varphi_i)_{i=1}^r,B)$}{
+  make one copy $(v,i)$ of $v$ for each $v\in Q_i$, with offset $o(v,i)=\sum_{i'\le i}(2|Q_{i'}|+2)+\varphi_i(v)$\;
+  \ForEach{edge $(u,v)$ of $G[P]$ and copy $(u,i)$ for which $i^*=\max\{i'\le i:v\in Q_{i'}\}$ exists}{
+    add a copy edge from $(u,i)$ to $(v,i^*)$ of length $c(u,v)+o(u,i)-o(v,i^*)\ge0$\;
+  }
+  $\ell\gets0$ on $P$\;
+  \For{$\mathit{round}=0,\dots,\min(B,|P|-1)$}{
+    close the keys $\ell(v)-o(v,i)$ over the copy edges with Dial's bucket queue and lower $\ell$ accordingly\;
+    $\ell'\gets$ one synchronous Bellman--Ford sweep of $\ell$ over $G[P]$\;
+    \lIf{a label of $\ell$ or $\ell'$ is below $-2|P|$}{\Return \NegCycle}
+    \lIf{$\ell'=\ell$}{\Return $\ell$}
+    $\ell\gets\ell'$\;
+  }
+  \Return \NegCycle\;
+}
 \end{algorithm}
 
 \paragraph{The recursion.}
@@ -405,8 +654,8 @@ measured with $\pos{c}=\max(0,c)$.
 
 \paragraph{Splitting by ball growing.}
 \proc{Split} is the local decomposition of Duong~\cite[Lemma~4.9]{Duong26},
-with the same thresholds; only the scale of the radii differs.
-\proc{Split}$(P,d)$ grows balls from the vertices of $P$, taken as centers
+with the same thresholds. Only the scale of the radii differs.
+$\proc{Split}(P,d)$ grows balls from the vertices of $P$, taken as centers
 in turn, on two sides. An out-ball contains the vertices that the center
 reaches within a radius, and an in-ball the vertices that reach the center.
 The balls stay inside $P$ minus the cores already removed on their side. A ball
@@ -417,28 +666,83 @@ for $j=0,\dots,S$. Let $s_j$ be the mass of the ball of radius $r_j$. The
 search looks for the first $j\ge1$ whose shell is \emph{light}:
 \begin{equation}
 \label{eq:light}
-  s_j - s_{j-1} \;\le\; \Bigl\lfloor \frac{s_{j-1}\,(\bits(\lfloor T/s_{j-1}\rfloor)-1)}{24L}\Bigr\rfloor .
+  s_j-s_{j-1}\;\le\;\Bigl\lfloor\frac{s_{j-1}\,(\bits(\lfloor T/s_{j-1}\rfloor)-1)}{24L}\Bigr\rfloor .
 \end{equation}
 It stops early, with the side \emph{heavy}, once $s_j\ge\lceil T/8\rceil$. The
 allowance on the right grows with $\log(T/s_{j-1})$, so a small core may pay
 relatively more for its boundary. \Cref{lem:light} shows that the search
 always ends with a light shell or a heavy side.
 
+\begin{figure}[t]
+\centering
+\begin{subfigure}[b]{.38\linewidth}\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+\fill[black!10] (0,0) circle (1.75);
+\fill[black!24] (0,0) circle (1.15);
+\draw (0,0) circle (1.75);
+\draw (0,0) circle (1.15);
+\fill (0,0) circle (1.4pt);
+\node[left=1pt] at (0,0) {$x$};
+\draw[-{Stealth[length=4pt]}] (0,0)--(18:1.15);
+\node at (0.52,0.42) {\small$r_{j-1}$};
+\draw[-{Stealth[length=4pt]}] (0,0)--(-42:1.75);
+\node at (0.42,-0.78) {\small$r_j$};
+\node at (-0.45,0.62) {\small core};
+\node at (0,1.45) {\small shell};
+\end{tikzpicture}
+\caption{A light shell around a center $x$.}
+\label{fig:light}
+\end{subfigure}\hfill
+\begin{subfigure}[b]{.58\linewidth}\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+\draw[rounded corners=7pt] (-3.55,-2.05) rectangle (3.55,2.05);
+\node at (3.2,1.72) {$P$};
+\begin{scope}
+\clip (-0.75,0) circle (1.75);
+\fill[black!20] (0.75,0) circle (1.75);
+\end{scope}
+\draw (-0.75,0) circle (1.75);
+\draw[densely dashed] (-0.75,0) circle (1.35);
+\draw (0.75,0) circle (1.75);
+\draw[densely dashed] (0.75,0) circle (1.35);
+\fill (0,0) circle (1.4pt);
+\node[below=1pt] at (0,0) {$x$};
+\node at (-1.95,1.72) {\small$O_p$};
+\node at (-1.38,0.78) {\small$O_c$};
+\node at (1.95,1.72) {\small$I_p$};
+\node at (1.38,0.78) {\small$I_c$};
+\node at (-1.72,-0.25) {$Q_1$};
+\node at (0,0.72) {$Q_2$};
+\node at (2.95,-1.6) {$Q_3$};
+\end{tikzpicture}
+\caption{A center $x$ that is heavy on both sides.}
+\label{fig:heavy}
+\end{subfigure}
+\caption{The two outcomes of \proc{Split}. In \subref{fig:light}, the core is
+the ball of radius $r_{j-1}$ and the pad is the ball of radius $r_j$. The core
+is removed on its side, and the pad becomes a piece of the cover. In
+\subref{fig:heavy}, the out-ball has core $O_c$ and pad $O_p$, and the in-ball
+has core $I_c$ and pad $I_p$. The cover is $Q_1=O_p\setminus I_c$, the shaded
+$Q_2=O_p\cap I_p$ with half the diameter parameter, and
+$Q_3=P\setminus O_c$. Consecutive pieces overlap only in a shell.}
+\label{fig:split}
+\end{figure}
+
 A light shell yields a \emph{core}, the ball of radius $r_{j-1}$, and a
-\emph{pad}, the ball of radius $r_j$. The core is removed on its side and the
-pad becomes a piece. As soon as the cores removed on one side reach a quarter
-of $T$, the split returns that side's pads followed by the rest of $P$. For the
-in-side, the order is reversed. If some center is heavy on both sides, the
-split instead grows an out-ball and an in-ball of radius $d/32$ around it,
-inside all of $P$. Among $h=384L$ shells between radii $d/64$ and $d/32$, the
-pigeonhole principle gives a shell of mass at most $T/h$ on each side. With
-out-core and out-pad $O_c\subseteq O_p$ and in-core and in-pad $I_c\subseteq I_p$,
-the cover is
+\emph{pad}, the ball of radius $r_j$ (\cref{fig:light}). The core is removed
+on its side and the pad becomes a piece. As soon as the cores removed on one
+side reach a quarter of $T$, the split returns that side's pads followed by
+the rest of $P$. For the in-side, the order is reversed. If some center is
+heavy on both sides, the split instead grows an out-ball and an in-ball of
+radius $d/32$ around it, inside all of $P$. Among $h=384L$ shells between
+radii $d/64$ and $d/32$, the pigeonhole principle gives a shell of mass at
+most $T/h$ on each side. With out-core and out-pad $O_c\subseteq O_p$ and
+in-core and in-pad $I_c\subseteq I_p$, the cover is
 \[
-  \bigl(O_p\setminus I_c,\ \ O_p\cap I_p\ (\text{parameter } d/2),\ \ P\setminus O_c\bigr).
+  \bigl(O_p\setminus I_c,\ \ O_p\cap I_p\ (\text{parameter } d/2),\ \ P\setminus O_c\bigr),
 \]
-The middle piece has weak diameter at most $d/16$ through the center, so its
-parameter can be halved.
+as in \cref{fig:heavy}. The middle piece has weak diameter at most $d/16$
+through the center, so its parameter can be halved.
 
 \paragraph{The ordered merge.}
 The index of a non-empty piece in the cover is its \emph{color}. \proc{Merge}
@@ -465,10 +769,11 @@ piece, because \proc{Potential} and \proc{Merge} return only after a
 Bellman--Ford pass over $G[P]$ that changes nothing. In particular, a negative
 cycle in the compact graph forces a \NegCycle{} report. The difficult
 direction is the converse: without a negative cycle, no \NegCycle{} exit
-fires. The theory \isa{Correctness} proves this for a model of one call in
-which the code's choices, such as the order of the centers and the cover, are
-left free. The cover only has to have the properties that \isa{Split\_Valid}
-proves for \proc{Split}.
+fires. The Isabelle theory \isa{Correctness} proves this for a model of one
+call in which the code's choices, such as the order of the centers and the
+cover, are left free. The cover only has to have the properties that the
+theory \isa{Split\_Valid} proves for \proc{Split}. Lemmas and theorems below
+carry the name of their Isabelle counterpart.
 
 \begin{lemma}[\isa{restricted\_scale}]
 \label[lemma]{lem:restricted}
@@ -482,11 +787,11 @@ cancel around $C$. If no edge of $C$ is capped, then, since
 $\lfloor y\rfloor>y-1$,
 \[
   c_j(C)=\sum_{e\in C}\bigl(\lfloor w'(e)/2^j\rfloor+2\bigr)
-  > \frac{w'(C)}{2^j}+|C|\ \ge\ |C|,
+  >\frac{w'(C)}{2^j}+|C|\ \ge\ |C|,
 \]
 because $w'(C)=2^\sigma w(C)\ge0$. If some edge of $C$ is capped, it costs
 $4k+4$, and the at most $k-1$ other edges cost at least $-2$ each, so
-$c_j(C)\ge 2k+6>k\ge|C|$.
+$c_j(C)\ge2k+6>k\ge|C|$.
 \end{proof}
 
 \begin{definition}
@@ -496,9 +801,10 @@ has weak diameter at most $d_P$ or $2(|P|-1)\le d_P$.
 
 \begin{lemma}[\isa{short\_shortest\_walk}]
 \label[lemma]{lem:short}
-Let $c$ be restricted, let $d_P\ge1$, and let the call invariant hold. Then every vertex of $P$
-has a shortest walk in $G[P]$ from a virtual source, which reaches every
-vertex of $P$ with cost $0$, whose positive part is less than $2d_P$.
+Let $c$ be restricted, let $d_P\ge1$, and let the call invariant hold. Add a
+virtual source that reaches every vertex of $P$ at cost $0$. Then every vertex
+of $P$ has a shortest walk in $G[P]$ from the virtual source whose positive
+part is less than $2d_P$.
 \end{lemma}
 \begin{proof}[Proof sketch]
 A shortest walk $Q$ from the virtual source costs at most $0$. Suppose $P$ has
@@ -521,7 +827,7 @@ a single segment, and round $r$ to the best walk that consists of $r+1$
 segments joined by single edges.
 
 The next lemma is our counterpart of Duong's bound on the ascents of a walk
-under padded splits~\cite[Lemma~4.6]{Duong26}; a walk with $a$ ascents
+under padded splits~\cite[Lemma~4.6]{Duong26}. A walk with $a$ ascents
 consists of $a+1$ segments.
 
 \begin{lemma}[\isa{few\_segments}]
@@ -549,7 +855,7 @@ holds, then $\proc{Potential}(P,d)$ never reports \NegCycle.
 \begin{proof}[Proof sketch]
 By induction on the call tree. The floors at $-2|P|$ never fire, because every
 walk in $G[P]$ costs at least $-2(|P|-1)$: it can be shortened to a simple
-one, since closed walks cost at least $0$. For $|P|\le 16$, $|P|$ passes are a
+one, since closed walks cost at least $0$. For $|P|\le16$, $|P|$ passes are a
 complete Bellman--Ford run. A piece of weak diameter at most one has no
 negative edge, which settles the case $d<2$. The children inherit the call
 invariant, the middle heavy piece because of its smaller radius. By
@@ -568,20 +874,20 @@ original limit report a negative cycle that does not exist.
 \label[lemma]{lem:recover}
 If the scaling loop returns prices $p$ for which all reduced lengths
 $w'(u,v)+2+p(u)-p(v)$ are non-negative, then
-$\lfloor (D(v)+p(v)-p(0))/2^\sigma\rfloor$ is the distance from the source to
+$\lfloor(D(v)+p(v)-p(0))/2^\sigma\rfloor$ is the distance from the source to
 $v$, for every reachable vertex $v$.
 \end{lemma}
 \begin{proof}
 Summing the hypothesis around a simple cycle $C$ gives $w'(C)+2|C|\ge0$. Since
 $w'(C)$ is a multiple of $2^\sigma>2k\ge2|C|$, this forces $w'(C)\ge0$, so
-there is no negative cycle. Dijkstra's
-algorithm computes $D(v)+p(v)-p(0)=\min_Q(w'(Q)+2|Q|)$ over walks $Q$ from $0$
-to $v$, and a minimizing walk $Q_1$ can be taken simple. Let $Q^*$ be a simple
-walk that minimizes $w$. Then
+there is no negative cycle. Dijkstra's algorithm computes
+$D(v)+p(v)-p(0)=\min_Q(w'(Q)+2|Q|)$ over walks $Q$ from $0$ to $v$, and a
+minimizing walk $Q_1$ can be taken simple. Let $Q^*$ be a simple walk that
+minimizes $w$. Then
 $w'(Q_1)\le w'(Q_1)+2|Q_1|\le w'(Q^*)+2|Q^*|<w'(Q^*)+2^\sigma$, and since both
 $w'$ values are multiples of $2^\sigma$, $w'(Q_1)\le w'(Q^*)$. So $Q_1$ also
 minimizes $w$, and $D(v)+p(v)-p(0)=2^\sigma w(Q_1)+2|Q_1|$ with
-$0\le 2|Q_1|<2^\sigma$. Rounding down after dividing by $2^\sigma$ gives
+$0\le2|Q_1|<2^\sigma$. Rounding down after dividing by $2^\sigma$ gives
 $w(Q_1)$, also when it is negative.
 \end{proof}
 
@@ -590,52 +896,53 @@ it reports a negative cycle exactly when the compact graph has one, and
 otherwise it returns prices under which every reduced length is non-negative.
 \isa{Reachable\_Compaction} maps the result back to the original vertex names.
 Together with \cref{lem:recover}, this proves the correctness part of
-\cref{thm:alg}. The formal proof of this argument assumes 64-bit sizes; the
+\cref{thm:alg}. The formal proof of this argument assumes 64-bit sizes. The
 paper proofs above do not depend on them.
 
-\section{Running time}
+\section{Running Time}
 \label{sec:cost}
 
-\subsection{The light-shell search}
+\subsection{The Light-Shell Search}
 
-\begin{lemma}[Dyadic growth]
+\begin{lemma}[Dyadic growth; \isa{lsearch\_size\_sensitive}]
 \label[lemma]{lem:light}
-Suppose the ball search has sufficient budget, the initial ball has positive
-mass, and $T\le2^L$ bounds the parent mass. Within
-$25L\,\bits(L-1)$ radius increments, the light search returns a light shell
-or a heavy side. The statement holds for every $L\ge1$.
+Let $L\ge1$, let $T\le2^L$ be the mass of the piece, and suppose that the ball
+search has enough budget and starts from a ball of positive mass. Then within
+$25L\,\bits(L-1)$ radius increments, the light search finds a light shell or a
+heavy side.
 \end{lemma}
 
 \begin{proof}
-The light test uses the integer deficit
-$\bits(\lfloor T/s\rfloor)-1$, where $s$ is the current mass.
-We obtained the bound by grouping failures according to the number of
-remaining deficit bits. Suppose $T\le s\,2^{2h}$ for $1\le h\le L$.
-While the mass is below $T/2^h$, the deficit is at least $h$. A failed
-test then adds more than the integer allowance $\lfloor sh/(24L)\rfloor$.
-Set $q=1+\lfloor24L/h\rfloor$. Each new mass is at least
-$s+\lceil s/q\rceil$. A block of $q$ failed tests therefore at least
-doubles the mass at its start. After $h$ such blocks the mass has reached
-$T/2^h$, since $hq\le24L+h\le25L$.
+The test~\eqref{eq:light} uses the integer \emph{deficit}
+$\bits(\lfloor T/s\rfloor)-1$ of the current mass $s$. We group the failed
+tests by an upper bound on the deficit.
 
-Initially the binary deficit is at most $L\le2^{\bits(L-1)}$.
-Successively halve the power-of-two bound on that deficit. After at most
-$\bits(L-1)$ blocks of $25L$ increments, the mass is at least $T/2$,
-so the heavy test must already have succeeded. For $L=1$, the initial
-positive mass suffices. The proof uses the same divisions and rounding as
-the executable (\isa{shell\_phase}, \isa{lsearch\_size\_sensitive}).
+\emph{One phase} (\isa{shell\_phase}). Let $1\le h\le L$ and suppose
+$T\le s\,2^{2h}$ for the current mass $s$. If the next $25L$ tests all fail,
+the mass $s'$ after them satisfies $T\le s'\,2^{h}$. To see this, note that
+while the mass $s$ is below $T/2^h$, its deficit is at least $h$, so a failed
+test adds more than $\lfloor sh/(24L)\rfloor$. With
+$q=1+\lfloor24L/h\rfloor$, each failed test therefore adds at least
+$\lceil s/q\rceil$, and a block of $q$ failed tests at least doubles the mass
+at its start. After $h$ such blocks the mass has reached $T/2^h$. They take
+$hq\le24L+h\le25L$ tests.
+
+\emph{All phases.} Put $b=\bits(L-1)$, so that $L\le2^b$. Initially
+$T\le2^L\le s\,2^{2^b}$. Applying the phase bound with
+$h=2^{b-1},2^{b-2},\dots,1$ shows that after $b$ phases of $25L$ failed tests
+each, the mass is at least $T/2$. The heavy test must have succeeded by then.
+For $L=1$ there are no phases, and the initial positive mass already suffices.
 \end{proof}
 
-The former implementation used $384L\max(1,\bits(L-1))$. Substituting the
-checked light-search bound before comparing with the heavy limit removes a
-factor of up to six from the configured cap on the public interface. Actual
-merges can stop earlier on a stable sweep or at the piece-size limit.
+The proof uses the same divisions and rounding as the executable. For
+$L\le2^{15}$ it gives a count below $384L$, and Isabelle discharges this
+condition for the verified code, where $L\le64$ (\isa{lsearch\_not\_fail}).
+Our earlier implementation used $384L\max(1,\bits(L-1))$ shells, a factor of
+up to six more at 64-bit sizes. The heavy case needs no such argument. The
+$h=384L$ shells between $d/64$ and $d/32$ are disjoint and lie in $P$, so one
+of them has mass at most $T/h$ (\isa{hsearch\_found}).
 
-The heavy case needs no such argument. The $h=384L$ shells between $d/64$ and
-$d/32$ are disjoint and lie in $P$, so one of them has mass at most $T/h$
-(\isa{hsearch\_found}).
-
-\subsection{The cost of one call}
+\subsection{The Cost of One Call}
 
 \paragraph{Splits.}
 A split charges each ball search to the core that is finally accepted at its
@@ -645,10 +952,6 @@ constant times its accepted core (\isa{Center\_Budget}), and the accepted
 cores of one side are disjoint. A ball search with a binary heap costs
 $O(\log x)$ per unit of mass, so a split of a piece of volume $x$ costs
 $O(x\log x)$ (\isa{Split\_Budget}).
-For the C++ radix queue, the same allowances bound the total number of
-insertions by $O(x)$. After its one-time table initialization for a compact
-graph with $k$ vertices, the corresponding split costs
-$O(x\sqrt{\log(2+k)})$ by the queue analysis in \cref{sec:staged}.
 
 \paragraph{Merges.}
 One round of \proc{Merge} costs time linear in the volume $x$ of the piece
@@ -656,39 +959,39 @@ plus the total volume $\Sigma$ of its children (\isa{Merge\_Closure\_Work},
 \isa{Merge\_Copy\_Work}, \isa{Merge\_Incidence}). The copy graph has one edge
 per copy and outgoing edge, so its size is $O(x+\Sigma)$. Dial's bucket array
 has one bucket per possible key, and the keys range over an interval of length
-$O(x+\Sigma)$. With $R=128S+1$ rounds, a call costs $O(x\log x + R(x+\Sigma))$.
+$O(x+\Sigma)$. With $R=128S+1$ rounds, a call costs $O(x\log x+R(x+\Sigma))$.
 
-\subsection{The recursion}
+\subsection{The Recursion}
 
-\isa{Recursion\_Cost} models the recursion as a tree of calls, together with
-the conditions that the code checks before it returns a cover, written with
-the code's own integer arithmetic. It proves two facts.
-\begin{itemize}[leftmargin=*]
+The theory \isa{Recursion\_Cost} models the recursion as a tree of calls,
+together with the conditions that the code checks before it returns a cover,
+written with the code's own integer arithmetic. It proves two facts.
+\begin{itemize}
 \item \emph{The potential does not grow.} With
   $\Phi(x,d)=x\,(1+\lg x/(12L))\,(1+\lg d/(96L))$, the children of a call
   together carry no more $\Phi$ than their parent (\isa{children\_phi}).
   This is a multiplicative form of Duong's accounting potential
   $M(\log M+\log(4d/W))$~\cite{Duong26}, and the two cases below follow his
-  size credit and diameter credit. For a
-  light cover, the pads overlap the rest only in their shells. The light test
-  makes the shell mass of a core of mass $b$ at most $b\lg(T/b)/(24L)$, which
-  the drop of $\lg x$ in the first factor pays for. For a heavy cover, the
-  overlap is at most two shells of mass $T/(384L)$ each. The two outer pieces
-  have at most $7/8$ of the mass and the middle piece has half the parameter,
-  so the drops of the two factors pay for the overlap (\isa{heavy\_arith}).
+  size credit and diameter credit. For a light cover, the pads overlap the
+  rest only in their shells. The light test makes the shell mass of a core of
+  mass $b$ at most $b\lg(T/b)/(24L)$, which the drop of $\lg x$ in the first
+  factor pays for. For a heavy cover, the overlap is at most two shells of
+  mass $T/(384L)$ each. The two outer pieces have at most $7/8$ of the mass
+  and the middle piece has half the parameter, so the drops of the two factors
+  pay for the overlap (\isa{heavy\_arith}).
 \item \emph{The depth is logarithmic.} Every child has at most $7/8$ of its
   parent's mass or half its parameter, so $\log_{8/7}x+\lg d$ drops by at
   least one per level (\isa{height\_le\_mu}).
 \end{itemize}
 Since $\Phi(x,d)=O(x)$ at the root, the total volume of the calls at each
-depth is $O(V)$. With depth $O(L)$, summing the per-call costs gives the
+depth is $O(V)$. With depth $O(L)$, summing the costs of the calls gives the
 following theorem.
 
 \begin{theorem}[\isa{round\_cost\_code}]
 \label{thm:round}
-For the public choice $S=384L$, if every call on a piece of volume $x$ whose children have total volume
-$\Sigma$ costs at most $K(x\lg x + R(x+\Sigma))$ with $R=128S+1$, then one
-scaling round costs at most
+Let $S=384L$ and $R=128S+1$. If every call on a piece of volume $x$ whose
+children have total volume $\Sigma$ costs at most $K(x\lg x+R(x+\Sigma))$,
+then one scaling round costs at most
 \[
   K\cdot\tfrac{98307\cdot 9\cdot 429}{384}\cdot V(\lg V+1)^2.
 \]
@@ -697,58 +1000,24 @@ scaling round costs at most
 \begin{proof}[Proof of the running time in \cref{thm:alg}]
 After compaction, there is at most one edge per ordered pair of vertices, so
 $m'\le k^2$, and every reachable vertex other than the source has an incoming
-edge, so $k\le m'+1$. Hence $V=k+2m'\le 3m'+1$ and $\log V=O(\log n)$. With
+edge, so $k\le m'+1$. Hence $V=k+2m'\le3m'+1$ and $\log V=O(\log n)$. With
 arrays indexed by vertex, the depth-first search and the compaction take
 $O(n+m)$ time. (Our implementations map vertex IDs with a search tree or sort
-the edges, which costs $O(m\log m)$ instead.) The
-final Dijkstra takes $O(m\log n)$ time. For growing word sizes, the depth and potential estimates above charge
-$O(VL^2)$ for the splits and $O(VLS)$ for the merges per scale.
-Substituting the general $S$ gives $O(V\log^2 V\log\log V)$.
-There are at most $\bits(W)+\bits(k)+1=O(\log(nW))$ scales.
-For the public interface, \cref{thm:round} gives the sharper explicit
-bound with $S=384L$. A word holding the input weights and vertex counts also suffices for
-constant-word arithmetic: scaling, accumulating simple paths and adding
-prices require only $O(\log n)$ additional bits beyond the input weight width.
+the edges, which costs $O(m\log m)$ instead.) The final run of Dijkstra's
+algorithm takes $O(m\log n)$ time. The depth and potential estimates above
+charge $O(VL^2)$ for the splits and $O(VLS)$ for the merges of one scaling
+round. With $S=\max\{384L,25L\bits(L-1)\}=O(L\log L)$, a round costs
+$O(V\log^2V\log\log V)$, and there are at most
+$\bits(W)+\bits(k)+1=O(\log(nW))$ rounds. A word that holds the input weights
+and the vertex count suffices up to a constant number of words per value:
+scaling, sums along simple paths and prices need only $O(\log n)$ bits beyond
+the width of the input weights.
 \end{proof}
 
-\begin{table}[t]
-\centering
-\small
-\begin{tabular}{@{}lccl@{}}
-\toprule
-Algorithm & Year & & Time\\
-\midrule
-\multicolumn{4}{@{}l}{\emph{Integer weights at least $-W$}}\\
-Goldberg~\cite{Goldberg95} & 1995 & det. & $O(m\sqrt{n}\log W)$\\
-Bernstein, Nanongkai, Wulff-Nilsen~\cite{BernsteinNW22} & 2022 & rand. & $O(m\log^8 n\log W)$\\
-Chen et al.~\cite{ChenKLPGS22} (min-cost flow) & 2022 & rand. & $m^{1+o(1)}\log W$\\
-Bringmann, Cassis, Fischer~\cite{BringmannCF23}$^\dagger$ & 2023 & rand. & $O((m+n\log\log n)\log^2 n\log(nW))$\\
-van den Brand et al.~\cite{BrandCKLPGSS23} (min-cost flow) & 2023 & det. & $m^{1+o(1)}\log W$\\
-Li, Mowry, Rao~\cite{LiMR26} & 2026 & rand. & $O((m+n\log\log n)\log n\log\log n\log(nW))$\\
-Li~\cite{Li26} & 2026 & det. & $O((m+n\log\log n)\log^3 n\log(nW))$\\
-Haeupler, Jiang, Saranurak~\cite{HaeuplerJS26} & 2026 & det. & $O(m\log^8 n\log(nW))$\\
-Duong~\cite{Duong26} (preprint) & 2026 & det. & $O((m+n\log\log n)\log^2 n\log(nW))$\\
-This work, growing words & & det. & $O(n+m\log^2 n\log\log n\log(nW))$\\
-This work, 64-bit interface$^{\dagger\ddagger}$ & & det. & $O(n+(m+1)\log^2(2+m))$\\
-\midrule
-\multicolumn{4}{@{}l}{\emph{Real weights}}\\
-Bellman--Ford--Moore~\cite{Bellman58,Ford56,Moore59} & 1956--59 & det. & $O(mn)$\\
-Fineman~\cite{Fineman24} & 2024 & rand. & $\tilde O(mn^{8/9})$\\
-Huang, Jin, Quanrud~\cite{HuangJQ25} & 2025 & rand. & $\tilde O(mn^{4/5}+n^{9/5})$\\
-Huang, Jin, Quanrud~\cite{HuangJQ26} & 2026 & rand. & $\tilde O(mn^{3/4}+m^{4/5}n)$\\
-Li, Li, Rao, Zhang~\cite{LiLRZ26} & 2026 & rand. & $O(n^{2.5}\log^{4.5}n)$\\
-Quanrud, Tajkhorshid~\cite{QuanrudT26} & 2026 & rand. & $O(mn^{0.6957})$ for $m\ge n^{1.0274}$\\
-Hair, Li, Li, Zhang~\cite{HairLLZ26} (preprint) & 2026 & rand. & $m^{1+o(1)}$\\
-\bottomrule
-\end{tabular}
-\caption{Single-source shortest-path algorithms for negative weights, with the
-  bounds stated in their main theorems. The two minimum-cost-flow algorithms
-  solve the problem through a reduction. $^\dagger$Implemented
-  (\cite{CassisKNR25} for Bringmann et al.). $^\ddagger$Verified.}
-\label{tab:algorithms}
-\end{table}
+\subsection{Comparison with Duong's Bound}
+\label{sec:comparison}
 
-\Cref{tab:algorithms} places the bound among known algorithms. In our growing-word analysis, the factor $\log\log n$ enters through the shell count
+In \cref{thm:alg}, the factor $\log\log n$ enters through the shell count
 $S=\Theta(L\log L)$, which sets both the width of a shell and the number of
 merge rounds, and it multiplies the number of edges. In Duong's bound, the
 factor $\log\log n$ comes from Thorup's priority queue and multiplies only
@@ -759,274 +1028,573 @@ Two observations put this gap in perspective. First, Duong removes the factor
 with machinery on top of the local decomposition that our split shares:
 peeling in stages, a residual cover and restarts. This machinery runs only
 when a parameter $\tau$, the largest power of two at most $(\lg L)/2$, is at
-least $4$, which requires
-$L\ge256$, that is, a total mass above $2^{255}$. On smaller inputs, his
-algorithm applies the local decomposition directly~\cite[Section~4.7]{Duong26}
-and recurses as ours does; our algorithm is a variant of this branch, with a
-different merge.
-Second, his bound relies on Thorup's integer priority queue~\cite{Thorup04},
-of which we know no implementation. Substituting a Fibonacci heap into his
-analysis, which charges each vertex a mass of $\deg(v)+\lceil\log\log n\rceil$
-for its priority-queue operations, raises that mass to
-$\deg(v)+\lceil\log n\rceil$ and gives $O((m+n\log n)\log^2 n\log(nW))$. A
-binary heap, whose decrease-key costs $O(\log n)$, gives
-$O(m\log^3 n\log(nW))$ for $m\ge n$. Our bound is smaller than the first when
-$m=O(n\log n/\log\log n)$, and smaller than the second by a factor of
-$\log n/\log\log n$ for every $m\ge n$. Among deterministic algorithms that
-use only standard priority queues, we know of no better bound on sparse
-graphs.
+least $4$, which requires $L\ge256$, that is, a total mass above $2^{255}$. On
+smaller inputs, his algorithm applies the local decomposition
+directly~\cite[Section~4.7]{Duong26} and recurses as ours does. Our algorithm
+is a variant of this branch, with a different merge.
 
-\section{What the split potential pays for}
+Second, his bound relies on Thorup's integer priority
+queue~\cite{Thorup04}, of which we know no implementation. His analysis
+charges each vertex a mass of $\deg(v)+\lceil\log\log n\rceil$ for its
+priority-queue operations. By our reading, substituting a Fibonacci heap
+raises that mass to $\deg(v)+\lceil\log n\rceil$ and gives
+$O((m+n\log n)\log^2 n\log(nW))$. A binary heap, whose decrease-key costs
+$O(\log n)$, gives $O(m\log^3 n\log(nW))$ for $m\ge n$. Our bound is smaller
+than the first when $m=O(n\log n/\log\log n)$, and smaller than the second by
+a factor of $\log n/\log\log n$ for every $m\ge n$. Among deterministic
+algorithms that use only standard priority queues, we know of no better bound
+on sparse graphs.
+
+\section{Removing the Nested Logarithm on a Word RAM}
 \label{sec:staged}
 
-Could the verified merge achieve the growing-word bound
+The factor $\log\log n$ in \cref{thm:alg} has a single source: the shell
+count $S=\Theta(L\log L)$, which is also the number of rounds of every merge.
+With the adaptive constructor the same merge gives
 \begin{equation}
-  O\bigl(n+(m+1)\log^2(2+n)\log(2+nW)\bigr)?
-  \label{eq:target}
+\label{eq:target}
+  O\bigl(n+(m+1)\log^2(2+n)\log(2+nW)\bigr)
 \end{equation}
-This would remove the vertex-side $\log\log n$ in Duong's bound on sparse
-reachable graphs. Three steps led to the proposal: construct a slow example
-for the local shell rule, use the change in the existing potential to price
-different merge widths, and count the searches needed to obtain those widths.
-The session \isa{ALBF\_Staged} establishes the results below. The public
-entries in \cref{thm:main} run the local decomposition.
+on a word RAM with growing word size. This is Duong's
+bound~\cite[Theorem~1.1]{Duong26} without its term $n\log\log n$. The proof uses a short local attempt, a staged
+fallback and the product potential already used in our recursion.
+\Cref{sec:open} gives the word-RAM argument and identifies which steps
+Isabelle checks. The public LLVM entries run the local decomposition.
 
-\subsection{An obstruction from the integer shell test}
-Choose a power of two $L\ge16$, let $T=2^L$, and start the ball at
-$s_0=2^{L/2}$. At a phase beginning at $A=T/2^{2h}$, double the mass $h$
-times. For each doubling from $a$ to $2a$, take $r=L/h$ equal increments
-of $a/r$. Begin with $h=L/4$ and halve $h$ through $4$. All increments
-are integers. During a doubling, $s\le2a$ and the deficit is at most $2h$.
-The permitted gain is at most $(2a)(2h)/(24L)=a/(6r)$, strictly smaller
-than the actual increment $a/r$. The phase ends at $T/2^h\le T/16$, so
-the heavy test also fails. Each phase takes exactly $L$ increments.
-Thus there are $L(\lg L-3)$ consecutive failures, with the actual integer
-rounding (\isa{shell\_mass\_lower\_bound}). Together with \cref{lem:light},
-this gives the order of growth of the worst mass sequence.
+\subsection{A Lower Bound for the Shell Test}
+\label{sec:lowerbound}
 
-The sequence also has a simple graph interpretation. Let $u_j$ be the
-positive mass increment of layer $j$, including the initial layer and a
-last layer for unused mass. Put one vertex per layer on a directed cycle
-with unit edge lengths. Give the vertex in layer $j$ an additional $u_j-1$
-outgoing arcs to private leaves, each of length zero. The distance to layer
-$j$ from the first cycle vertex is $j$. The degree-based mass of the layer
-is $(u_j+2)+2(u_j-1)=3u_j$. Tripling all masses preserves the failed
-tests, and the larger value of $L$ only lowers the light allowance.
-The Isabelle lower bound concerns the mass sequence. The graph calculation
-realizes it for a single outward search with unit radial spacing. It leaves
-open how quickly another search direction or an earlier certificate can
-solve that graph.
+\Cref{lem:light} allows $25L\,\bits(L-1)$ failed light tests. A count of
+$O(L)$ would give~\eqref{eq:target} with no change to the algorithm. The
+sequence of ball masses alone does not allow it.
 
-\subsection{Charging copies and repeated merge rounds}
-The proof of \cref{thm:round} bounds mass at each depth. To pay separately
-for several widths inside one call, keep the amount of potential lost when
-each child is formed. Write $M,d$ for parent mass and parameter, and $y_i,e_i$
-for those of a child occurrence. Overlapping children are counted with
-multiplicity. For the same $\Phi$ as in \cref{thm:round}, set
+\begin{lemma}[\isa{shell\_mass\_lower\_bound}]
+\label[lemma]{lem:lower}
+Let $L\ge16$ be a power of two and $T=2^L$. There is an increasing sequence of
+masses that starts at $2^{L/2}$ and on which $L(\lg L-3)$ consecutive tests
+are neither light nor heavy.
+\end{lemma}
+\begin{proof}
+The sequence runs in phases with $h=L/4,L/8,\dots,4$. A phase with parameter
+$h$ starts at mass $T/2^{2h}$ and doubles the mass $h$ times, so it ends at
+$T/2^h$, where the next phase starts. Each doubling from $a$ to $2a$ takes
+$r=L/h$ equal increments of $a/r$. All increments are integers. During a
+doubling, the mass $s$ is at most $2a$ and its deficit is at most $2h$, so the
+light test permits a gain of at most $(2a)(2h)/(24L)=a/(6r)$. The actual gain
+$a/r$ is larger, so the test fails. The phase ends at $T/2^h\le T/16$, so the
+heavy test fails as well. Each phase takes $hr=L$ increments, and there are
+$\lg L-3$ phases.
+\end{proof}
+
+Together with \cref{lem:light}, this determines the order of growth of the
+worst mass sequence, $\Theta(L\log L)$. The Isabelle theorem constructs the
+run with the integer division and rounding of the executable.
+
+The sequence is the mass profile of a ball in a simple graph. Let $u_j$ be the
+mass increment of layer $j$, with the initial ball as layer $0$ and a last
+layer for the unused mass. Put one vertex per layer on a directed cycle with
+edges of length one, in the order of the layers. Give the vertex of layer $j$
+another $u_j-1$ outgoing edges of length zero to private leaves. The distance
+from the first cycle vertex to layer $j$ is $j$, and the mass of layer $j$ is
+$(u_j+2)+2(u_j-1)=3u_j$. Tripling all masses preserves every failed test, and
+the larger value of $L$ for the tripled graph only lowers the light
+allowance. A single outward search with radius increments of one therefore
+meets the slow profile. This calculation is not part of the Isabelle
+development, and it does not show that the solver is slow on this graph: the
+search in the other direction, or an earlier exit, may resolve it quickly.
+
+\subsection{Pricing Work by the Split Potential}
+\label{sec:pricing}
+
+The proof of \cref{thm:round} bounds the volume at each depth of the
+recursion. To pay for merges at several widths inside one call, we instead
+keep track of how much potential is lost when a child is formed. Write $M$ and
+$d$ for the mass and the parameter of a parent, and $y_i$ and $e_i$ for those
+of its child occurrences. Overlapping children are counted with multiplicity.
+For the potential $\Phi$ of \cref{thm:round}, set
 \[
-  F_L(M,d)=12L(\Phi(M,d)-M),\qquad
-  C_i=y_i\left(\lg\frac{M}{y_i}+\frac18\lg\frac{d}{e_i}\right)
+  F_L(M,d)=12L\bigl(\Phi(M,d)-M\bigr),\qquad
+  C_i=y_i\Bigl(\lg\frac{M}{y_i}+\frac18\lg\frac{d}{e_i}\Bigr),
 \]
-with $C_i=0$ for $y_i=0$. Put $\Delta F=F_L(M,d)-\sum_iF_L(y_i,e_i)$.
-For a cover with $y_i\le M$, $1\le e_i\le d$, $\lg M\le L$, $\lg d\le3L$
-and $\sum_i\Phi(y_i,e_i)\le\Phi(M,d)$, Isabelle proves
+with $C_i=0$ for $y_i=0$, and let
+$\Delta F=F_L(M,d)-\sum_iF_L(y_i,e_i)$. The number $C_i$ is the \emph{credit}
+of a child: it grows with the number of bits by which the child is smaller
+than its parent, in mass and in diameter.
+
+\begin{lemma}[\isa{product\_pays\_reconstruction}]
+\label[lemma]{lem:pricing}
+Let the children cover the parent with $y_i\le M$, $1\le e_i\le d$,
+$\lg M\le L$, $\lg d\le3L$ and $\sum_i\Phi(y_i,e_i)\le\Phi(M,d)$. Then
 \[
-  12L\left(\sum_i y_i-M\right)\le\Delta F,\qquad
-  \sum_i C_i\le\tfrac{143}{128}\Delta F .
+  12L\Bigl(\sum_iy_i-M\Bigr)\le\Delta F
+  \qquad\text{and}\qquad
+  \sum_iC_i\le\tfrac{143}{128}\,\Delta F .
 \]
-Subtracting mass from the conserved product gives the first inequality.
-Expanding the difference of the two per-unit products gives the two
-logarithms in $C_i$, with nonnegative cross terms. The parent product per
-unit mass is at most $143/128$. This bound also pays for occurrences of a
-vertex in multiple children (\isa{product\_pays\_reconstruction}).
+\end{lemma}
 
-A child of mass at most $M/2^j$ pays at least $j y_i$. Halving its
-diameter parameter pays at least $y_i/8$. At the root,
-$F_L(M,d)\le(45/32)LM$. If an internal call spends at most $KL\sum_i C_i$
-and a leaf spends at most $KLM$, summing over the tree gives at most
-$3KML^2$ per scale (\isa{product\_tree\_budget}). The leaf charges are
-covered by retaining $\Phi$ alongside $F_L$. The remaining question is
-whether the constructor can supply the required children at this price.
+The first inequality follows by subtracting the mass from the conserved
+product. For the second, expand the difference between the value of
+$\Phi$ per unit of mass at the parent and at a child. The two logarithms of
+$C_i$ appear, and the remaining cross terms are non-negative. The parent's
+value per unit of mass is at most $143/128$, which also covers a vertex that
+occurs in several children.
 
-\subsection{Constructing the stages and replaying them}
-We use the stored-center peeling and restarts of
-Duong~\cite[Sections~4.5--4.7]{Duong26}. Put $D=\lfloor d/32\rfloor$ and
-$N=100L$. At stage $j$ use the integer radii and padding width
+The lemma turns the conservation of $\Phi$, which the solver already proves
+for light and heavy covers, into a budget. A child of mass at most $M/2^j$
+earns at least $jy_i$, and a child with half the diameter parameter earns at
+least $y_i/8$. At the root, $F_L(M,d)\le(45/32)LM$. If every internal call
+spends at most $KL\sum_iC_i$ and every leaf of mass $M'$ at most $KLM'$, then
+summing over the tree gives at most $3KVL^2$ per scaling round
+(\isa{product\_tree\_budget}). The local split does not meet this price. Its
+merge runs $\Theta(L\log L)$ rounds on a piece whose children may have a
+credit of only a constant per unit of mass. The remaining question is whether
+a constructor can deliver children of large credit before the first merge.
+
+\subsection{Decomposing at Several Widths}
+\label{sec:stages}
+
+We use the peeling in stages, the residual cover and the restarts of
+Duong~\cite[Sections~4.5--4.7]{Duong26}, with integer radii and explicit
+search budgets. Fix a depth $\tau$ and put $D=\lfloor d/32\rfloor$ and
+$N=100L$. The construction returns a cover whose pieces all have mass at most
+$M/2^\tau$, or else a heavy center.
+
+\paragraph{Peeling.}
+The construction keeps a list of centers, each with the sorted records of its
+ball of radius $8D$. Stage $j$ has the deficit $a_j=2^{j+1}$ and uses the
+radii and the padding width
 \[
- r_{j,i}=6D+\left\lfloor\frac{D(N+i)}{2^jN}\right\rfloor,\quad
- 0\le i\le N,\qquad t_j=1+\left\lfloor\frac{D}{2^jN}\right\rfloor .
+  r_{j,i}=6D+\Bigl\lfloor\frac{D(N+i)}{2^jN}\Bigr\rfloor\quad(0\le i\le N),
+  \qquad t_j=1+\Bigl\lfloor\frac{D}{2^jN}\Bigr\rfloor .
 \]
-The last radius of a stage equals the first of the preceding stage. The
-width stays positive even for $D=0$. For deficit $a=2^{j+1}$, a test
-ball of mass at least $M/2^a$ tries up to $N$ shells. It removes the first
-core of mass $b$ for which the pad adds at most $\lfloor ba/(48L)\rfloor$.
-The removed cores and residual partition the input. A failed thin-shell test
-consumes at least one new record. For $q$ active sorted records,
-$\min(100L,q+1)$ candidates suffice, and a successful scan uses at most
-$20q+14$ instruction credits in the generated shell cursor. Filtering the
-stored $8D$ ball by active vertex recovers every tested mass
-(\isa{computed\_stage}, \isa{peeling\_cursor\_cost}, \isa{stored\_peel\_test}).
+The last radius of a stage equals the first radius of the stage before it, and
+the width stays positive even for $D=0$. A test ball of mass at least
+$M/2^{a_j}$ tries up to $N$ shells and removes the first core of mass $b$
+whose pad adds at most $\lfloor ba_j/(48L)\rfloor$. The search succeeds within
+$N$ trials, the removed cores and the residual partition the input, and
+afterwards every stored test ball contains at most $M/2^{a_j}$ of the residual
+mass (\isa{Peeling}, \isa{computed\_stage}). The pad of stage $j$ lies in the
+test ball of the stage before it, so its mass bound gives the pad a credit
+that pays for its shell. A failed test consumes at least one new record. For a
+stored ball with $q$ active records, $\min(100L,q+1)$ candidates therefore
+suffice, and a successful scan uses at most $20q+14$ instruction credits in
+the generated shell cursor (\isa{peeling\_cursor\_cost},
+\isa{stored\_peel\_test}).
 
-The residual divider retains the parent scale. At each center, it doubles
-the budgets of two directed searches until it obtains a light direction
-or two heavy directions. An interrupted search still needing points has
-spent less than the mass of the eventual light pad. Geometric summation
-bounds the allowances of a light center by 13 times its removed core mass.
-A whole local division spends at most 34 times its input mass, including
-the final heavy attempt. Ordinary children have at most $7M/8$ of their
-local parent's mass. After $8\tau$ such levels the residual divider either
-returns small children or a compact piece exceeding $M/2^\tau$.
-Its frontier has total incidence mass at most $143/128$ times its initial
-mass by product conservation. The sum of expanded masses is at most
-$8\tau$ times that incidence mass (\isa{Budgeted\_Divider},
-\isa{Residual\_Price}).
+\paragraph{The residual.}
+What the peeling leaves is divided at the narrowest width. At each center, the
+divider doubles the budgets of an outward and an inward search until one
+direction is light or both are heavy. An interrupted search that still needs
+points has spent less than the mass of the pad that a completed light search
+would return. By geometric summation, the allowances at a light center are at
+most 13 times the mass of the removed core, and a whole local division spends
+at most 34 times its input mass, including the final heavy attempt
+(\isa{Budgeted\_Divider}). Ordinary children have at most $7/8$ of the mass of
+their local parent. After $8\tau$ such levels the divider returns either
+children of mass at most $M/2^\tau$ or a compact piece above this cutoff
+together with its center (\isa{residual\_result\_correct}). By the
+conservation of $\Phi$, the frontier has total incidence mass at most
+$143/128$ times the residual mass, and the masses of all local divisions add
+up to at most $8\tau$ times that amount (\isa{Residual\_Price},
+\isa{residual\_incidence}).
 
-If an oversized piece supplies a new light center, store its records and
-repeat. Meeting an old compact piece would place the new piece inside the
-old center's two directed $6D$ balls. The residual mass bound excludes
-this, so the stored oversized sets are disjoint. The driver terminates
-within $2^\tau$ attempts, including abandoned divisions. The alternative to
-small residual children is a heavy center. Thin shells between $7D$ and
-$8D$ give three ordered children. Both outer masses are at most $7M/8$.
-The middle child has weak diameter at most $d/2$ by a walk via the center
-of positive length sum at most $16D$. Both outcomes conserve the original
-product potential (\isa{run\_stages\_complete}, \isa{completed\_small},
+\paragraph{Restarts.}
+A compact piece above the cutoff supplies a new center. The driver stores its
+records and repeats the peeling passes with the longer list. If a new compact
+piece met an old one, it would lie inside both balls of radius $6D$ around the
+old center, which the bound on the residual mass excludes. The stored compact
+pieces are therefore disjoint, each has mass above $M/2^\tau$, and the driver
+returns within $2^\tau$ attempts, abandoned divisions included
+(\isa{run\_stages\_complete}). The alternative to small residual children is a
+heavy center. Thin shells between the radii $7D$ and $8D$ then give three
+ordered children. Both outer children have mass at most $7M/8$, and the middle
+child has weak diameter at most $d/2$, through the center. Both outcomes
+conserve the potential $\Phi$ of the parent (\isa{completed\_small},
 \isa{completed\_heavy}).
 
-For reconstruction, recursively solve the peeled pads and the residual
-leaves, merge the residual, then visit the nonempty peeling stages from
-narrowest width to widest. Each stage merges the outward pads, solved
-suffix, and inward pads in reverse order. An integer width $t$ admits
-$\lceil 2d/t\rceil$ rounds by the descending-walk argument. An existing
-LLVM merge theorem supplies the potential for each such padded refinement
-(\isa{padded\_region\_into\_correct}). To count repeated work on surviving
-vertices, write $b_i$ for core mass removed at stage $i$ and $r$ for the
-residual. For round caps $q_j=2^jq_0$ at $h$ stages,
+\paragraph{Reconstruction.}
+The stages are replayed in reverse. The recursion solves the peeled pads and
+the residual leaves, merges the residual, and then visits the non-empty
+peeling stages from the narrowest width to the widest. Each stage merges its
+outward pads, the part solved so far and its inward pads in reverse order. On
+a cover obtained by padded binary splits of common integer width $t$, a walk
+of positive part below $t$ is a single segment, so $\lceil2d/t\rceil$ merge
+rounds suffice, and the verified LLVM merge computes the potential for each
+such cover (\isa{padded\_region\_into\_correct}). Stage $j$ thus needs at most
+$64\cdot2^jN$ rounds (\isa{stage\_cap}). A vertex that survives several stages
+is merged at each of them. Write $b_i$ for the core mass removed at stage $i$,
+with the stages listed from the widest, and $r$ for the residual mass. For
+round limits $q_j=2^jq_0$ at $h$ stages,
 \[
-  \sum_{j=0}^{h-1}q_j\left(r+\sum_{i=j}^{h-1} b_i\right)
-  \le 2\sum_{i=0}^{h-1}q_i b_i + 2^h q_0 r .
+  \sum_{j=0}^{h-1}q_j\Bigl(r+\sum_{i=j}^{h-1}b_i\Bigr)
+  \le2\sum_{i=0}^{h-1}q_ib_i+2^hq_0r
 \]
-The bound follows by exchanging the sums. The size credit of a small
-residual child pays for its $O(L\tau)$ rounds. This is where the cutoff
-and the separate heavy outcome enter the reconstruction proof.
+by exchanging the sums (\isa{geometric\_stage\_work}). Every core therefore
+pays only twice the rounds of its own stage, which its credit covers, and a
+residual child of mass at most $M/2^\tau$ pays for its $O(L\tau)$ rounds from
+its credit of at least $\tau$ per unit of mass. This is where the cutoff and
+the separate heavy outcome enter.
 
-\subsection{Paying for the search queue}
-In a ball search $d\le4|P|$. Only nonnegative keys within the search
-radius enter the queue. This makes the retained key universe $O(k)$ even
-when an input edge has a very large weight. For key width $w$, choose
-$r=\max(1,\lceil\sqrt w\rceil)$ bits per digit in a monotone radix
-queue~\cite{AhujaMOT90}. Bucket zero holds the last extracted key.
-A larger key is indexed by its first differing digit from the most
-significant end and the value of that digit. A table on the XOR of the
-two keys locates the digit. Its entries are obtained by shifting right
-$r$ bits and adding one to the preceding level. Allocate the table once
-per compact graph. A binary heap indexes the occupied nonzero buckets.
+\subsection{A Radix Queue for the Searches}
+\label{sec:radix}
 
-When bucket zero is empty, find the minimum in the first occupied bucket,
-advance the last key, and redistribute only that bucket. Every moved record
-drops at least one digit level. For $p$ insertions (including duplicates),
-at most $p\lceil w/r\rceil$ records are redistributed. At most $p$ nonzero
-bucket activations occur: the number of deactivations is bounded by the
-number of pops, and each remaining occupied bucket needs a record.
-Heap updates cost $O(r)$, giving $O(p\sqrt w)$ operations for $w\ge1$.
-The digit encoding, the minimum rule, and both amortized counts are checked
-in \isa{Radix\_Encoding} and \isa{Radix\_Work}. In an actual budgeted CSR
-search with allowance $b$, at most $b+1$ records are extracted, and at most
-$b$ adjacency entries and settled vertices are charged in total.
-These bounds include stale records and interrupted searches (\isa{Queue\_Work}).
+In a ball search, $d\le4|P|$, and only non-negative keys within the search
+radius enter the queue. The keys that the search retains therefore come from a
+universe of size $O(k)$, even when an input edge has a very large weight. For
+keys of $w$ bits, we use a monotone radix queue~\cite{AhujaMOT90} with
+$r=\max(1,\lceil\sqrt w\rceil)$ bits per digit. Bucket zero holds the keys
+equal to the last extracted key. A larger key is filed under the position of
+its first digit that differs from the last extracted key, counted from the
+most significant digit, and the value of that digit. A table indexed by the
+exclusive or of the two keys gives the position. It is allocated once per
+compact graph. A binary heap indexes the occupied buckets.
 
-Choose $\tau$ as the largest power of two at most
-$\lfloor\lg L\rfloor/4$, using a local split at bounded small $L$.
-Thus $2^{4\tau}\le L$ in the large regime. For $n_P\le M$ and $Q^2\le L$,
+When bucket zero is empty, the queue finds the minimum of the first occupied
+bucket, advances the last extracted key to it, and redistributes only that
+bucket. Every record that moves drops at least one digit level. For $p$
+insertions, duplicates included, at most $p\lceil w/r\rceil$ records are
+redistributed, and at most $p$ buckets become occupied. An update of the heap
+costs $O(r)$, so a search costs $O(p\sqrt w)$ operations for $w\ge1$. The digit
+encoding, the minimum rule and both amortized counts are checked in
+\isa{Radix\_Encoding} and \isa{Radix\_Work}. In a search on an adjacency array
+with allowance $b$, at most $b+1$ records are extracted, and the adjacency
+entries scanned plus the vertices settled number at most $b$. These counts
+include stale records and interrupted searches (\isa{Queue\_Work}).
+
+The queue is the reason why the construction can do without Thorup's queue.
+Choose $\tau$ as the largest power of two at most $\lfloor\lg L\rfloor/4$, and
+use the local split in the bounded range of small $L$ that leaves no stage to
+peel. Then $2^{4\tau}\le L$. Duong's count of the construction
+work~\cite[Lemma~4.15]{Duong26} has a term for the searches and a term for the
+rescans of the centers. For a piece with $n_P\le M$ vertices and a queue cost
+factor $Q$ with $Q^2\le L$,
 \[
-   M2^\tau\tau Q+n_P(2^\tau)^2\tau\le2ML .
+  M\,2^\tau\tau\,Q+n_P\,(2^\tau)^2\,\tau\le2ML
+  \qquad\text{(\isa{radix\_construction\_budget}).}
 \]
-This choice reserves enough time for the radix queue, since $w=O(L)$
-and rounding its square root changes only a constant. The restart driver's
-residual allowances, multiplied by $Q$, sum to at most $608ML$. One scan
-of each cached center list per peeling pass costs at most $4ML$ record
-visits across all attempts, counting an extra unit per list.
-For the computed small frontier, let $C_p,C_r$ be the total size credits of
-the peeled pads and residual leaves with unchanged diameter. The allowed
-reconstruction rounds times their incidence volumes sum to at most
-$L(25600C_p+61952C_r)$ (\isa{reconstruction\_round\_volume}).
-Including residual search allowances and cached list visits gives at most
-\[
-                L(26212C_p+62258C_r)
-                \qquad\text{(\isa{computed\_small\_work}).}
-\]
-These are counts in the mathematical construction. The mutable search
-workspace, storage and reuse of center records, and the composition of
-recursive solves, merges and scaling still need a whole-program cost
-refinement for \eqref{eq:target}. For arbitrary parallel edges its input
-term also assumes $O(n+m)$ preprocessing, attainable by two stable
-counting sorts on vertex IDs. The sparse-ID interface uses comparison
-sorting. At the public word width the theoretical cutoff with minimum
-peeling deficit four selects the local split. The width choices tested in
-\cref{sec:experiments} are an independent practical experiment.
+Since $w=O(L)$, the factor $Q=\lfloor\sqrt L\rfloor$ covers the radix queue up
+to a constant. The restarts, which multiply the search work by up to $2^\tau$,
+still fit a budget of $O(L)$ per unit of mass.
 
-\section{Implementation and experiments}
+\subsection{The Adaptive Algorithm on a Growing-Word RAM}
+\label{sec:open}
+
+For the small frontier that the driver computes, let $C_p$ and $C_r$ be the
+total credits of the peeled pads and of the residual leaves. Isabelle proves
+the following counts, in units of one operation on one incidence.
+\begin{itemize}
+\item The allowances of the residual searches, over all attempts and
+  multiplied by $Q$, are at most $608ML$ (\isa{Restart\_Driver}).
+\item One scan of each stored center list per peeling pass visits at most
+  $4ML$ records over all attempts, with an extra unit per list
+  (\isa{Restart\_Scans}).
+\item The merge rounds of all stages and of the residual, times the incidence
+  volumes they run on, are at most $L(25600\,C_p+61952\,C_r)$
+  (\isa{reconstruction\_round\_volume}).
+\item All three together are at most $L(26212\,C_p+62258\,C_r)$
+  (\isa{computed\_small\_work}).
+\end{itemize}
+By \cref{lem:pricing}, a call that spends $O(L)$ per unit of credit can charge
+its work to the decrease of $F_L$, and \isa{product\_tree\_budget} then bounds
+a scaling round by $O(VL^2)$.
+
+\begin{theorem}[Adaptive split]
+\label{thm:adaptive}
+On a deterministic word RAM, for every directed multigraph with integer
+weights at least $-W$, $W\ge1$, the adaptive algorithm computes all
+distances from the source or reports a reachable negative cycle in time
+\eqref{eq:target}. Words hold vertex and edge indices and individual input
+weights. The model counts word arithmetic, comparisons, shifts, multiplication
+and integer division as unit operations. The constants are independent of
+the word length. The algorithm returns cycle status. Duong also returns a
+cycle witness.
+\end{theorem}
+
+\begin{proof}
+\emph{First attempt.} At each recursive call, run the local split with
+$S_0=384L$. If a center exhausts all $S_0$ light-shell tests, abandon the
+split before solving any of its children. Start the staged constructor on
+the original piece. Budget exhaustion in an individual ball search still
+doubles the budget as usual. A returned local cover satisfies the same
+padding, overlap and progress inequalities as in \cref{sec:algorithm}:
+those follow from the tests that accepted the shells. The growth lemma was
+needed only to guarantee that some shell would pass. Use $128S_0$ rounds
+for this cover, whatever the word length.
+
+The failed attempt also has a time bound. On each side, cores accepted
+before the failure are disjoint. Their search allowances sum to $O(M)$
+by the doubling argument of \cref{sec:stages}. At the one failing center
+the two geometric budget sequences, including their last capped terms, sum
+to $O(M)$. Each shell tested unsuccessfully before termination advances
+the distance cursor by at least one record. A shell with no growth passes
+the light test. The incomplete last layer and the initial test take constant
+extra cursor steps per search. Even a shift loop for computing a mass bit
+length costs only $O(L)$ per step in this attempt. Thus success or failure
+costs $O(ML)$, including discarding the saved pads. A successful merge
+also costs $O(ML)$ since the cover has incidence $O(M)$.
+
+\emph{Constructor work on fallback.} Use the $S$ of \cref{lem:light} in the
+residual divider. Take $\tau$ to be the cutoff of \cref{sec:radix}, with a minimum of two.
+A fallback can be reached only if $25L\bits(L-1)>384L$, by the
+general shell guarantee. Then $\bits(L-1)\ge16$, hence $L\ge256$ and
+$\mathit{stage\_cutoff}(L)\ge2$. Thus the clamp is inactive whenever
+the proof needs stages, and the exact cutoff of \cref{sec:radix} applies.
+All nonrecursive construction work is $O(ML)$, including failed restarts.
+Here are the implementation details needed to turn the counts into time.
+
+Store the two adjacency arrays once. Mark membership in each input piece
+by visiting its vertices. Each budgeted search initializes just the source
+and the labels it discovers. A timestamp or a list of touched slots avoids
+resetting an array of global size per search. A search with allowance $b$
+takes $O((1+b)Q)$ operations including stale entries, clearing the queue,
+and scanning its returned records, where $Q=O(1+\sqrt L)$ by
+\cref{sec:radix}. The sum of positive allowances absorbs the per-search
+constant. On the first fallback, tabulate the bit lengths of the integers
+through $V$ using the entry at $\lfloor i/2\rfloor$; this and the radix
+tables cost $O(V)$ once per compact solve. The residual shell cursor then
+takes constant time per record or failed test. For the full thin-shell
+search the same bound holds since each rejected shell contains a record.
+Enumerating a piece, accumulating its masses and collecting its children
+cost linear time in its incidence. Total expanded incidence over all
+residual attempts is $O(2^\tau\tau M)$ by \cref{sec:stages}. Each newly
+proposed center also needs at most two full ambient searches of radius
+$8D$, costing $O(2^\tau M Q)$ in total. No such search is repeated for
+a stored center.
+
+In a peeling pass, filter each stored sorted list once by active vertex,
+use the shell cursor, mark the removed core, and save the pad. Building
+the remaining vertex list takes one extra pass over the parent per stage.
+With $a=2^\tau$, all attempts together cost
+$O(a\tau MQ+a^2\tau M)=O(ML)$ by \cref{sec:radix}, including copying or
+discarding all lists. Empty stages require
+no reconstruction.
+
+\emph{Reconstruction.} On the small outcome use
+\isa{reconstruction\_round\_volume} above. Its estimate on the residual
+uses $S=O(L\tau)$. Decreasing a
+child diameter can only increase its credit. For the heavy outcome the
+width is $1+\lfloor D/(384L)\rfloor$. The integer inequality in
+\isa{stage\_cap}, with $j=0$ and $N=384L$, gives $O(L)$ rounds even for
+$d<32$. Its three children have total incidence $O(M)$, so the heavy
+merge costs $O(ML)$. Each round costs linear time in parent and child
+incidences. In particular the copy graph needs no predecessor dictionary:
+for each arc traverse its two sorted lists of endpoint copies with a
+monotone cursor. Charging both endpoints uses exactly the degree terms
+included in the child masses.
+
+\emph{Composition.} Write $C=\sum_i C_i$ for the credits of the actual
+children. For every returned cover $M\le8C$: each child either has mass
+at most $7M/8$ or has at most half the parameter, and contributes at least
+$y_i/8$ (\isa{construction\_credit}). The parent is covered even when
+some children overlap. Thus the entire local cost has the form
+$A L M+B L C$, with absolute constants $A,B$, also at a node that ran
+both constructors. The product potential is conserved by the local cover
+and both staged outcomes. Clamping $d$ to $4|P|$ can only lower that
+potential and increase the credit of the child. The tree estimate in
+\cref{sec:pricing} now gives $3(8A+B)VL^2$ per scale (\isa{adaptive\_tree\_work}).
+An early negative-cycle return only truncates work: for accounting,
+include unvisited siblings as zero-work leaves. Every child shrinks
+in mass or parameter, so this tree is finite.
+
+For correctness, induct over the same recursion. On restricted costs
+the inherited call invariant and the padding of each replayed cover
+give the bounded feasible labels of \isa{padded\_stage\_potential}, including
+on intermediate subsets of the parent. Empty pieces are skipped. Every
+successful merge checks feasibility on its own arcs, also when costs are
+unrestricted. Thus the original scaling invariant, its contrapositive
+for a reported negative cycle, and the final rounding proof apply unchanged.
+The scale count is $O(\log(2+nW))$ by \cref{thm:alg}. All intermediate
+indices, cursor products, prices and distances need a constant number
+of words as in that proof. Adjacency construction and parallel-edge
+coalescing can use vertex-indexed arrays in $O(n+m)$ time. The C++ sparse
+index counts tails if $n\le m$ and comparison-sorts otherwise, when
+$\log m\le\log n$. Its ordered map costs $O((m+1)\log(2+n))$, also within
+\eqref{eq:target}. Since the reachable compact graph has at most $n^2$
+arcs, $L=O(\log(2+n))$. Equal-distance records can be removed in any fixed order: a shell uses
+complete distance layers, and an interrupted layer is retried. All
+center choices, restarts and queue operations are deterministic. No step
+bounds the number of bits by 64.
+\end{proof}
+
+The Isabelle theorem \isa{priced\_driver} bounds both outcomes of the
+computed restart driver, including ambient searches.
+\isa{small\_frontier\_children} proves coverage by mass, progress, potential
+conservation and the credit bound for the actual peeled pads and residual
+leaves. \isa{execution\_work} sums local plan bills over the correction
+trees used by the unbounded scaling loop. Its hypotheses require the local
+charges and geometric invariants for each visited node. The paper supplies
+the implementation-level charging argument. The generated LLVM proof in
+\cref{sec:verification} covers the local solver. A machine-checked refinement
+from the complete adaptive recursion and mutable search workspace to those
+local bills remains open.
+
+\subsection{Saving scaling rounds with endpoint residues}
+\label{sec:residue}
+
+The proof of distance recovery compares an integral difference in path
+weights with a perturbation of two per edge. We can measure the smallest
+possible nonzero difference more accurately before starting any scale.
+Let $k$ be the number of reachable vertices after compaction,
+$H=1+\bits(k)$ and $g=2^h$, where $h$ is the largest integer at most $H$
+for which there is a map $r$ satisfying
+\[
+       r(s)=0,\qquad r(v)\equiv r(u)+w(u,v)\pmod g
+       \quad\text{on every reachable arc.}
+\]
+Here $g$ describes weights of walks with the same endpoints. Individual
+edges may have odd weight even when $g$ is large.
+
+\begin{theorem}[Endpoint residues]\label{thm:residue}
+The deterministic algorithm of \cref{thm:adaptive} can replace its
+$\log(2+nW)$ factor by $\log(2+kW/g)$, with absolute constants.
+If $2^{H-h}W\le2$, the compact solve takes
+$O((m_r+k)\log(2+k))$ time using a binary heap, where $m_r$ is the
+number of compact arcs. Both statements include detecting a reachable
+negative cycle.
+\end{theorem}
+
+\begin{proof}
+Choose a directed spanning tree from the source. Compute its signed
+path sums $T(v)$ modulo $2^H$. For every arc inspect the low bits where
+$T(u)+w(u,v)$ and $T(v)$ differ. Their first mismatch over all arcs is
+bit $h$, counting from zero. If none differ, take $h=H$. Any admissible
+map must agree with $T$ on tree arcs after normalizing at the source, and
+the arc tests are sufficient by induction along a walk. This proves
+maximality and independence of the tree. Maintain a low-bit mask and shorten it on a mismatch until the retained
+bits agree. Across the entire traversal this drops at most $H$ bits, taking $O(k+m_r+H)$ word operations in total. No
+instruction for counting trailing zeros is required. Modulo $2^H$ takes at
+most two words. Limiting $H$ to the available index word for this scan can
+lose at most one saved bit. Testing tree-edge discrepancies is the weighted
+dyadic version of the spanning-tree calculation for directed graph periods
+in Luzzatto and Pilarczyk~\cite[Algorithm~4.10]{LuzzattoPilarczyk11}.
+
+Set $a=2^{H-h}$, so $ag=2^H>2k$. Scale $aw$ and use the same additive
+two per arc, cap and potential corrections as before. On inputs without
+negative cycles, the proof that every capped instance is restricted applies
+for every positive integral $a$. There are at most $\bits(W)+H-h$
+corrections. It remains to justify the reduction in $a$ when the final
+Dijkstra search is reached. Its nonnegative arc lengths are
+$aw(u,v)+2+p(u)-p(v)$. Every closed walk has original weight divisible by
+$g$. A negative cycle has a negative simple subcycle of weight at most
+$-g$ and at most $k$ arcs. Its transformed weight is at most
+$-ag+2k<0$, contradicting feasibility. Thus a negative cycle cannot be
+hidden by the smaller shift.
+
+Write $R=r(v)-r(s)$. Every source-to-$v$ walk has weight in
+$R+g\mathbb Z$. Let $D$ be its minimum transformed weight and remove cycles
+to obtain a shortest transformed path with $\ell<k$ edges. Two simple paths
+with distinct original weights differ by at least $g$, while their
+perturbations differ by less than $2k$. Thus this path also minimizes the
+original weight $z$. From $D+p(v)-p(s)=az+2\ell$ and $0\le2\ell<ag$ we get
+\[
+ z=R+g\left\lfloor
+   \frac{\left\lfloor(D+p(v)-p(s))/a\right\rfloor-R}{g}
+   \right\rfloor .
+\]
+Both floors are signed arithmetic shifts. If $aW\le2$, the final lengths
+$aw+2$ are already nonnegative with $p=0$. Running Dijkstra directly gives
+the stated bound. Otherwise apply the per-scale cost of \cref{thm:adaptive}
+and $\bits(W)+H-h=O(\log(2+kW/g))$.
+\end{proof}
+
+For example, give each forward arc of a bidirected path weight $-1$ and
+each reverse arc weight $1$. Add chords $u\to v$ of weight $2^H+u-v$,
+numbering vertices along the path. This strongly connected family has
+$W=1$, contains odd weights, and admits $r(v)=-v$ modulo $2^H$. It can
+have quadratically many chords and needs no correction round. The
+general improvement is parameterized. A directed $k$-cycle of total weight
+$-1$ has $g=1$. If $a\le2k$, its transformed cycle has nonnegative weight
+and a feasible final price can no longer rule out the original cycle.
+This gives a sharp obstruction to reducing the multiplier uniformly by
+the same perturbation argument. Isabelle checks the scan count and
+identifies its result with the largest common modulus of source-walk
+differences (\isa{maximal\_walk\_modulus}). For the compact graph,
+\isa{original\_distances} composes the scan, the scaling loop and signed
+recovery under the restricted-correction contract. It gives either a true
+negative-cycle report or exact original distances from the nonnegative
+search. The direct case (\isa{no\_corrections}) needs only the nonnegative
+distance specification. These lemmas allow the word width to grow.
+
+\section{Implementation and Experiments}
 \label{sec:implementation}
 
-\subsection{The C++ implementation}
+\subsection{The C++ Implementation}
 
-The hand-written C++17 solver uses only the standard library. The input
-probe and classical Bellman--Ford share the relaxation code. Compaction,
-scaling, the ordered merge and distance recovery live in
-\path{src/almost_linear.cpp}. The compact DFS maps input IDs to vertices
-in an ordered map. Vertex marks carry epochs so successive searches can
-reuse their arrays. Prices and the final Dijkstra keys use four 64-bit
-limbs. Costs used in a scaling round fit in a signed 64-bit word.
+The hand-written C++17 solver uses only the standard library. Compaction,
+scaling, both constructors, the ordered merge and distance recovery are in
+\path{src/almost_linear.cpp}. The radix queue adds 110 lines, and classical
+Bellman--Ford with the input-order certificate another 233. The depth-first
+search maps input IDs to compact vertices with an ordered map. Vertex marks
+carry epochs, so successive searches reuse their arrays. Prices and the keys
+of the final run of Dijkstra's algorithm use four 64-bit limbs. The costs of a
+scaling round fit in a signed 64-bit word.
 
-Only bounded ball distances use the C++ radix queue. Their maximum key is
-$\lfloor k/8\rfloor$, since $d\le4k$ and even the outer radius is at most
-$\lfloor d/32\rfloor$. The C++ final Dijkstra retains a binary heap for its
-wide keys. The generated LLVM uses binary heaps for both searches. Its
-end-to-end instruction theorem applies to those generated functions.
-The C++ implementation is checked separately against Bellman--Ford and
-the generated solver.
+Only the ball searches use the radix queue of \cref{sec:radix}. Their largest
+key in the local split is $\lfloor k/8\rfloor$. The staged ambient searches reach $8\lfloor d/32\rfloor\le k$ and initialize their larger table on first use. The final run of Dijkstra's algorithm keeps a
+binary heap for its wide keys. The generated LLVM code uses binary heaps for
+both, and \cref{thm:verified} is about that code. The C++ solver is checked
+against Bellman--Ford and against the generated code by differential testing.
+With the radix queue, the same allowances bound the number of insertions of a
+split by $O(x)$, so a split costs $O(x\sqrt{\log(2+k)})$ after the table is
+built once.
 
-\paragraph{Input-order certification.}
-Before compaction, both entries try the original edges in forward, reverse,
-then forward order when $n-1\le m$. This guard keeps the speculative arrays
-within $O(m+1)$ even when the declared vertex IDs span the machine word.
-A finite label is always the weight of a source walk. If an entire pass
-changes no label, every reachable vertex has a label and every edge
-satisfies the distance inequality. Telescoping along a shortest walk proves
-exactness. An overflowing intermediate addition or three changing passes
-returns control to the wide solver. An overflowing detour can coexist with
-a representable shortest path or with a reachable negative cycle.
+\subsection{The Input-Order Certificate}
+\label{sec:certificate}
 
-On a DAG, suppose that every arc entering a tail occurs before its outgoing
-arcs and every source-path sum fits in a signed word. At its first outgoing
-arc the tail already has its exact distance. Induction over the stream
-therefore gives exact distances after one forward pass, and the next pass
-confirms them. Grouping arcs by tail in any topological order suffices.
-The sparse entry scans finite flags in vertex order and emits just the
-reachable labels (\isa{ordered\_probe\_finishes},
-\isa{albf\_sparse\_ordered\_correct}). C++ counts the finite flags first
-to allocate the output once. A separate paired check on the ordered DAG
-gave 1.31\,ms with geometric output growth and 1.29\,ms with exact capacity
-(nine trials). On fallback the dense and sparse entries each charge the
-attempted sweeps once. The compact solver can still finish after its
-reverse-DFS-order relaxation and feasibility check, including for an
-acyclic reachable graph in arbitrary input order.
+Before compaction, both entry points try the original edges in forward,
+reverse and again forward order, provided that $n-1\le m$. This guard keeps
+the label array within $O(m+1)$ even when the declared vertex IDs span the
+machine word. A finite label is always the weight of a walk from the source.
+If a whole pass changes no label, every reachable vertex has a label and every
+edge satisfies the distance inequality, and telescoping along a shortest walk
+shows that the labels are exact. If an addition overflows or all three passes
+change a label, the entry discards the labels. The LLVM entry proceeds to compaction.
+An overflow does not decide the answer: a detour that overflows can coexist
+with a shortest path that fits, or with a reachable negative cycle.
+
+In the C++ entry, completing three changing passes also permits a bounded
+FIFO scan, starting again at the source. An improved vertex enters the queue
+unless already present. Once the queue is empty, each outgoing row has been
+relaxed since its tail last improved. Every finite label still witnesses a
+source walk. These two facts certify exact distances. The scan abandons its
+labels on overflow or before the next row would take it past $4m$ edge
+inspections. Each queue insertion after the source requires a successful
+relaxation, so even visits to empty rows cost $O(m+1)$ in total apart from row
+lookups. The sparse index uses $O(\log(2+n))$ operations per lookup and the
+guard on the original passes bounds the label storage by $O(m+1)$.
+
+Consider an acyclic graph in which every edge that enters a vertex comes
+before the edges that leave it, and in which the weight of every walk from the
+source fits in a signed word. When the pass reaches the first edge that
+leaves a vertex, that vertex already has its exact distance. By induction over
+the edge list, one forward pass computes all distances, and the next pass
+confirms them. Grouping the edges by tail in any topological order suffices.
+\Cref{thm:ordered} states the resulting linear bound for the generated code.
+When the certificate fails, each entry point pays for the attempted passes
+once. The solver can still finish early after compaction: a relaxation in
+reverse depth-first finishing order settles every graph whose reachable cycles
+have only non-negative edges, including every acyclic graph in any input
+order.
 
 \subsection{Experiments}
 \label{sec:experiments}
 
-\paragraph{Separating the changes.}
-We kept each source and weighted edge multiset fixed. The first two rows of
-\cref{tab:publictimes} differ only in edge order. The ordered row certifies
-before compaction. Every other row takes the fallback. The columns permit
-two within-implementation comparisons. For LLVM we compared the preceding
-generated release with the new shell limit and input probe. For C++ we
-compared the short-shell binary-heap solver before the sparse input probe,
-the same solver with the probe, and the current solver with the probe and
-radix ball searches. The radix change affects only calls that reach ball
-search. Differences between other rows or trials also include timing noise.
+All times are medians on arm64 macOS with Apple Clang~21. The C++ code is
+built in Release mode and the generated IR with \isa{-O2}. Each process builds
+its graph, warms the implementation once and times one call of the public
+sparse entry, including the conversion to sorted sparse output. Graph
+generation and the comparison of the answers are outside the timed region.
 
-\begin{table}[tbp]
+\paragraph{Does the certificate pay off, and what does it cost?}
+The pre-FIFO measurements in \cref{tab:publictimes} keep the source and the weighted edges of each graph
+fixed across its columns. The first two rows contain the same edges in two
+orders. Only the first row is certified. Every other row proceeds to compaction; the original-order DAG then
+finishes in the compact ordered scan. For the generated code, \emph{before} is the previous release, with
+the longer shell limit and no certificate in the sparse entry. For C++,
+\emph{before} already has the shorter shell limit, \emph{probe} adds the
+certificate, and \emph{current} also uses the radix queue.
+
+\begin{table}[t]
 \centering\small
 \begin{tabular}{@{}lrrrrrrr@{}}
 \toprule
@@ -1034,73 +1602,64 @@ search. Differences between other rows or trials also include timing noise.
 \cmidrule(lr){4-5}\cmidrule(l){6-8}
 Graph & $n$ & $m$ & Before & Current & Before & Probe & Current\\
 \midrule
-DAG, by tail & 50{,}000 & 200{,}000 & 31.11 & 0.54 & 35.82 & 1.28 & 1.29\\
-Same DAG, input order & 50{,}000 & 200{,}000 & 43.66 & 44.25 & 38.12 & 39.82 & 39.90\\
+DAG, edges grouped by tail & 50{,}000 & 200{,}000 & 31.11 & 0.54 & 35.82 & 1.28 & 1.29\\
+Same DAG, original order & 50{,}000 & 200{,}000 & 43.66 & 44.25 & 38.12 & 39.82 & 39.90\\
 Spoked chain & 16{,}384 & 49{,}149 & 26.14 & 26.10 & 39.07 & 40.61 & 38.46\\
-Feasible prices & 20{,}000 & 100{,}000 & 555.3 & 552.1 & 580.8 & 578.3 & 550.7\\
-Negative cycle & 20{,}000 & 80{,}002 & 21.01 & 20.84 & 21.26 & 22.38 & 21.90\\
+Random, feasible prices & 20{,}000 & 100{,}000 & 555.3 & 552.1 & 580.8 & 578.3 & 550.7\\
+Reachable negative cycle & 20{,}000 & 80{,}002 & 21.01 & 20.84 & 21.26 & 22.38 & 21.90\\
 Large spoked chain & 262{,}144 & 786{,}429 & 685.2 & 689.0 & 790.5 & 798.4 & 773.0\\
 \bottomrule
 \end{tabular}
-\caption{Median milliseconds per public sparse call on arm64 macOS.
-The LLVM comparison uses five paired trials. The C++ comparison uses six
-trials per configuration, one for each ordering of the three configurations.}
+\caption{Median milliseconds per call of the public sparse entry. The LLVM
+columns use five paired trials. The C++ columns use six trials per
+configuration, one for each order of the three configurations. A spoked chain
+is a bidirectional chain with expensive edges from the source.}
 \label{tab:publictimes}
 \end{table}
 
-Each process constructs its graph and warms the implementation once before
-timing one public call, including conversion to sorted sparse output. The
-C++ warmup can build the graph's lazy outgoing index. Arc grouping, graph
-generation and comparison with the other implementation are outside the
-timed region. We used Apple Clang~21, Release C++ and \isa{-O2} for the
-generated IR. The reproduction target is \isa{benchmark\_verified\_solver}.
-Use \isa{-{}-sample} or \isa{-{}-sample-cpp} with \isa{ordered}, \isa{dag},
-\isa{spoked}, \isa{priced}, \isa{cycle} or \isa{large}. The C++ ordered-DAG median falls from 35.82 to 1.29\,ms. The same arcs
-in their original order take 39.90\,ms against 38.12 previously. The radix
-queue lowers the probe-only time on both chains and on the graph with
-feasible prices. The negative-cycle case remains slightly slower than the
-original C++ solver. An earlier comparison gave C++/LLVM times of
-37.4/26.0\,ms on the spoked chain, 37.9/43.7\,ms on the original-order DAG,
-20.2/19.6\,ms on the reachable negative cycle and 3{,}783/3{,}420\,ms on
-a larger 500{,}000-edge priced graph. Those measurements used earlier solver versions.
+The certificate makes the ordered graph 58 times faster in the generated code
+and 28 times faster in C++. When it fails, it costs between one and five
+percent on the same edges in their original order. The shorter shell limit
+changes none of the other rows beyond the noise. It lowers a worst-case
+bound, and a merge already stops as soon as a sweep changes nothing. The radix
+queue lowers
+the C++ time by three to five percent on both chains and on the graph with
+feasible prices. The target \isa{benchmark\_verified\_solver} reproduces the
+table.
 
-\paragraph{Which queue costs mattered.}
-We isolated the ball search on a 65{,}536-vertex, 393{,}216-arc graph and
-checked all returned distances against a binary heap. For weights below
-4, 256 and 32{,}768 respectively, binary/radix medians in milliseconds were
-5.65/3.16, 8.58/5.28 and 9.99/6.63. Nine paired trials timed the search,
-distance initialization and clearing of unfinished searches. The one-time
-digit table was built before timing. In a first whole-solver prototype
-each insertion kept a fresh record until the end of the search. On the
-large spoked chain it took 1.61\,s against 1.26\,s with the binary heap,
-despite identical counts of 152{,}694{,}574 scans and 19 merges. Linking
-popped slots into a free list bounds node storage by peak occupancy. In
-five exploratory pairs the revised radix/binary times were 57.4/58.8\,ms
-on the smaller chain, 796/846\,ms on the priced graph, and 1.35/1.59\,s on
-the larger chain. These prototype runs overlapped a proof build.
-\Cref{tab:publictimes} gives the subsequent whole-solver comparison.
-The C++ ball searches reuse the slots and clear only occupied buckets.
+\paragraph{Which queue costs matter?}
+We isolated the ball search on a graph with 65{,}536 vertices and 393{,}216
+edges and checked every returned distance against a binary heap. For weights
+below 4, 256 and 32{,}768, the medians of nine paired trials were 5.65, 8.58
+and 9.99\,ms with the binary heap and 3.16, 5.28 and 6.63\,ms with the radix
+queue. The timer includes the initialization of the distances and the clearing
+of unfinished searches. The digit table is built once before. A first version
+of the queue inside the whole solver was slower than the binary heap, 1.61\,s
+against 1.26\,s on the large spoked chain, although both made the same
+152{,}694{,}574 edge scans. It kept every inserted record until the end of a
+search. Linking popped slots into a free list bounds the storage by the peak
+occupancy and gave the times of \cref{tab:publictimes}. The target is
+\isa{benchmark\_staged\_queue}.
 
 \paragraph{Does a wider first merge help?}
-A cheap forward arc forbids any cut between its tail and its head in a
-given vertex order. Scanning tails while retaining the farthest such head
-discovers all admissible cuts in one pass (\isa{scan\_padded}). This gave
-a way to test reconstruction without assuming an implementation of the
-general constructor. On 32{,}768 vertices we compared a flat cut at width
-one with a cut at width 64 followed by width-one cuts inside each block.
-Both runs discover the cuts, solve the leaves with Bellman--Ford and a
-virtual source, and call the generated region merge. The timer includes
-allocation and all three steps. A forward-path recurrence witnesses each
-output label and an independent scan checks feasibility on every arc.
-The cyclic graphs add weight-three backward arcs. Each cell of
-\cref{tab:stagedtimes} is the median of nine paired trials after two warmups
-on arm64 macOS, with a concurrent proof build.
+The staged construction of \cref{sec:staged} merges at several widths. To test
+the merge schedule without the general constructor, we used a cover that one
+scan can compute. In a fixed vertex order, a forward edge that is cheaper than
+a threshold forbids every cut between its endpoints. Scanning the tails while
+keeping the farthest such head finds all admissible cuts, and the resulting
+blocks form a padded refinement (\isa{scan\_padded}). On 32{,}768 vertices we
+compared a flat cut at width one with a cut at width 64 followed by cuts at
+width one inside each block. Both runs find the cuts, solve the leaves with
+Bellman--Ford from a virtual source and call the generated region merge. The
+timer includes allocation and all three steps. A recurrence along the forward
+path witnesses each output label, and an independent scan checks feasibility
+on every edge. The cyclic graphs add backward edges of weight three.
 
-\begin{table}[tbp]
+\begin{table}[t]
 \centering\small
 \begin{tabular}{@{}lrccc@{}}
 \toprule
-& & \multicolumn{3}{c}{Residual pieces: flat / staged (ms)}\\
+& & \multicolumn{3}{c}{Pieces at the wider cut: flat / staged (ms)}\\
 \cmidrule(l){3-5}
 Graph & Edges & 2 & 8 & 64\\
 \midrule
@@ -1110,53 +1669,103 @@ Cyclic & 65{,}534 & 2.08 / 2.69 & 4.18 / 3.89 & 25.28 / 17.36\\
 Cyclic with shortcuts & 311{,}159 & 6.58 / 7.19 & 10.04 / 8.34 & 50.57 / 21.02\\
 \bottomrule
 \end{tabular}
-\caption{Reconstruction from computed cuts in the supplied order. With two
-pieces the extra stage costs time on every family. With 64 pieces it saves
-time on every family. Targets \isa{benchmark\_staged\_merge} and
-\isa{benchmark\_staged\_queue} reproduce the two component experiments.}
+\caption{Reconstruction from cuts computed in the given vertex order. Each
+cell is the median of nine paired trials after two warm-up runs, measured
+while a proof build was running. The target is
+\isa{benchmark\_staged\_merge}.}
 \label{tab:stagedtimes}
 \end{table}
 
-These timings depend on the supplied order admitting useful cuts. A chain
-of cheap forward arcs can prevent every cut. They measure the merge schedule
-on these graphs and leave practical width selection for the full constructor
-open.
+With two pieces the extra stage costs time on every family, and with 64 pieces
+it saves time on every family (\cref{tab:stagedtimes}). These times depend on
+an order that admits useful cuts. A chain of cheap forward edges prevents
+every cut. The experiment measures the merge schedule on these graphs and
+isolates replay cost. The full-constructor comparison below also includes search and restarts.
 
-\paragraph{Merge rounds in practice.}
-The limit of $128S$ merge rounds is far from what the solver uses. In an earlier binary-heap build with the former shell cap, we counted
-the rounds of every merge on random graphs with feasible prices, on hidden
-negative chains with shuffled edges, and on bidirected grids with negative
-weights, each with 1{,}024 to 65{,}536 vertices and two seeds per size. The
-largest count was 47, on a grid with 65{,}536 vertices, where
-$128S\approx4.9\times10^6$; on the other families it was at most 17. The
-total merge work of a scaling round, counted as the size of the copy graph
-times the rounds used, stayed below $3VL$, but it grew with the size of the
-grids. A merge that processes only the vertices whose labels changed in the
-previous round would do less: charging each label change for the copies and
-edges of its vertex, its work stayed below $0.45VL$ on every family, with no
-visible growth. We do not know whether this variant has a better worst-case
-bound.
+\paragraph{How many merge rounds does the solver use?}
+The limit of $128S$ merge rounds is far from what the solver uses. With an
+instrumented build of an earlier version, which is not part of the repository,
+we counted the rounds of every merge on random graphs with feasible prices, on
+hidden negative chains with shuffled edges and on bidirected grids with
+negative weights, each with 1{,}024 to 65{,}536 vertices and two seeds per
+size. The largest count was 47, on a grid with 65{,}536 vertices, and at most
+17 on the other families. The merge limit in that build was about
+$4.9\times10^6$. The total merge work of a scaling round, counted as the size
+of the copy graph times the rounds used, stayed below $3VL$, but it grew with
+the size of the grids. A merge that processes only the vertices whose labels
+changed in the previous round would do less. Charging each label change for
+the copies and edges of its vertex, its work stayed below $0.45VL$ on every
+family, with no visible growth. We do not know whether this variant has a
+better worst-case bound.
 
-\paragraph{Comparison with Bellman--Ford.}
+\paragraph{How does the solver compare with Bellman--Ford?}
 Near-linear time does not guarantee speed on small or easy inputs. The
-measurements in this paragraph used earlier versions of the reference solver.
-On a reverse-ordered negative chain with 16{,}384 vertices, the reference
-solver took 14.0\,ms where Bellman--Ford in insertion order took 1{,}133\,ms.
-However, on seven synthetic families at 16{,}384 vertices, the best of several
-Bellman--Ford schedules (insertion order, a fixed shuffle, alternating
-direction, or a frontier of changed vertices) was faster than our solver on
-every family. The choice of schedule mattered more than the cost of a pass.
-This observation first led to three alternating passes in the dense entry. The present sparse probe extends the same certificate. On
-a held-out directed grid, they reduced the median dense solve time from
-4.83\,ms to 0.217\,ms. On a held-out shuffled tree they never succeeded, and
-the time was essentially unchanged (4.81\,ms and 4.76\,ms). We have not
-compared our implementation with the engineered implementation of Cassis et
+measurements in this paragraph used earlier versions of the C++ solver. On a
+negative chain with 16{,}384 vertices whose edges are listed in reverse order,
+the solver took 14.0\,ms where Bellman--Ford in insertion order took
+1{,}133\,ms. However, on seven synthetic families at 16{,}384 vertices, the
+best of several Bellman--Ford schedules (insertion order, a fixed shuffle,
+alternating direction, or a frontier of changed vertices) was faster than our
+solver on every family. The choice of schedule mattered more than the cost of
+a pass. This observation led to the certificate of \cref{sec:certificate}. On
+a directed grid that we held out when fixing the number of passes, the
+certificate reduced the median dense solve time from 4.83\,ms to 0.217\,ms.
+On a held-out shuffled tree it never succeeded, and the time was essentially
+unchanged (4.81\,ms and 4.76\,ms). The script
+\path{tests/reproduce_cpp_integer.sh} reruns these comparisons, and the
+recorded measurements are in \path{docs/results}. We have not compared our
+implementation with the engineered implementation of Cassis et
 al.~\cite{CassisKNR25} or with the Goldberg--Radzik baseline it uses.
+
+\paragraph{When do stages and the FIFO certificate pay off?}
+We first disabled the FIFO certificate and varied only the constructor. In six
+trials per configuration we alternated which variant ran first and checked
+each answer against the generated entry. Forcing the first peeling stage
+($\tau=4$) makes it possible to measure the growing-word fallback at these
+graph sizes. On the ordered DAG, original-order DAG, spoked chain, feasible
+prices, negative cycle and large spoked chain of \cref{tab:publictimes},
+respectively, the median local-first/eager times in milliseconds were
+$1.33/1.29$, $39.7/40.2$, $38.4/121$, $555/351$, $21.8/24.9$ and
+$775/2575$. Eager construction helped on feasible prices and cost more than
+three times as much on the large chain. This led us to keep the short split
+as the default. The regression tests also force exhaustion of a one-shell
+probe and check the feasibility of the prices returned after its fallback.
+
+We isolated the modulus on a bidirected chain with 16,384 vertices.
+Forward and reverse edges weigh $-1$ and $1$; a spoke from zero to $v$ weighs
+$65{,}536-v$. A positive self-loop at the last vertex weighs either
+65,536 or 65,537. This changes no distance. Each sparse answer matched
+the generated entry. With the FIFO probe disabled, six alternating paired
+trials gave medians of 6.19 and 37.68\,ms: the first graph saved all 16
+shift bits and ran zero corrections, while the odd loop forced $h=0$ and 17
+corrections. The two inputs are \isa{lattice} and \isa{lattice-odd} in
+\isa{benchmark\_verified\_solver}.
+
+Many arbitrary-order feasible-price graphs settled in a few FIFO scans. This
+motivated the $4m$ certificate. We repeated the six paired trials with the
+default constructor and toggled the FIFO scan. The medians without/with it
+in the same order were $1.48/1.47$, $53.3/88.0$, $50.5/54.2$, $698/6.69$,
+$22.2/30.6$ and $1751/1841$\,ms. An Isabelle build ran concurrently in this
+second experiment. Comparing columns within each experiment avoids treating
+absolute times from the two runs as directly comparable. The public solver
+retains the edge budget on graphs where the extra scan fails.
+
+We also compared dense answers on identical inputs against FIFO Bellman--Ford
+(SPFA) and an independent C++ implementation of Duong's algorithm using a
+binary heap. At 4,096 vertices with 16,384 feasible-price edges, the medians
+were $0.105$, $0.661$ and $105.0$\,ms for SPFA, our adaptive solver and the
+Duong implementation, respectively. On a spoked chain with 12,284 edges at
+the same size they were $14.38$, $0.028$ and $55.59$\,ms. These are five solves
+per input after graph construction. The Duong adapter also constructs its
+graph outside the timed region. Each solver returned the same distances.
+The measurements use \isa{benchmark\_practical} with the optional sibling
+implementation (source digest prefix \texttt{f3b1411cedd6}).
+The difference between the families precludes a universal speed ranking.
 
 \section{Verification}
 \label{sec:verification}
 
-\subsection{The contract and the main theorem}
+\subsection{The Contract and the Main Theorem}
 
 The trusted specification is a single theory, \isa{SSSP\_Spec}, that imports
 only Isabelle's \isa{Main}. \Cref{fig:spec} gives its definitions in
@@ -1189,7 +1798,8 @@ exactly the reachable vertices, in increasing order, each with its distance.
 \end{align*}
 \end{minipage}
 \caption{The contract (\isa{SSSP\_Spec}), in mathematical notation. $\mathit{rnc}$
-  abbreviates \isa{reachable\_negative\_cycle}; $\bot$ marks an unreachable vertex.}
+  abbreviates \isa{reachable\_negative\_cycle}, and $\bot$ marks an
+  unreachable vertex.}
 \label{fig:spec}
 \end{figure}
 
@@ -1198,13 +1808,12 @@ pointer to an array of edges, the number of edges $m$, the vertex count $n$,
 the source $s$ and a pointer to a cell for the result. Vertex IDs, $n$ and $m$
 are 64-bit words, and weights are signed 64-bit words. The functions check
 their input. Status 3 means that $s\ge n$, status 4 that some endpoint is not
-below $n$, and status 5 that $m\ge 2^{50}$. On valid input, status 0 returns
+below $n$, and status 5 that $m\ge2^{50}$. On valid input, status 0 returns
 the distances, status 1 a reachable negative cycle and status 2 an overflow.
 The dense function also returns status 6 when the distances exist but
-$n\ge 2^{63}$, too many labels to return.
+$n\ge2^{63}$, too many labels to return.
 
-\begin{theorem}[\isa{albf\_sparse\_correct}, \isa{albf\_dense\_correct}]
-\label{thm:main}
+\begin{thmformal}[\isa{albf\_sparse\_correct}, \isa{albf\_dense\_correct}]
 For every edge array $es$ of length $m$, every vertex count $n$ and every
 source $s$, the following holds for \isa{albf\_sparse} (respectively
 \isa{albf\_dense}): an Isabelle-LLVM Hoare triple whose precondition provides
@@ -1214,7 +1823,7 @@ credit, and the result cell, and whose postcondition states that the input is
 unchanged and that the result $x$ written to the cell satisfies the following.
 If the input is valid, $x$ has status 0, 1 or 2 and an answer that satisfies
 the contract (for \isa{albf\_sparse}, \isa{sparse\_correct}), or, for
-\isa{albf\_dense} only, status 6 when $n\ge 2^{63}$ and the distances exist.
+\isa{albf\_dense} only, status 6 when $n\ge2^{63}$ and the distances exist.
 Otherwise $x$ is the status that the input checks assign (3, 5 or 4, checked in
 this order), with no labels. The credit bounds are
 \begin{align*}
@@ -1223,29 +1832,39 @@ this order), with no labels. The credit bounds are
 \mathit{solve\_total}(m) &= \mathit{prep}(m) + 37\cdot C\cdot A(3(m+1)) + 37\bigl((m+1)(11\bits(m+1)+200)+200\bigr),
 \end{align*}
 where $C = 288{,}725{,}124{,}540{,}000$,
-$A(V) = V\,(\lfloor\log_2 V\rfloor+2)^2$,
+$A(V) = V\,(\lfloor\lg V\rfloor+2)^2$,
 and $\mathit{prep}(m) = O(m\log m)$ is an explicit expression in $m$, $m+1$
 and their binary logarithms.
-\end{theorem}
-
-On an eligible successful input probe, \isa{albf\_sparse\_probe\_correct}
-needs just $180m+200$ credits of each kind and the final store. This is a
-theorem about the complete entry point, including validation and sorted
-output. The input-order and path-weight conditions in \cref{sec:implementation} supply a
-family of inputs for which the certificate succeeds.
+\end{thmformal}
 
 A run cannot spend more credits than its precondition provides, so the bound
-holds for every run. The constant $37C$ is about $1.07\times 10^{16}$. It
+holds for every run. The constant $37C$ is about $1.07\times10^{16}$. It
 describes how the cost grows, not how long a run takes. The factor~37 arises
 because we bound every kind of instruction by the sum of all of them. The
 constant $C$ is slightly larger than
-$127\cdot 2{,}300{,}000\cdot 98307\cdot 9\cdot 429/384\approx2.887\times10^{14}$,
-which bounds the scaling rounds; the margin pays for the setup of the compact
-graph and the final Dijkstra. Here 127 bounds the number of scaling rounds
-(\isa{scales\_le}), $2{,}300{,}000$ bounds the cost per unit of the per-call
-work, and the last factor is that of \cref{thm:round}.
+$127\cdot2{,}300{,}000\cdot98307\cdot9\cdot429/384\approx2.887\times10^{14}$,
+which bounds the scaling rounds. The margin pays for the setup of the compact
+graph and the final run of Dijkstra's algorithm. Here 127 bounds the number of
+scaling rounds (\isa{scales\_le}), $2{,}300{,}000$ bounds the cost per unit of
+the work of a call, and the last factor is that of \cref{thm:round}.
 
-\subsection{How the proof is organized}
+\begin{theorem}[Ordered inputs; \isa{albf\_sparse\_ordered\_correct}]
+\label{thm:ordered}
+Let the input be valid with $n\le m+1$. Suppose that no edge is a self-loop,
+that no edge enters a vertex after an edge that leaves it in the input order,
+and that the weight of every walk from the source fits in a signed 64-bit
+word. Then the Hoare triple of \cref{thm:verified} holds for
+\isa{albf\_sparse} with $180m+200$ credits of each kind and the final
+\isa{store} credit.
+\end{theorem}
+
+The theorem is about the whole entry point, including the input checks and the
+sorted output. More generally, \isa{albf\_sparse\_probe\_correct} gives the
+same bound whenever $n\le m+1$ and the certificate succeeds, and
+\isa{ordered\_probe\_finishes} shows that it succeeds under the order
+condition above.
+
+\subsection{How the Proof Is Organized}
 
 \paragraph{Two layers.}
 The proof first writes each phase of the algorithm as a plain HOL function in
@@ -1261,7 +1880,8 @@ second layer writes each function again as a program in the NREST
 monad~\cite{HaslbeckL19}, whose specifications carry costs, proves that the
 program refines the HOL function within a stated number of credits, and
 refines the program to LLVM with the Sepref tool~\cite{Lammich15,Lammich19jar}.
-The staged results in \cref{sec:staged} form a separate session. It imports the verified merge and cursor. Its cost hypotheses enter at the points identified there.
+The staged results of \cref{sec:staged} form a separate session, which imports
+the verified merge and shell cursor.
 
 \paragraph{Costs.}
 Framework specifications state exact costs for each of the 37 kinds of
@@ -1286,19 +1906,24 @@ operation, so that they become separate LLVM functions. A lemma
 back into a refinement step, which lets the verified input checks call the
 verified solver as an ordinary operation.
 
-\subsection{Trusted base and an independent check of the contract}
+\subsection{The Trusted Base and an Independent Check of the Contract}
 
-{\sloppy
-A user of the verified code must trust the contract; the definitions that the
-postconditions of \cref{thm:main} add to it (\isa{input\_ok},
-\isa{check\_status}, \isa{sparse\_entry\_post} and \isa{dense\_entry\_post} in
-\isa{Entry}; \isa{sparse\_correct}; the result encodings \isa{public\_answer},
-\isa{public\_ok} and \isa{dense\_decode}; and the separation-logic assertions
-that relate the arrays and words of the interface to HOL values);
-Isabelle2022 and its kernel; Isabelle-LLVM's semantics of LLVM, its code
-generator and its cost model; Clang; the C++ glue in \isa{src/verified.cpp};
-and the framework's small C runtime for memory allocation, which aborts the
-process when an allocation fails.\par}
+A user of the verified code must trust the following.
+\begin{itemize}
+\item The contract, and the definitions that the postconditions of
+  \cref{thm:verified} add to it: \isa{input\_ok}, \isa{check\_status},
+  \isa{sparse\_entry\_post} and \isa{dense\_entry\_post} in the theory
+  \isa{Entry}, \isa{sparse\_correct}, the result encodings
+  \isa{public\_answer}, \isa{public\_ok} and \isa{dense\_decode}, and the
+  separation-logic assertions that relate the arrays and words of the
+  interface to HOL values.
+\item Isabelle2022 and its kernel.
+\item Isabelle-LLVM's semantics of LLVM, its code generator and its cost
+  model.
+\item Clang, the C++ glue in \path{src/verified.cpp}, and the framework's
+  small C runtime for memory allocation, which aborts the process when an
+  allocation fails.
+\end{itemize}
 
 A contract read by eye can be wrong. To guard against this, a separate
 development in Isabelle2025-2 compares the contract with the Isabelle Graph
@@ -1315,17 +1940,20 @@ graph: the edges whose tail the source reaches, with the cheapest edge between
 each pair of vertices.
 
 \paragraph{Size.}
-\Cref{tab:size} lists the Isabelle sessions. The public development has 36{,}431 lines in 82 theories. The staged session adds 5{,}029 lines in 30 theories. No proof uses \isa{sorry}. The contract is 146
-lines. The generated module \isa{albf\_entry.ll}, which is the only verified
-code linked into the library, has 21{,}919 lines of LLVM IR. The proof
-does not cover the C++ glue. A differential test compares the verified entry
-points with plain Bellman--Ford and with the reference on 400 random graphs
-with up to 60 vertices and on adversarial chains. The dense and sparse APIs
-also matched Bellman--Ford on all $3^9\cdot3=59{,}049$ graph/source pairs
-on three vertices with each directed edge absent, of weight $-2$, or of
-weight $1$, including self-loops. Of these, 50{,}475 have a reachable
-negative cycle. The C++ regression suite enumerates the same space. It also
-checks sorted gaps, aborted probes, wide arithmetic and sparse universes.
+\Cref{tab:size} lists the Isabelle sessions. The development behind
+\cref{thm:verified} has 36{,}431 lines in 82 theories, and the staged and adaptive sessions
+are counted separately below. No proof uses \isa{sorry}. The contract is
+146 lines. The generated module \isa{albf\_entry.ll}, which is the only
+verified code linked into the library, has 21{,}919 lines of LLVM IR. The
+proof does not cover the C++ glue. A differential test compares the verified
+entry points with plain Bellman--Ford and with the C++ solver on 400 random
+graphs with up to 60 vertices and on adversarial chains. The dense and sparse
+entries also matched Bellman--Ford on all $3^9\cdot3=59{,}049$ pairs of a
+graph on three vertices and a source, where each directed edge is absent, of
+weight $-2$ or of weight $1$, self-loops included. Of these pairs, 50{,}475
+have a reachable negative cycle. The C++ test suite enumerates the same space.
+It also checks sorted gaps, aborted certificates, wide arithmetic and sparse
+vertex universes.
 
 \begin{table}[t]
 \centering
@@ -1341,120 +1969,54 @@ Session & Theories & Lines & Lemmas & Content\\
 \isa{ALBF\_Top} & 5 & 3{,}593 & 102 & scaling, solver, public entry, dense output\\
 \isa{ALBF\_Entry} & 3 & 1{,}208 & 54 & input checks, main theorems, export\\
 \midrule
-Public development & 82 & 36{,}431 & 1{,}323 & \\
+Behind \cref{thm:verified} & 82 & 36{,}431 & 1{,}323 & \\
 \midrule
-\isa{ALBF\_Staged} & 30 & 5{,}029 & 199 & staged construction and reconstruction\\
-\isa{ALBF\_Graph\_Library} & 1 & 492 & 37 & contract vs.\ Graph Library (Isabelle2025-2)\\
+\isa{ALBF\_Staged} & 30 & 5{,}038 & 200 & staged construction and reconstruction\\
+\isa{ALBF\_Adaptive} & 7 & 920 & 38 & adaptive work and residue scaling\\
+\isa{ALBF\_Graph\_Library} & 1 & 492 & 37 & contract and Graph Library (Isabelle2025-2)\\
 \bottomrule
 \end{tabular}
-\caption{The Isabelle development. Lemmas counts the \isa{lemma},
+\caption{The Isabelle development. The column Lemmas counts the \isa{lemma},
   \isa{theorem} and \isa{corollary} commands.}
 \label{tab:size}
 \end{table}
 
-\section{Related work}
-\label{sec:related}
-
-\paragraph{Negative-weight shortest paths.}
-Bernstein, Nanongkai and Wulff-Nilsen~\cite{BernsteinNW22,BernsteinNW25} gave
-the first near-linear algorithm for integer weights. Their framework combines
-Goldberg's scaling~\cite{Goldberg95} with low-diameter decompositions and the
-hybrid of Bellman--Ford and Dijkstra~\cite{DinitzI17}. Bringmann, Cassis and
-Fischer~\cite{BringmannCF23} reduced the number of logarithmic factors and
-introduced restricted graphs, and Li, Mowry and Rao~\cite{LiMR26} reduced it
-further with directed low-diameter decompositions. Cassis et
-al.~\cite{CassisKNR25} engineered the algorithm of Bringmann et al. Chen et
-al.~\cite{ChenKLPGS22} and van den Brand et al.~\cite{BrandCKLPGSS23} solve the
-problem in almost-linear time through minimum-cost flow, the latter
-deterministically. Li~\cite{Li26} gave a deterministic near-linear algorithm
-based on deterministic padded decompositions, and Haeupler, Jiang and
-Saranurak~\cite{HaeuplerJS26} another one based on path covers.
-Duong~\cite{Duong26} improved Li's bound by a logarithmic factor with
-size-sensitive padded decompositions, which build on the trade-off of Li,
-Mowry and Rao and on Seymour's approach~\cite{Seymour95}. Our split is
-Duong's local decomposition~\cite[Lemma~4.9]{Duong26}: out- and in-balls, a
-light-shell test whose allowance grows with $\log(T/b)$, a three-piece heavy
-case whose central piece gets half the diameter parameter, and an ordered
-cover, all with the same thresholds. The recursion around the split, the
-bound on the ascents of a walk and the accounting by a potential are his as
-well, up to small changes. Our merge and our scaling differ: the merge runs
-rounds of Dial's bucket queue on integer costs where his runs the hybrid of
-Bellman--Ford and Dijkstra with Thorup's queue on an auxiliary graph with
-shifted potentials. The public solver uses the local split. The staged construction adapts Duong's peeling and restart argument to our merge and potential (\cref{sec:staged}). For real weights, Fineman~\cite{Fineman24}
-broke the $O(mn)$ barrier, and Huang, Jin and Quanrud~\cite{HuangJQ25,HuangJQ26},
-Li, Li, Rao and Zhang~\cite{LiLRZ26} and Quanrud and
-Tajkhorshid~\cite{QuanrudT26} improved the bound. Hair, Li, Li and
-Zhang~\cite{HairLLZ26} reached $m^{1+o(1)}$ by analyzing the shortcutting
-approach of Li et al.\ more precisely. Our project began as a C++ transcription
-of their algorithm. We switched to integer weights because their running time
-holds with high probability, and verifying it would require a probabilistic
-analysis of running time on top of everything described here.
-
-\paragraph{Simplicity as a goal.}
-Li and Mowry~\cite{LiM24} simplified the algorithm of Bringmann et al.\ without
-improving its bound: their recursion integrates negative-cycle finding into
-the hybrid of Bellman--Ford and Dijkstra. That work was later merged
-into~\cite{LiMR26}. Bernstein, Blikstad, Li, Saranurak and
-Tu~\cite{BernsteinBLST25} argue for the simplicity of a combinatorial
-maximum-flow algorithm by implementing it in full. We follow their example and
-add a machine-checked proof.
-
-\paragraph{Verified graph algorithms and verified running times.}
-Shortest-path algorithms verified in Isabelle include Dijkstra's
-algorithm~\cite{NordhoffL12} and the Floyd--Warshall
-algorithm~\cite{WimmerL17}. Bellman--Ford has been verified in Isabelle as a
-dynamic program~\cite{WimmerHN18}, with path reconstruction as part of the
-analysis of capacity scaling~\cite{AbdulazizA26}, and in the Isabelle Graph
-Library~\cite{AbdulazizALR26}; outside Isabelle it has been verified in
-Why3~\cite{TakeiF-Why3BF} and PVS~\cite{ConradD24}, and a parallel GPU version
-in VerCors~\cite{SafariOH21}. Network-flow algorithms have been verified down
-to efficient code~\cite{LammichS16,LammichS19}, and the capacity-scaling
-algorithms for minimum-cost flow have been formally
-analyzed~\cite{AbdulazizA24}. Nipkow, Eberl and Haslbeck survey verified
-textbook algorithms and their running times~\cite{NipkowEH20}. Time credits in
-separation logic go back to Atkey~\cite{Atkey11}. Chargu\'eraud and Pottier
-used them to verify the amortized complexity of union-find~\cite{ChargueraudP19},
-and Gu\'eneau, Chargu\'eraud and Pottier formalized asymptotic complexity
-claims for programs~\cite{GueneauCP18}. Isabelle-LLVM with
-Time~\cite{HaslbeckL19,HaslbeckL21,HaslbeckL22,Haslbeck21} brings such
-reasoning to LLVM code. It has been used for sorting
-algorithms~\cite{HaslbeckL21}, and Isabelle-LLVM without time underlies
-verified sorting~\cite{Lammich20} and the verified SAT solver IsaSAT~\cite{FleuryL23}.
-
-\paragraph{Certifying algorithms.}
-A certifying solver~\cite{McConnellMNS11} would return either a negative cycle
-or a feasible potential with a shortest-path tree, and a small verified
-checker could validate the answer. This establishes the correctness of each
-answer but says nothing about running time, which is the point of a
-near-linear algorithm.
-
 \section{Conclusion}
 \label{sec:conclusion}
 
-For the signed 64-bit interface, the sharper integer shell bound removes the
-nested logarithm from the verified cost. The ordered-input certificate pays
-off on graphs where a few sweeps settle the labels. The paired experiments
-also quantify its cost when a graph falls through to scaling.
+A deterministic near-linear algorithm for negative-weight shortest paths can
+be short enough to implement in a few hundred lines and regular enough to
+verify down to LLVM instructions. For signed 64-bit inputs, the sharper shell
+count removes the nested logarithm from the verified cost, and the
+input-order certificate pays off on graphs that a few passes settle, at a
+small cost on the others.
 
-For a growing word size, the slow mass profiles of \cref{sec:staged} rule
-out one proposed proof of a linear shell cap. Charging staged reconstruction
-to the product potential gives a different route. The remaining steps are a
-costed mutable queue and search workspace and a refinement of the entire
-staged recursion through scaling. A bound for merging only changed labels
-and an algorithm returning a cycle witness also remain open. Finally, verifying
-the real-weight algorithm of Hair et al.~\cite{HairLLZ26} would require a
-framework for the running times of randomized programs that hold with high
-probability.
+For growing word sizes, the slow mass profile of \cref{sec:lowerbound} rules
+out a linear shell count, and charging a staged reconstruction to the split
+potential pays for the adaptive algorithm of \cref{thm:adaptive}. What remains is a
+checked cost for the mutable queue and search workspace and a refinement of
+the whole staged recursion through scaling. The endpoint residues of
+\cref{thm:residue} lower the scale count on modular inputs. A cycle of total
+weight $-1$ limits this route to a uniform improvement. Three further
+questions are open.
+The measurements of \cref{sec:experiments} suggest charging each merge round
+only for the labels that change, which needs a bound on the average number of
+segments, weighted by mass, where we bound the maximum. Our interface reports
+a negative cycle without a witness, which Duong's algorithm
+returns~\cite[Theorem~1.1]{Duong26}. Finally, verifying the real-weight
+algorithm of Hair et al.~\cite{HairLLZ26} would require a framework for
+running times of randomized programs that hold with high probability.
 
-\paragraph{Availability.}
-The implementation, the proofs and the benchmarks are available at
-\begin{center}\url{https://github.com/oToToT/almost-linear-bellman-ford}\end{center}
+\section*{AI Acknowledgement}
+The C++ code and the Isabelle proofs were developed with Claude Code, an AI
+coding assistant by Anthropic. OpenAI Codex assisted with the shell-count and
+reconstruction analyses, the implementation, the experiments and the revision
+of the manuscript, and Claude assisted with the writing. Isabelle checks every
+formal proof cited here. Responsibility for the correctness of the results and
+for the final content of the paper rests with the author. The implementation,
+the proofs and the benchmarks are available at
+\url{https://github.com/oToToT/almost-linear-bellman-ford}.
 
-\paragraph{Acknowledgments.}
-The C++ code and the Isabelle proofs were developed with the help of Claude
-Code, an AI coding assistant by Anthropic. OpenAI Codex assisted with the shell and reconstruction analyses, implementation, experiments, and manuscript revision. Isabelle checks the formal proofs.
-
-\bibliographystyle{plainnat}
-\bibliography{refs}
-
+\setlength{\bibitemsep}{2pt plus .4pt minus .4pt}
+\printbibliography
 \end{document}

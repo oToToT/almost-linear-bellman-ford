@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <limits>
 #include <map>
@@ -164,7 +165,7 @@ struct Graph {
 };
 
 struct NegativeCycle {};
-struct Piece { Vertices vertices; bool half = false; };
+struct Piece { Vertices vertices; bool half = false; V center = missing; };
 struct Solved { Vertices vertices; Labels values; };
 using Cover = std::vector<Piece>;
 
@@ -185,6 +186,11 @@ class Scaling {
   Vertices mass, member, index, seen;
   std::array<Vertices, 2> banned;
   Labels cost, distance;
+  unsigned cutoff;
+  bool force_stages;
+  struct NoThinShell {};
+  std::optional<detail::BallRadixQueue> outer_queue;
+  std::vector<unsigned> bit_lengths;
   detail::BallRadixQueue ball_queue;
   std::size_t region_epoch = 0, ball_epoch = 0, ban_epoch = 0, log_mass, shell_count;
   static std::size_t renew(Vertices &marks, std::size_t &epoch) {
@@ -215,14 +221,15 @@ class Scaling {
   // Settle only complete distance layers when comparing a core with its pad.
   Ball ball(V center, int side, std::size_t region_id, std::size_t excluded,
             Weight cap, std::size_t budget) {
-    ball_queue.clear();
+    auto &queue = static_cast<V>(cap) <= mass.size() / 8 ? ball_queue : *outer_queue;
+    queue.clear();
     const auto t = renew(seen, ball_epoch);
-    ball_queue.push({0, center});
+    queue.push({0, center});
     seen[center] = t;
     distance[center] = 0;
     Ball result;
-    while (!ball_queue.empty()) {
-      const auto [key, v] = ball_queue.pop();
+    while (!queue.empty()) {
+      const auto [key, v] = queue.pop();
       const auto k = static_cast<Weight>(key);
       if (distance[v] != k) continue;
       if (mass[v] > budget) {
@@ -238,7 +245,7 @@ class Scaling {
         if (next <= cap && (seen[u] != t || next < distance[u])) {
           seen[u] = t;
           distance[u] = next;
-          ball_queue.push({static_cast<std::size_t>(next), u});
+          queue.push({static_cast<std::size_t>(next), u});
         }
       }
     }
@@ -253,21 +260,23 @@ class Scaling {
     return s;
   }
   enum class Search { light, heavy, unfinished };
-  Search light_shell(const Ball &b, std::size_t d, std::size_t total, Shell &out) const {
+  Search light_shell(const Ball &b, std::size_t d, std::size_t total, Shell &out, std::size_t shells) const {
     std::size_t i = 0, size = 0;
-    for (std::size_t j = 0; j <= shell_count; ++j) {
+    for (std::size_t j = 0; j <= shells; ++j) {
       const auto core = i, old = size;
-      const auto radius = static_cast<Weight>(fraction(d, j, radius_divisor * shell_count));
+      const auto radius = static_cast<Weight>(fraction(d, j, radius_divisor * shells));
       if (b.incomplete_at <= radius) return Search::unfinished;
       while (i < b.points.size() && b.points[i].first <= radius)
         size += mass[b.points[i++].second];
-      if (j && size - old <= fraction(old, bits(total / old) - 1, growth_divisor * log_mass)) {
+      const auto ratio = old ? total / old : 0;
+      const unsigned digits = bit_lengths.empty() ? bits(ratio) : bit_lengths[ratio];
+      if (j && size - old <= fraction(old, digits - 1, growth_divisor * log_mass)) {
         out = shell(b, core, i);
         return Search::light;
       }
       if (size >= (total + 7) / 8) return Search::heavy;
     }
-    throw std::logic_error("light ball exceeded its growth bound");
+    throw NoThinShell{};
   }
   Shell heavy_shell(V center, int side, std::size_t region_id, std::size_t d,
                     std::size_t total) {
@@ -285,13 +294,31 @@ class Scaling {
     }
     throw std::logic_error("missing heavy shell");
   }
-  // Outgoing cores keep a short path suffix in their pad. Incoming cores keep its prefix.
-  Cover split(const Vertices &vs, std::size_t d) {
-    // These three marks are live only during this split.
+  void reserve_ban_marks() {
     if (ban_epoch >= missing - 4) {
       for (auto &side : banned) std::fill(side.begin(), side.end(), 0);
       ban_epoch = 0;
     }
+  }
+  Cover heavy_cover(const Vertices &vs, const Shell &out, const Shell &in, V center) {
+    reserve_ban_marks();
+    const auto core = ++ban_epoch, pad = ++ban_epoch;
+    for (V v : out.core) banned[0][v] = core;
+    for (V v : in.pad) banned[1][v] = pad;
+    for (V v : in.core) banned[1][v] = core;
+    Cover groups(3);
+    groups[1].half = true;
+    groups[1].center = center;
+    for (V v : out.pad) {
+      if (banned[1][v] != core) groups[0].vertices.push_back(v);
+      if (banned[1][v] == core || banned[1][v] == pad) groups[1].vertices.push_back(v);
+    }
+    for (V v : vs) if (banned[0][v] != core) groups[2].vertices.push_back(v);
+    return groups;
+  }
+  // Outgoing cores keep a short path suffix in their pad. Incoming cores keep its prefix.
+  Cover split(const Vertices &vs, std::size_t d, std::size_t shells) {
+    reserve_ban_marks();
     const auto r = region(vs), total = volume(vs), excluded = ++ban_epoch;
     std::array<Cover, 2> pads;
     std::array<std::size_t, 2> removed{};
@@ -304,7 +331,7 @@ class Scaling {
           if (heavy[side]) continue;
           auto b = ball(center, side, r, excluded, static_cast<Weight>(d / radius_divisor), budget);
           Shell s;
-          auto result = light_shell(b, d, total, s);
+          auto result = light_shell(b, d, total, s, shells);
           if (result == Search::heavy) heavy[side] = true;
           if (result != Search::light) continue;
           for (V v : s.core) banned[side][v] = excluded;
@@ -324,18 +351,7 @@ class Scaling {
         if (heavy[0] && heavy[1]) {
           auto out = heavy_shell(center, 0, r, d, total);
           auto in = heavy_shell(center, 1, r, d, total);
-          const auto core = ++ban_epoch, pad = ++ban_epoch;
-          for (V v : out.core) banned[0][v] = core;
-          for (V v : in.pad) banned[1][v] = pad;
-          for (V v : in.core) banned[1][v] = core;
-          Cover groups(3);
-          groups[1].half = true;
-          for (V v : out.pad) {
-            if (banned[1][v] != core) groups[0].vertices.push_back(v);
-            if (banned[1][v] == core || banned[1][v] == pad) groups[1].vertices.push_back(v);
-          }
-          for (V v : vs) if (banned[0][v] != core) groups[2].vertices.push_back(v);
-          return groups;
+          return heavy_cover(vs, out, in, center);
         }
       }
     }
@@ -432,6 +448,143 @@ class Scaling {
     throw NegativeCycle{};
   }
 
+  // Residual nodes inherit one radius so their covers can be flattened.
+  // Only the recursive solves of the final leaves reduce d.
+  V residual(Piece piece, std::size_t gap, std::size_t limit, Cover &leaves) {
+    if (piece.vertices.empty()) return missing;
+    if (volume(piece.vertices) <= limit) {
+      leaves.push_back(std::move(piece));
+      return missing;
+    }
+    if (piece.half) return piece.center;
+    auto children = split(piece.vertices, 64 * gap, shell_count);
+    for (auto &child : children) {
+      V center = residual(std::move(child), gap, limit, leaves);
+      if (center != missing) return center;
+    }
+    return missing;
+  }
+
+  struct CenterBall { int side; Ball records; };
+  struct Stage {
+    Vertices parent;
+    std::array<Cover, 2> pads;
+    std::size_t rounds;
+  };
+
+  // Filter a cached ambient ball by membership in the current remainder.
+  // The sorted records let a pair of cursors charge every failed shell to
+  // a newly scanned vertex, even when consecutive integer radii coincide.
+  Shell choose_shell(const Ball &points, std::size_t start, std::size_t gap,
+                     std::size_t divisor, std::size_t count, std::size_t total,
+                     unsigned deficit, bool peeling) const {
+    std::size_t pos = 0, weight = 0;
+    const auto advance = [&](std::size_t radius) {
+      while (pos < points.points.size() && static_cast<std::size_t>(points.points[pos].first) <= radius)
+        weight += mass[points.points[pos++].second];
+    };
+    advance(start + (peeling ? gap / divisor : 0));
+    if (peeling && weight < 1 + ((total - 1) >> deficit)) return {};
+    for (std::size_t i = 1; i <= count; ++i) {
+      auto end = pos, before = weight;
+      // During peeling divisor >= 2, so count+i <= divisor*count.
+      auto numerator = peeling ? count + i : i;
+      advance(start + fraction(gap, numerator, divisor * count));
+      auto allowed = peeling ? fraction(before, deficit, 48 * log_mass) : total / count;
+      if (weight - before <= allowed) return shell(points, end, pos);
+    }
+    throw std::logic_error("staged shell exceeded its growth bound");
+  }
+
+  Labels merge_cover(const Vertices &vs, Cover &cover, std::size_t d, unsigned depth,
+                     std::size_t bound) {
+    std::vector<Solved> children;
+    for (auto &piece : cover) {
+      if (piece.vertices.empty()) continue;
+      auto values = potential(piece.vertices, piece.half ? d / 2 : d, depth + 1);
+      children.push_back({std::move(piece.vertices), std::move(values)});
+    }
+    return merge(vs, children, bound);
+  }
+
+  Labels staged(const Vertices &vs, std::size_t d, unsigned depth) {
+    const auto gap = d / 32, total = volume(vs), limit = total >> cutoff;
+    if (!outer_queue) {
+      outer_queue.emplace(mass.size());
+      bit_lengths.resize(volume(g.order) + 1);
+      for (V i = 1; i < bit_lengths.size(); ++i) bit_lengths[i] = 1 + bit_lengths[i / 2];
+    }
+    const auto trials = 100 * log_mass;
+    std::vector<CenterBall> centers;
+    for (;;) {
+      Vertices active = vs;
+      std::vector<Stage> stages;
+      const auto live = region(vs);
+      for (unsigned deficit = 4; deficit <= cutoff && !centers.empty(); deficit *= 2) {
+        const auto divisor = deficit / 2;
+        Stage stage{{}, {}, 64 * divisor * trials};
+        for (auto it = centers.rbegin(); it != centers.rend(); ++it) {
+          Ball filtered;
+          for (auto record : it->records.points)
+            if (member[record.second] == live) filtered.points.push_back(record);
+          auto pad = choose_shell(filtered, 6 * gap, gap, divisor, trials, total, deficit, true);
+          if (pad.core.empty()) continue;
+          for (V v : pad.core) member[v] = 0;
+          stage.pads[it->side].push_back({std::move(pad.pad)});
+        }
+        if (stage.pads[0].empty() && stage.pads[1].empty()) continue;
+        stage.parent = std::move(active);
+        active.clear();
+        for (V v : stage.parent) if (member[v] == live) active.push_back(v);
+        stages.push_back(std::move(stage));
+      }
+      Cover leaves;
+      V center = residual({active}, gap, limit, leaves);
+      if (center == missing) {
+        ++stats.staged_frontiers;
+        Labels values;
+        if (!active.empty()) values = merge_cover(active, leaves, d, depth, 64 * shell_count);
+        while (!stages.empty()) {
+          Stage stage = std::move(stages.back());
+          stages.pop_back();
+          std::vector<Solved> children;
+          auto solve_pad = [&](Piece &piece) {
+            auto child = potential(piece.vertices, d, depth + 1);
+            children.push_back({std::move(piece.vertices), std::move(child)});
+          };
+          for (auto &pad : stage.pads[0]) solve_pad(pad);
+          if (!active.empty()) children.push_back({std::move(active), std::move(values)});
+          for (auto it = stage.pads[1].rbegin(); it != stage.pads[1].rend(); ++it) solve_pad(*it);
+          active = std::move(stage.parent);
+          values = merge(active, children, stage.rounds);
+        }
+        return values;
+      }
+      const auto r = region(vs);
+      std::array<Shell, 2> outer;
+      bool restart = false;
+      for (int side = 0; side < 2; ++side) {
+        auto records = ball(center, side, r, missing, 8 * gap, total);
+        std::size_t inner = 0;
+        for (auto [key, v] : records.points) {
+          if (static_cast<std::size_t>(key) > 7 * gap) break;
+          inner += mass[v];
+        }
+        if (inner <= total / 4) {
+          centers.push_back({side, std::move(records)});
+          ++stats.staged_restarts;
+          restart = true;
+          break;
+        }
+        outer[side] = choose_shell(records, 7 * gap, gap, 1, 384 * log_mass, total, 0, false);
+      }
+      if (restart) continue;
+      ++stats.staged_heavy;
+      auto cover = heavy_cover(vs, outer[0], outer[1], center);
+      return merge_cover(vs, cover, d, depth, 64 * 384 * log_mass);
+    }
+  }
+
   Labels potential(const Vertices &vs, std::size_t d, unsigned depth) {
     ++stats.recursion_calls;
     stats.max_recursion_depth = std::max<std::uint64_t>(stats.max_recursion_depth, depth);
@@ -458,43 +611,105 @@ class Scaling {
       if (!changed) return labels;
     }
     if (n <= 16 || d < 2) throw NegativeCycle{};
-    auto cover = split(vs, d);
-    std::vector<Solved> children;
-    for (auto &piece : cover) {
-      if (piece.vertices.empty()) continue;
-      auto values = potential(piece.vertices, piece.half ? d / 2 : d, depth + 1);
-      children.push_back({std::move(piece.vertices), std::move(values)});
+    if (force_stages) return staged(vs, d, depth);
+    return adaptive(vs, d, depth, heavy_shell_factor * log_mass);
+  }
+
+  Labels adaptive(const Vertices &vs, std::size_t d, unsigned depth, std::size_t light_limit) {
+    Cover cover;
+    try {
+      cover = split(vs, d, light_limit);
+    } catch (const NoThinShell &) {
+      ++stats.staged_fallbacks;
+      return staged(vs, d, depth);
     }
-    // A shortest path in a piece of weak diameter d has at most d edges, so
-    // its positive part is at most 2d. Each cut costs it d / (64 S), which
-    // bounds the cuts by 128 S. See proof/math/Correctness.thy.
-    return merge(vs, children, 2 * radius_divisor * shell_count);
+    // The heavy split always uses 384L shells, including tests which
+    // deliberately shorten the light search to exercise the fallback.
+    const auto bound = 2 * radius_divisor * std::max(light_limit, heavy_shell_factor * log_mass);
+    return merge_cover(vs, cover, d, depth, bound);
   }
 
 public:
-  Scaling(const Graph &graph, AlmostLinearStats &statistics)
+  // The cutoff grows with log(graph mass), independently of the word width.
+  static unsigned stage_cutoff(std::size_t volume) {
+    const unsigned L = std::max(1U, bits(volume - 1));
+    const auto quarter = (bits(L) - 1) / 4;
+    return quarter ? (1U << (bits(quarter) - 1)) : 1;
+  }
+
+  Scaling(const Graph &graph, AlmostLinearStats &statistics, unsigned test_cutoff = 0)
       : g(graph), stats(statistics), mass(g.order.size()), member(mass.size()),
         index(mass.size()), seen(mass.size()), banned{Vertices(mass.size()), Vertices(mass.size())},
-        cost(g.edges.size()), distance(mass.size()), ball_queue(mass.size() / 8) {
+        cost(g.edges.size()), distance(mass.size()),
+        cutoff(test_cutoff ? test_cutoff : std::max(2U, stage_cutoff(mass.size() + 2 * graph.edges.size()))),
+        force_stages(test_cutoff != 0), ball_queue(mass.size() / 8) {
     for (V i = 0; i < mass.size(); ++i)
       mass[i] = 1 + g.adj[0][i].size() + g.adj[1][i].size();
     log_mass = std::max(1U, bits(volume(g.order) - 1));
-    // For L <= 64 the light search needs at most 25 * L * bits(L-1) shells.
-    shell_count = heavy_shell_factor * log_mass;
+    shell_count = std::max(heavy_shell_factor, std::size_t{25} * bits(log_mass - 1)) * log_mass;
   }
 
 #ifdef ALBF_TESTING
+  void check_stages_for_testing(bool shorten_probe = false) {
+    for (V i = 0; i < cost.size(); ++i) cost[i] = g.edges[i].weight;
+    auto d = 4 * g.order.size();
+    auto labels = shorten_probe ? adaptive(g.order, d, 0, 1) : staged(g.order, d, 0);
+    Vertices position(g.order.size());
+    for (V i = 0; i < position.size(); ++i) position[g.order[i]] = i;
+    for (const auto &edge : g.edges)
+      if (labels[position[edge.to]] > labels[position[edge.from]] + edge.weight)
+        throw std::runtime_error("staged reconstruction returned an infeasible potential");
+  }
+
   Labels merge_for_testing(const Vertices &vertices, const std::vector<Solved> &children) {
     for (V i = 0; i < cost.size(); ++i) cost[i] = g.edges[i].weight;
     return merge(vertices, children, 0);
   }
 #endif
 
+  // Tree-walk sums give the only possible residues after fixing the source.
+  // Unsigned wrap preserves every low bit. An odd discrepancy rules out even
+  // parity, so on ordinary inputs the traversal can stop immediately.
+  unsigned residue_bits(unsigned cap, std::vector<std::uint64_t> &sums) const {
+    const auto n = g.order.size();
+    sums.resize(n);
+    std::vector<bool> discovered(n);
+    Vertices pending{0};
+    discovered[0] = true;
+    unsigned h = cap;
+    auto mask = h == std::numeric_limits<std::uint64_t>::digits ? UINT64_MAX : (UINT64_C(1) << h) - 1;
+    while (!pending.empty()) {
+      const V u = pending.back();
+      pending.pop_back();
+      for (auto [v, id] : g.adj[0][u]) {
+        const auto candidate = sums[u] + static_cast<std::uint64_t>(g.edges[id].weight);
+        if (!discovered[v]) {
+          discovered[v] = true;
+          sums[v] = candidate;
+          pending.push_back(v);
+        } else {
+          while ((candidate ^ sums[v]) & mask) {
+            mask >>= 1;
+            if (--h == 0) return 0;
+          }
+        }
+      }
+    }
+    return h;
+  }
+
   std::vector<Wide> solve() {
     const V n = mass.size();
-    const unsigned shift = bits(n) + 1;
+    const unsigned full_shift = bits(n) + 1;
+    std::vector<std::uint64_t> sums;
+    constexpr unsigned digits = std::numeric_limits<std::uint64_t>::digits;
+    const unsigned h = residue_bits(std::min(full_shift, digits), sums);
+    const auto mask = h == digits ? UINT64_MAX : (UINT64_C(1) << h) - 1;
+    const unsigned shift = full_shift - h;
+    stats.saved_scale_bits = h;
     std::uint64_t negative = 0;
     std::vector<Wide> scaled;
+    scaled.reserve(g.edges.size());
     for (const auto &e : g.edges) {
       scaled.push_back(Wide(e.weight).left(shift));
       if (e.weight < 0)
@@ -504,7 +719,8 @@ public:
     // Capping keeps local arithmetic small. A simple cycle using a capped
     // edge stays positive even after subtracting one from every edge.
     const Weight limit = static_cast<Weight>(4 * n + 4);
-    const unsigned scales = negative ? bits(negative) + shift : 0;
+    const bool already_feasible = negative == 0 || (shift <= 1 && negative <= (2U >> shift));
+    const unsigned scales = already_feasible ? 0 : bits(negative) + shift;
     for (unsigned j = scales; j-- > 0;) {
       ++stats.integer_scales;
       for (auto &p : price) p = p.left(1);
@@ -540,8 +756,15 @@ public:
         }
       }
     }
-    for (V v = 0; v < n; ++v)
-      dist[v] = (dist[v] + price[v] - price[0]).floor_shift(shift);
+    for (V v = 0; v < n; ++v) {
+      auto rounded = (dist[v] + price[v] - price[0]).floor_shift(shift);
+      if (h) {
+        Wide residue;
+        residue.limb[0] = sums[v] & mask;
+        rounded = (rounded - residue).floor_shift(h).left(h) + residue;
+      }
+      dist[v] = rounded;
+    }
     return dist;
   }
 };
@@ -550,6 +773,64 @@ public:
 
 #ifdef ALBF_TESTING
 namespace detail {
+void verify_stages_for_testing() {
+  AlmostLinearStats stats;
+  // Cliques separated by expensive arcs supply compact pieces of several
+  // sizes. The price perturbation preserves a mean cycle cost of at least one.
+  for (V clusters : {1, 3, 8, 32}) {
+    const V width = 16, n = width * clusters;
+    DirectedGraph input(n);
+    for (V g = 0; g < clusters; ++g) {
+      V start = g * width;
+      for (V u = 0; u < width; ++u)
+        for (V v = 0; v < width; ++v)
+          if (u != v) input.add_edge(start + u, start + v, 1 + Weight(v % 4) - Weight(u % 4));
+      input.add_edge(start, (start + width) % n, 4 * n);
+    }
+    Graph graph(input, 0);
+    for (unsigned cutoff : {2, 4, 8}) Scaling(graph, stats, cutoff).check_stages_for_testing();
+  }
+  DirectedGraph path(256);
+  for (V v = 1; v < path.vertex_count(); ++v) path.add_edge(v - 1, v, 1);
+  path.add_edge(path.vertex_count() - 1, 0, 1);
+  Graph path_graph(path, 0);
+  Scaling(path_graph, stats).check_stages_for_testing(true);
+  if (!stats.staged_fallbacks) throw std::runtime_error("short-shell exhaustion missed the fallback");
+  if (!stats.staged_frontiers || !stats.staged_restarts || !stats.staged_heavy)
+    throw std::runtime_error("staged fixtures missed a constructor outcome");
+}
+
+void verify_residue_scaling_for_testing() {
+  const V n = 65;
+  const unsigned full = bits(n) + 1;
+  for (unsigned h : {0U, 1U, 3U, full}) {
+    DirectedGraph input(n);
+    for (V v = 1; v < n; ++v) {
+      input.add_edge(v - 1, v, -1);
+      input.add_edge(v, v - 1, 1);
+    }
+    const Weight gap = Weight{1} << h;
+    input.add_edge(n - 1, n - 1, gap);
+    AlmostLinearStats stats;
+    Graph graph(input, 0);
+    auto answer = Scaling(graph, stats).solve();
+    const unsigned shift = full - h;
+    if (stats.saved_scale_bits != h || stats.integer_scales != (shift <= 1 ? 0 : shift + 1))
+      throw std::runtime_error("residue certificate used the wrong number of scales");
+    for (auto [v, i] : graph.ids)
+      if (answer[i].narrow() != -static_cast<Weight>(v))
+        throw std::runtime_error("incorrect signed residue rounding");
+    input.add_edge(n - 1, n - 1, -gap);
+    Graph cyclic(input, 0);
+    try {
+      Scaling(cyclic, stats).solve();
+    } catch (const NegativeCycle &) {
+      continue;
+    }
+    throw std::runtime_error("residue scaling masked a negative cycle");
+  }
+}
+
 void verify_integer_overlap_for_testing() {
   DirectedGraph input(5);
   for (V i = 0; i < 4; ++i) input.add_edge(i, i + 1, -2);
@@ -567,7 +848,7 @@ void verify_integer_overlap_for_testing() {
 #endif
 
 static SparseAlmostLinearResult compact_distances(const DirectedGraph &input, Vertex source,
-                                                 AlmostLinearStats initial_stats) {
+                                                 AlmostLinearStats initial_stats, unsigned cutoff = 0) {
   if (source >= input.vertex_count()) {
     throw std::out_of_range("source vertex is outside the graph");
   }
@@ -582,7 +863,7 @@ static SparseAlmostLinearResult compact_distances(const DirectedGraph &input, Ve
   stats.ordered_scan_solved = values.has_value();
   if (!values) {
     try {
-      values = Scaling(graph, stats).solve();
+      values = Scaling(graph, stats, cutoff).solve();
     } catch (const NegativeCycle &) {
       result.sssp.status = SsspStatus::reachable_negative_cycle;
       return result;
@@ -594,10 +875,52 @@ static SparseAlmostLinearResult compact_distances(const DirectedGraph &input, Ve
   return result;
 }
 
-SparseAlmostLinearResult
-reference::almost_linear_bellman_ford_sparse(const DirectedGraph &input, Vertex source) {
+// A label always witnesses a source walk. Once the queue drains, every
+// outgoing row has been checked since its tail's last improvement.
+static std::optional<std::vector<DistanceLabel>>
+queue_certificate(const DirectedGraph &graph, Vertex source, AlmostLinearStats &stats) {
+  if (stats.alternating_passes != 3) return std::nullopt;
+  const auto m = graph.edge_count();
+  auto remaining = m > missing / 4 ? missing : 4 * m;
+  std::vector<DistanceLabel> labels(graph.vertex_count());
+  std::vector<bool> queued(labels.size());
+  std::deque<Vertex> queue{source};
+  labels[source] = {DistanceKind::finite, 0};
+  queued[source] = true;
+  try {
+    while (!queue.empty()) {
+      auto u = queue.front();
+      queue.pop_front();
+      queued[u] = false;
+      auto row = graph.outgoing_edges(u);
+      if (row.size() > remaining) return std::nullopt;
+      remaining -= row.size();
+      for (auto id : row) {
+        ++stats.edge_scans;
+        const auto &edge = graph.edge(id);
+        auto next = checked_weight_add(labels[u].value, edge.weight);
+        auto &head = labels[edge.to];
+        if (head.kind == DistanceKind::finite && head.value <= next) continue;
+        head = {DistanceKind::finite, next};
+        if (!queued[edge.to]) {
+          queue.push_back(edge.to);
+          queued[edge.to] = true;
+        }
+      }
+    }
+  } catch (const std::overflow_error &) {
+    return std::nullopt;
+  }
+  stats.queue_scan_solved = true;
+  return labels;
+}
+
+static SparseAlmostLinearResult
+sparse_solver(const DirectedGraph &input, Vertex source, unsigned cutoff, bool repair) {
   SparseAlmostLinearResult result;
-  if (auto labels = detail::alternating_distances(input, source, result.stats)) {
+  auto labels = detail::alternating_distances(input, source, result.stats);
+  if (!labels && repair) labels = queue_certificate(input, source, result.stats);
+  if (labels) {
     const auto reached = std::count_if(labels->begin(), labels->end(), [](const DistanceLabel &label) {
       return label.kind == DistanceKind::finite;
     });
@@ -608,7 +931,22 @@ reference::almost_linear_bellman_ford_sparse(const DirectedGraph &input, Vertex 
     }
     return result;
   }
-  return compact_distances(input, source, result.stats);
+  return compact_distances(input, source, result.stats, cutoff);
+}
+
+SparseAlmostLinearResult
+reference::almost_linear_bellman_ford_sparse(const DirectedGraph &input, Vertex source) {
+  return sparse_solver(input, source, 0, true);
+}
+
+SparseAlmostLinearResult
+detail::staged_sparse(const DirectedGraph &input, Vertex source) {
+  return sparse_solver(input, source, 4, false);
+}
+
+SparseAlmostLinearResult
+detail::local_sparse(const DirectedGraph &input, Vertex source) {
+  return sparse_solver(input, source, 0, false);
 }
 
 AlmostLinearResult
@@ -638,7 +976,9 @@ detail::dense_from_sparse(const DirectedGraph &graph, Vertex source, AlmostLinea
 AlmostLinearResult
 reference::almost_linear_bellman_ford(const DirectedGraph &graph, Vertex source) {
   AlmostLinearResult result;
-  if (auto labels = detail::alternating_distances(graph, source, result.stats)) {
+  auto labels = detail::alternating_distances(graph, source, result.stats);
+  if (!labels) labels = queue_certificate(graph, source, result.stats);
+  if (labels) {
     result.sssp.distance = std::move(*labels);
     return result;
   }

@@ -130,7 +130,20 @@ private:
             return;
         }
         outgoing_.resize(edges_.size());
-        if (sizeof(EdgeId) >= sizeof(std::uint64_t) &&
+        if (vertex_count_ <= edges_.size()) {
+            // The tail histogram fits the input's space budget. Scatter in
+            // input order so parallel arcs retain their original edge IDs.
+            std::vector<EdgeId> cursor(vertex_count_, 0);
+            for (const auto& edge : edges_) ++cursor[edge.from];
+            EdgeId offset = 0;
+            for (auto& count : cursor) {
+                const auto row_size = count;
+                count = offset;
+                offset += row_size;
+            }
+            for (EdgeId id = 0; id < edges_.size(); ++id)
+                outgoing_[cursor[edges_[id].from]++] = id;
+        } else if (sizeof(EdgeId) >= sizeof(std::uint64_t) &&
             vertex_count_ <= UINT32_MAX && edges_.size() <= UINT32_MAX) {
             // Sort (tail, edge ID) lexicographically in the index buffer itself.
             for (EdgeId id = 0; id < edges_.size(); ++id)

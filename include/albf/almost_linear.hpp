@@ -21,6 +21,10 @@ struct AlmostLinearStats {
   // Input-order probe. Includes a partial pass if a walk sum overflowed.
   unsigned alternating_passes = 0;
   bool alternating_scan_solved = false;
+  bool queue_scan_solved = false;
+  unsigned saved_scale_bits = 0;
+  // Local shell exhaustion, completed staged outcomes, and abandoned attempts.
+  std::uint64_t staged_fallbacks = 0, staged_frontiers = 0, staged_heavy = 0, staged_restarts = 0;
 };
 
 struct AlmostLinearResult {

@@ -108,6 +108,20 @@ if(BUILD_TESTING)
         target_link_libraries(benchmark_verified_probe PRIVATE albf_reference albf_kernels)
         albf_enable_warnings(benchmark_verified_probe)
 
+        # Against Bellman-Ford and its variants. ALBF_DUONG_DIR adds a direct
+        # implementation of arXiv:2609.05590 as another column.
+        add_executable(benchmark_practical EXCLUDE_FROM_ALL tests/benchmark_practical.cpp)
+        target_link_libraries(benchmark_practical PRIVATE albf_reference)
+        albf_enable_warnings(benchmark_practical)
+        set(ALBF_DUONG_DIR "" CACHE PATH "Source tree of an implementation of arXiv:2609.05590 (optional)")
+        if(ALBF_DUONG_DIR)
+            add_library(albf_duong STATIC EXCLUDE_FROM_ALL "${ALBF_DUONG_DIR}/src/negsssp.cpp")
+            target_include_directories(albf_duong PUBLIC "${ALBF_DUONG_DIR}/src")
+            target_compile_features(albf_duong PUBLIC cxx_std_20)
+            target_link_libraries(benchmark_practical PRIVATE albf_duong)
+            target_compile_definitions(benchmark_practical PRIVATE ALBF_DUONG=1)
+        endif()
+
         add_executable(benchmark_staged_queue EXCLUDE_FROM_ALL tests/benchmark_staged_queue.cpp)
         target_include_directories(benchmark_staged_queue PRIVATE src)
         target_compile_features(benchmark_staged_queue PRIVATE cxx_std_17)

@@ -1,5 +1,20 @@
 # Performance on signed-weight shortest paths
 
+## Deterministic adaptive C++ solver
+
+Six paired trials per family, alternating configuration order. Each timed sparse answer matched the generated entry. The constructor comparison disables the FIFO certificate in both configurations. The FIFO comparison uses the default short split in both configurations and ran during an Isabelle build. Compare within each pair. All times are median milliseconds.
+
+| Family | Short split | Forced stages | FIFO off | FIFO on |
+|---|---:|---:|---:|---:|
+| Ordered DAG | 1.328 | 1.290 | 1.479 | 1.466 |
+| Original-order DAG | 39.722 | 40.157 | 53.292 | 88.005 |
+| Spoked chain | 38.399 | 121.016 | 50.523 | 54.175 |
+| Feasible prices | 554.720 | 351.373 | 698.380 | 6.685 |
+| Negative cycle | 21.785 | 24.867 | 22.169 | 30.632 |
+| Large spoked chain | 775.086 | 2575.161 | 1750.731 | 1841.178 |
+
+Use `--sample-local`, `--sample-staged` and `--sample-cpp` for the short split alone, the forced first peeling stage, and the public C++ solver with FIFO. On 16,384 vertices the `lattice` and `lattice-odd` inputs differ only in the weight of a positive self-loop. Six paired `--sample-local` trials took 6.19 and 37.68 ms, using zero and seventeen scaling rounds respectively. Section 7 of the paper also reports the five-trial SPFA and Duong comparisons on dense output.
+
 ## Public sparse solver
 
 The table compares the previous and current generated LLVM behind

@@ -12,6 +12,14 @@ and the second confirms them. The sparse entry takes this path when n ≤ m + 1
 and all source-path sums fit in a signed 64-bit integer. Other inputs can
 fall back to the verified scaling solver. [Performance measurements and reproduction commands](docs/performance.md)
 
+The adaptive C++ solver uses deterministic padded decompositions. For weights at least −W, W ≥ 1, the adaptive algorithm takes
+O(n + (m+1) log²(2+n) log(2+nW)) time on a growing-word RAM. It tries a
+short local split and switches to a staged split if a light-shell search
+exhausts its allowance. If all paths to each vertex have the same weight
+modulo g, a power of two found by a linear scan, the scaling factor drops
+to log(2+kW/g) for k reachable vertices. The general bound is a paper
+proof with machine-checked components. [Paper](paper/paper.pdf)
+
 ## Usage
 
 ```cpp
