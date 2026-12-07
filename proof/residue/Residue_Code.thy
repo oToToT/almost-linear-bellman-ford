@@ -33,6 +33,26 @@ lemma weight_list [code]:
 
 code_datatype potential_ops.GNeg potential_ops.GDone potential_ops.GMore
 lemmas [code] = potential_ops.gres.case
+
+text \<open>Expose the constructor case to strict target languages. The
+  Gauss--Seidel result chooses whether to split and recurse. Passing all
+  three alternatives to an ordinary ML function would evaluate the split
+  even when the preliminary passes had already settled the region.\<close>
+definition dispatch_pass where
+  "dispatch_pass r neg done more = (case r of potential_ops.GNeg \<Rightarrow> neg ()
+     | potential_ops.GDone xs \<Rightarrow> done xs | potential_ops.GMore \<Rightarrow> more ())"
+
+lemma dispatch_pass_eqs [code]:
+  "dispatch_pass potential_ops.GNeg neg done more = neg ()"
+  "dispatch_pass (potential_ops.GDone xs) neg done more = done xs"
+  "dispatch_pass potential_ops.GMore neg done more = more ()"
+  by (simp_all only: dispatch_pass_def potential_ops.gres.case)
+
+lemma dispatch_pass_code [code_unfold]:
+  "(case r of potential_ops.GNeg \<Rightarrow> neg | potential_ops.GDone ys \<Rightarrow> done ys | potential_ops.GMore \<Rightarrow> more)
+    = dispatch_pass r (\<lambda>_. neg) done (\<lambda>_. more)"
+  by (simp only: dispatch_pass_def)
+
 lemmas [code] = scaling_data.sloop.simps dfs_data.dfs_step.simps potential_ops.potential.simps
   potential_ops.gs_steps.simps potential_ops.gs_loop.simps split_ops.split_loop.simps split_ops.try_center.simps
   shells.lsearch.simps hshells.hsearch.simps merge_ctx.rounds_from.simps

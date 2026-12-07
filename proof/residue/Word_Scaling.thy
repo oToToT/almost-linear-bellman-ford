@@ -1,6 +1,11 @@
 section \<open>Scaling with an input-dependent number of rounds\<close>
 theory Word_Scaling imports "ALBF_Math.Correctness" "ALBF_Math.Recursion_Cost" begin
 
+fun run_corrections where
+  "run_corrections correct capped 0 p = (Some p, [])"
+| "run_corrections correct capped (Suc j) p = (case correct (capped j p) of (None,t) \<Rightarrow> (None,[t])
+     | (Some h,t) \<Rightarrow> (case run_corrections correct capped j (\<lambda>u. 2*p u + h u) of (r,ts) \<Rightarrow> (r,t#ts)))"
+
 locale word_scaling =
   fixes V :: "'v set" and E :: "('v \<times> 'v) set" and w :: "'v \<Rightarrow> 'v \<Rightarrow> int" and W saved_bits :: nat
     and correct :: "('v \<Rightarrow> 'v \<Rightarrow> int) \<Rightarrow> ('v \<Rightarrow> int) option \<times> 'v call"
@@ -20,10 +25,13 @@ definition capped where "capped j p u v = min cap (sw u v div 2^j + 2 + 2*p u - 
 definition good_cycles where "good_cycles \<longleftrightarrow>
     (\<forall>C. Correctness.walk E C \<longrightarrow> 2 \<le> length C \<longrightarrow> hd C = last C \<longrightarrow> 0 \<le> Correctness.cost sw C)"
 
-fun run where
+definition run where "run = run_corrections correct capped"
+
+lemma run_eqs[simp]:
   "run 0 p = (Some p, [])"
-| "run (Suc j) p = (case correct (capped j p) of (None,t) \<Rightarrow> (None,[t])
+  "run (Suc j) p = (case correct (capped j p) of (None,t) \<Rightarrow> (None,[t])
      | (Some h,t) \<Rightarrow> (case run j (\<lambda>u. 2*p u + h u) of (r,ts) \<Rightarrow> (r,t#ts)))"
+  by (simp_all only: run_def run_corrections.simps)
 
 lemma first_scale: "red J (\<lambda>_. 0)"
 proof (unfold red_def, intro ballI, clarify)

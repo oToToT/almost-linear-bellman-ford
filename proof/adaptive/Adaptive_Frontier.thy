@@ -71,7 +71,7 @@ proof -
     "\<forall>(B,q)\<in>set ls. B\<subseteq>R \<and> 2^(2^Suc j)*G.vol B\<le>G.vol X"
     using final[unfolded final_stage_def[OF X stages], simplified stage_answer.case] by blast+
   have fit: "P.deficit(0+j)\<le>L" using stages by simp
-  note flat=P.flat_incidence[OF fit, unfolded vol add_0_left P.active_set.simps(1)]
+  note flat=P.flat_incidence[OF fit, unfolded vol add_0_left P.active_set_eqs(1)]
   have rc: "G.vol R \<le> sum_list(map G.vol (map fst ls))"
     by (rule padded_covers_mass[OF facts(3), where mass="(!) mass", unfolded vol])
        (rule G.finite_sub[OF subset_trans[OF facts(2) X(1)]])

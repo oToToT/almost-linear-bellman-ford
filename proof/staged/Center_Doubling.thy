@@ -10,6 +10,11 @@ fun early_cut where
 | "early_cut More_Points (Cut_Ball A B) = Some(Light_Direction False A B)"
 | "early_cut _ _ = None"
 
+fun double_until where
+  "double_until T attempt 0 b=(None,b,0)"
+| "double_until T attempt (Suc k) b=(case attempt b of Some r \<Rightarrow> (Some r,b,2*b)
+    | None \<Rightarrow> (case double_until T attempt k (min (2*b) T) of (a,last_budget,spent) \<Rightarrow> (a,last_budget,2*b+spent)))"
+
 locale center_doubling =
   fixes T :: nat and g :: "bool\<Rightarrow>nat\<Rightarrow>'v direction_result" and vol :: "'v set\<Rightarrow>nat"
   assumes positive: "0<T" and at_cap: "\<And>out. g out T\<noteq>More_Points"
@@ -20,10 +25,13 @@ begin
 
 abbreviation "result b \<equiv> early_cut (g True b) (g False b)"
 
-fun run where
+definition run where "run = double_until T result"
+
+lemma run_eqs[simp]:
   "run 0 b=(None,b,0)"
-| "run (Suc k) b=(case result b of Some r \<Rightarrow> (Some r,b,2*b)
+  "run (Suc k) b=(case result b of Some r \<Rightarrow> (Some r,b,2*b)
     | None \<Rightarrow> (case run k (min (2*b) T) of (a,last_budget,spent) \<Rightarrow> (a,last_budget,2*b+spent)))"
+  by (simp_all only: run_def double_until.simps)
 
 lemma capped: "result T\<noteq>None" using at_cap[of True] at_cap[of False] by (cases "g True T"; cases "g False T") auto
 

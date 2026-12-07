@@ -38,6 +38,12 @@ lemma mass_split[simp]:
   "frontier_mass vol (Residual_Split A cs) = sum_list (map (frontier_mass vol) cs)"
   unfolding frontier_mass_def by (induction cs) auto
 
+fun divide_to_cutoff where
+  "divide_to_cutoff X vol tau split_piece 0 A s = Residual_Leaf A s"
+| "divide_to_cutoff X vol tau split_piece (Suc k) A s =
+    (if s\<noteq>None \<or> 2^tau*vol A\<le>vol X then Residual_Leaf A s
+     else Residual_Split A (map (\<lambda>(B,q). divide_to_cutoff X vol tau split_piece k B q) (split_piece A)))"
+
 locale residual_division =
   fixes X :: "'v set" and vol :: "'v set \<Rightarrow> nat" and tau t :: nat
     and E :: "('v \<times> 'v) set" and c :: "'v \<Rightarrow> 'v \<Rightarrow> int"
@@ -50,11 +56,14 @@ locale residual_division =
     and covers_mass: "\<And>A. A\<subseteq>X \<Longrightarrow> vol X<2^tau*vol A \<Longrightarrow> vol A\<le>sum_list (map (vol o fst) (divide A))"
 begin
 
-fun divide_residual where
+definition divide_residual where "divide_residual = divide_to_cutoff X vol tau divide"
+
+lemma divide_residual_eqs[simp]:
   "divide_residual 0 A s = Residual_Leaf A s"
-| "divide_residual (Suc k) A s =
+  "divide_residual (Suc k) A s =
     (if s\<noteq>None \<or> 2^tau*vol A\<le>vol X then Residual_Leaf A s
      else Residual_Split A (map (\<lambda>(B,q). divide_residual k B q) (divide A)))"
+  by (simp_all only: divide_residual_def divide_to_cutoff.simps)
 
 lemma divide_padded:
   assumes "A\<subseteq>X"

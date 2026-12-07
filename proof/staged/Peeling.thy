@@ -57,6 +57,12 @@ fun disjoint_cores where
   "disjoint_cores [] = True"
 | "disjoint_cores (A#As) = (A \<inter> \<Union>(set As) = {} \<and> disjoint_cores As)"
 
+fun peel_centers where
+  "peel_centers pick_core ball U [] = (U, [])"
+| "peel_centers pick_core ball U (c#cs) = (case pick_core U c of None \<Rightarrow> peel_centers pick_core ball U cs
+     | Some i \<Rightarrow> (let core=U \<inter> ball c i; pad=U \<inter> ball c (Suc i);
+        (R,ps)=peel_centers pick_core ball (U-core) cs in (R,(c,core,pad)#ps)))"
+
 locale peel_stage =
   fixes X :: "'v set" and mass :: "'v \<Rightarrow> nat" and ball :: "'c \<Rightarrow> nat \<Rightarrow> 'v set"
     and L t :: nat
@@ -71,11 +77,14 @@ definition pick_core where
   "pick_core U c = (if 2^t*bmass U c 0 < test_mass then None
     else peel_radius L t (bmass U c))"
 
-fun peel where
+definition peel where "peel = peel_centers pick_core ball"
+
+lemma peel_eqs[simp]:
   "peel U [] = (U, [])"
-| "peel U (c#cs) = (case pick_core U c of None \<Rightarrow> peel U cs
+  "peel U (c#cs) = (case pick_core U c of None \<Rightarrow> peel U cs
      | Some i \<Rightarrow> (let core=U \<inter> ball c i; pad=U \<inter> ball c (Suc i);
         (R,ps)=peel (U-core) cs in (R,(c,core,pad)#ps)))"
+  by (simp_all only: peel_def peel_centers.simps)
 
 lemma pick_spec:
   assumes U: "U\<subseteq>X"

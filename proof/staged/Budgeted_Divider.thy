@@ -264,7 +264,7 @@ proof -
       have le: "sum_list(map ?w (budgeted_parts A))\<le>sum_list(map (\<lambda>p. 34*?m p) (budgeted_parts A))"
         by (rule sum_list_mono) (use Suc.IH inc in auto)
       note root=full_division_allowance[OF subset_trans[OF Suc.prems X]]
-      show ?thesis using add_mono[OF root le] False by (simp only: C.divide_residual.simps False if_False expanded_work.simps
+      show ?thesis using add_mono[OF root le] False by (simp only: C.divide_residual_eqs False if_False expanded_work.simps
         map_map comp_def case_prod_unfold sum_list_const_mult distrib_left; simp)
     qed
   qed

@@ -31,7 +31,7 @@ next
     case False
     have big: "vol X<2^tau*vol A" using False by simp
     have ex: "divide_residual (Suc k) A s = Residual_Split A (map (\<lambda>(P,q). divide_residual k P q) (divide A))"
-      by (simp only: divide_residual.simps if_not_P[OF False])
+      by (simp only: divide_residual_eqs if_not_P[OF False])
     have part: "(B,Some u)\<in>set(concat(map frontier (map (\<lambda>(P,q). divide_residual k P q) (divide A))))"
       using Suc.prems(3) by (simp only: ex frontier.simps)
     obtain x where x: "x\<in>set(divide A)" "(B,Some u)\<in>set(frontier(case x of (P,q) \<Rightarrow> divide_residual k P q))"

@@ -167,6 +167,18 @@ weights. The signed-distance results can be read with `integer_of_int`.
 This export uses ML lists. The instruction bounds for the LLVM program use
 array representations. [Generated Standard ML](generated/residue_sssp.ML)
 
+The staged variant accepts arbitrary integer weights and returns exact signed
+distances. From the repository root, build and check it with
+
+```sh
+proof/build.sh ALBF_Adaptive
+poly --script tests/staged_sml.ML
+```
+
+`Staged_SSSP.staged_public` uses the same integer conversions. Its public
+correctness theorem covers every valid finite edge list. The signed 64-bit
+local export also checks the overflow status. [Generated staged Standard ML](generated/staged_sssp.ML)
+
 ## Where to find things
 
 | Directory | Session | What it holds |

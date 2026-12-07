@@ -9,6 +9,16 @@ fun join_pad where
      (if out=side then if out then B#xs else xs@[B] else xs)"
 | "join_pad out B (Heavy_Center s) = Heavy_Center s"
 
+fun collect_pads where
+  "collect_pads volume P trial cs U W =
+   (if 4*volume U\<le>3*volume P then Some(Light_Cover True [U])
+    else if 4*volume W\<le>3*volume P then Some(Light_Cover False [W])
+    else case cs of [] \<Rightarrow> None | s#ss \<Rightarrow>
+      if s\<notin>U\<inter>W then collect_pads volume P trial ss U W else
+      case trial U W s of Heavy_Directions \<Rightarrow> Some(Heavy_Center s)
+       | Light_Direction out A B \<Rightarrow>
+           map_option (join_pad out B) (if out then collect_pads volume P trial ss (U-A) W else collect_pads volume P trial ss U (W-A)))"
+
 locale local_division = G: recursion V mass L
   for V :: "'v set" and mass L +
   fixes P :: "'v set" and E :: "('v\<times>'v) set" and c :: "'v\<Rightarrow>'v\<Rightarrow>int"
@@ -22,7 +32,9 @@ locale local_division = G: recursion V mass L
       (if out then padded_split E c w U B (U-A) else padded_split E c w W (W-A) B)"
 begin
 
-fun collect where
+definition collect where "collect = collect_pads G.vol P trial"
+
+lemma collect_eqs[simp]:
   "collect cs U W =
    (if 4*G.vol U\<le>3*G.vol P then Some(Light_Cover True [U])
     else if 4*G.vol W\<le>3*G.vol P then Some(Light_Cover False [W])
@@ -31,8 +43,9 @@ fun collect where
       case trial U W s of Heavy_Directions \<Rightarrow> Some(Heavy_Center s)
        | Light_Direction out A B \<Rightarrow>
            map_option (join_pad out B) (if out then collect ss (U-A) W else collect ss U (W-A)))"
+  by (unfold collect_def; rule collect_pads.simps)
 
-declare collect.simps[simp del]
+declare collect_eqs[simp del]
 
 abbreviation "density_at_root \<equiv> (1+log 2 (G.vol P)/(12*real L))*(1+log 2 d/(96*real L))"
 abbreviation "child_price A \<equiv> Phi L (G.vol A) d"
@@ -115,18 +128,18 @@ theorem collect_correct:
 proof (induction cs arbitrary: U W)
   case Nil
   show ?case using common_center[OF Nil.prems(1,2)] Nil.prems
-    by (subst collect.simps) (auto intro: side_base split: if_splits)
+    by (subst collect_eqs) (auto intro: side_base split: if_splits)
 next
   case (Cons s ss)
   show ?case
   proof (cases "4*G.vol U\<le>3*G.vol P \<or> 4*G.vol W\<le>3*G.vol P")
-    case True then show ?thesis using Cons.prems by (subst collect.simps) (auto intro: side_base)
+    case True then show ?thesis using Cons.prems by (subst collect_eqs) (auto intro: side_base)
   next
     case False
     have step: "collect (s#ss) U W = (if s\<notin>U\<inter>W then collect ss U W else
       case trial U W s of Heavy_Directions \<Rightarrow> Some(Heavy_Center s) | Light_Direction out A B \<Rightarrow>
         map_option (join_pad out B) (if out then collect ss (U-A) W else collect ss U (W-A)))"
-      by (subst collect.simps) (use False in simp)
+      by (subst collect_eqs) (use False in simp)
     show ?thesis
     proof (cases "s\<in>U\<inter>W")
       case False

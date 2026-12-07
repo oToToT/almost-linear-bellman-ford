@@ -115,10 +115,10 @@ $O(n+(m+1)\log^2(2+n)\log(2+nW))$ for this variant and implement it in C++.
 A linear-time residue test saves $h$ binary scaling rounds when walk
 weights with the same endpoints agree modulo $2^h$. On some signed,
 strongly connected graphs it removes every correction round. Isabelle proves
-that the residue solver with the recursive local constructor returns the
-specified answer from the public edge list and generates this entire
-solver as executable Standard ML. Its direct heap branch admits arbitrary
-integer weights. The instruction theorem for the public
+the public input-to-answer theorem for the local residue solver and for the
+solver that uses stages at every nonterminal split. It generates both
+implementations as Standard ML. The staged program accepts arbitrary
+signed integers and computes exact distances without a word-width limit. The instruction theorem for the public
 LLVM binary covers the original local solver.
 \end{abstract}
 \clearpage
@@ -1476,6 +1476,38 @@ above supplies the costs of the mutable radix queue and shared search
 workspace. The Isabelle instruction theorem for the local LLVM solver
 and these stage bills have different cost models.
 
+\paragraph{Executing the public theorem.}
+The remaining obstacle to code generation was the definition of a directed
+ball by an existential quantifier over walks. We obtained a finite
+algorithm by writing a tentative distance $d$ as the remaining budget
+$r+1-d$, with zero reserved for an unreached vertex. Select a vertex with
+the largest record $b$, remove it, and raise each remaining neighbor's
+record to at least $b-\max(0,c(u,v))$, subtracting in the natural numbers.
+A zero maximum terminates the search. To prove the step, take the suffix
+after the last visit to the selected vertex in a witnessing walk. The
+new record pays for that suffix. In the other direction, every increased
+record represents one original edge followed by a walk in the remaining
+graph. This also covers zero-cost cycles. Reversing walks proves the
+inward-ball equation. The reference implementation settles at most one
+vertex per input record and scans the remaining records to select and
+update labels (\isa{finite\_oriented\_ball}).
+
+Isabelle now generates \isa{staged\_sssp.ML} from the function in
+\isa{staged\_public\_correct}. Inspection of the first extraction found
+that strict ML evaluated the recursive split before inspecting the
+Gauss--Seidel result. We proved a dispatch equation that delays this
+branch. On a 24-vertex star with outgoing weight $-17$ and an odd
+self-loop, the change reduced the number of executed merges from 22 to
+zero. A star with outgoing weight $2^{130}$ and a return chain of
+weight $-17$ in reverse vertex order still executed ten merges.
+The two preliminary passes on that chain leave a changed label, as checked
+by \isa{reverse\_chain\_requires\_split}. Against an independent
+arbitrary-precision Bellman--Ford implementation, the extracted solver
+agreed on all $59{,}049$ three-vertex graph--source pairs and eight larger
+or boundary cases. Its immutable lists and finite ball scans have
+different running costs from the mutable C++ workspace in
+\cref{thm:adaptive}.
+
 \subsection{Saving scaling rounds with endpoint residues}
 \label{sec:residue}
 
@@ -1990,7 +2022,8 @@ refines the program to LLVM with the Sepref tool~\cite{Lammich15,Lammich19jar}.
 The staged results of \cref{sec:staged} form a separate session, which imports
 the verified merge and shell cursor. The session \isa{ALBF\_Residue}
 exports the complete public residue program, including the local solver, from
-the functional layer. The generated module is \isa{residue\_sssp.ML}.
+the functional layer. Its generated module is \isa{residue\_sssp.ML}. The adaptive session
+also exports the unbounded all-staged solver in \isa{staged\_sssp.ML}.
 We also checked the interface to the native heap. Each completed correction
 doubles the old price and adds a value in $[-2k,0]$, where $k$ is the number
 of compact vertices. After $j$ corrections its magnitude is at most
@@ -2091,9 +2124,9 @@ Session & Theories & Lines & Lemmas & Content\\
 \midrule
 Behind \cref{thm:verified} & 82 & 36{,}525 & 1{,}326 & \\
 \midrule
-\isa{ALBF\_Staged} & 30 & 5{,}038 & 200 & staged construction and reconstruction\\
-\isa{ALBF\_Adaptive} & 17 & 2{,}040 & 67 & unbounded public staged solver and costs\\
-\isa{ALBF\_Residue} & 11 & 1{,}380 & 63 & signed residue SSSP and ML export\\
+\isa{ALBF\_Staged} & 30 & 5{,}084 & 205 & staged construction and reconstruction\\
+\isa{ALBF\_Adaptive} & 19 & 2{,}296 & 84 & unbounded public staged solver and costs\\
+\isa{ALBF\_Residue} & 11 & 1{,}408 & 66 & signed residue SSSP and ML export\\
 \isa{ALBF\_Residue\_LLVM} & 4 & 256 & 8 & residue heap and signed recovery to LLVM\\
 \isa{ALBF\_Graph\_Library} & 1 & 492 & 37 & contract and Graph Library (Isabelle2025-2)\\
 \bottomrule
@@ -2116,10 +2149,10 @@ small cost on the others.
 For growing word sizes, the slow mass profile of \cref{sec:lowerbound} rules
 out a linear shell count, and charging a staged reconstruction to the split
 potential pays for the adaptive algorithm of \cref{thm:adaptive}. Isabelle now checks the all-staged recursion from the original unbounded
-edge list through scaling and signed recovery. The remaining implementation
-proof concerns the cost of its mutable workspace and the refinement of the
-handwritten fast path. The public Standard ML solver checks the local
-recursion with endpoint residues. A cycle of total
+edge list through scaling and signed recovery and generates a runnable
+solver from that theorem. The remaining implementation proof concerns the
+cost of the mutable workspace and the refinement of the handwritten C++
+fast path. A cycle of total
 weight $-1$ limits this route to a uniform improvement. Three further
 questions are open.
 The measurements of \cref{sec:experiments} suggest charging each merge round

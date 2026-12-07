@@ -42,6 +42,10 @@ proof -
   then show ?thesis by (simp add: algebra_simps)
 qed
 
+fun active_after where
+  "active_after X pass 0 = X"
+| "active_after X pass (Suc j) = fst (pass (Suc j) (active_after X pass j))"
+
 locale staged_peeling =
   fixes X :: "'v set" and mass :: "'v \<Rightarrow> nat" and E :: "('v \<times> 'v) set"
     and c :: "'v \<Rightarrow> 'v \<Rightarrow> int" and L D :: nat and centers :: "'k list"
@@ -56,9 +60,12 @@ abbreviation "deficit j \<equiv> (2::nat)^(Suc j)"
 abbreviation "balls j p i \<equiv> oriented_ball E c X (src p) (out p) (stage_radius D trials j i)"
 abbreviation "pass j U \<equiv> peel_stage.peel X mass (balls j) L (deficit j) U centers"
 
-fun active_set where
+definition active_set where "active_set = active_after X pass"
+
+lemma active_set_eqs[simp]:
   "active_set 0 = X"
-| "active_set (Suc j) = fst (pass (Suc j) (active_set j))"
+  "active_set (Suc j) = fst (pass (Suc j) (active_set j))"
+  by (simp_all only: active_set_def active_after.simps)
 
 lemma stage_context:
   assumes t: "deficit j\<le>L"
@@ -85,7 +92,7 @@ proof (induction j)
   have subset: "oriented_ball E c X (src p) (out p) (7*D) \<subseteq> X" for p by (auto simp: oriented_ball_def)
   have eq: "X \<inter> oriented_ball E c X (src p) (out p) (7*D) = oriented_ball E c X (src p) (out p) (7*D)" for p
     using subset[of p] by blast
-  show ?case by (simp only: active_set.simps base eq; simp add: light)
+  show ?case by (simp only: active_set_eqs base eq; simp add: light)
 next
   case (Suc j)
   interpret P: peel_stage X mass "balls (Suc j)" L "deficit (Suc j)" by (rule stage_context[OF Suc.prems])
@@ -95,7 +102,7 @@ next
   have r: "R\<subseteq>active_set j" and mass: "\<forall>p\<in>set centers. 2^(deficit (Suc j))*sum mass (R\<inter>balls (Suc j) p 0) \<le> sum mass X"
     using P.peel_properties[OF U run] by simp_all
   have sub: "R\<subseteq>X" using r U by blast
-  show ?case using sub mass by (simp only: active_set.simps run fst_conv)
+  show ?case using sub mass by (simp only: active_set_eqs run fst_conv)
 qed
 
 theorem computed_stage:

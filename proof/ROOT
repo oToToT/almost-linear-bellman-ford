@@ -169,4 +169,5 @@ session ALBF_Adaptive in adaptive = ALBF_Staged +
   description "Public unbounded staged SSSP, reconstruction from computed restarts and aggregate stage charges."
   options [browser_info = false]
   sessions ALBF_Math ALBF_Residue
-  theories Staged_Public
+  theories Staged_Code
+  export_files (in "../generated") [2] "ALBF_Adaptive.Staged_Code:code/staged_sssp.ML"

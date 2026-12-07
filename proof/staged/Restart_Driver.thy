@@ -181,7 +181,7 @@ proof -
   let ?rho="density L (G.vol X) d"
   have paid: "(\<Sum>B\<leftarrow>pads. Phi L (G.vol B) d)+real(G.vol R)*?rho\<le>real(G.vol X)*?rho"
     using P.peeling_cascade_potential[where j=0 and h=j and d="real d", folded G.vol_def]
-      stages dv m by (simp only: add_0_left P.active_set.simps(1) R(1) pads_def; simp)
+      stages dv m by (simp only: add_0_left P.active_set_eqs(1) R(1) pads_def; simp)
   have p: "(\<Sum>(B,q)\<leftarrow>ls. Phi L (G.vol B) (divider.param q))\<le>Phi L (G.vol R) d"
     using divider.computed_frontier_price(1)[where test=chosen and tau=tau, OF X(1) R(2) budgeted_collector]
     by (simp only: R(1) ls)

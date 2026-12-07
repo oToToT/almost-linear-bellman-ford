@@ -1252,6 +1252,10 @@ fun down st to eid cst vs index children =
   map (arcs_of st to eid cst vs index children)
     (upt zero_nata (k index children));
 
+fun dispatch_pass GMore neg done more = more ()
+  | dispatch_pass (GDone xs) neg done more = done xs
+  | dispatch_pass GNeg neg done more = neg ();
+
 fun light_at mass pts d s l t j =
   less_nat zero_nata j andalso
     less_eq_nat
@@ -1356,10 +1360,6 @@ fun shifta n = plus_nata (bits n) one_nata;
 fun scales n w =
   (if equal_nata (negative w) zero_nata then zero_nata
     else plus_nata (bits (negative w)) (shifta n));
-
-fun case_gres f1 f2 f3 GMore = f3
-  | case_gres f1 f2 f3 (GDone x2) = f2 x2
-  | case_gres f1 f2 f3 GNeg = f1;
 
 fun gs_steps to0 eid0 cst vs ix ((i, e) :: ps) (lab, ch) =
   let
@@ -1670,34 +1670,37 @@ fun potential n st0 to0 eid0 st1 to1 eid1 cst mass l sa vs d0 s =
     val d = min ord_nat d0 (times_nata (nat_of_integer (4 : IntInf.int)) na);
     val ix = region vs ix0;
   in
-    case_gres (SOME (NegCycle, (Call (Set vs, d, []), (ix, m))))
-      (fn lab => SOME (Return lab, (Call (Set vs, d, []), (ix, m))))
-      (if less_eq_nat na (nat_of_integer (16 : IntInf.int)) orelse
-            less_nat d (nat_of_integer (2 : IntInf.int))
-        then SOME (NegCycle, (Call (Set vs, d, []), (ix, m)))
-        else (case split n st0 to0 eid0 st1 to1 eid1 cst mass l sa vs d m
-               of (NONE, _) => NONE
-               | (SOME cover, x) =>
-                 bind (kids (potential n st0 to0 eid0 st1 to1 eid1 cst mass l
-                              sa)
-                        d cover (ix, x))
-                   (fn a =>
-                     (case a
-                       of (KOk (chs, ts), (ix2, m2)) =>
-                         let
-                           val ix3 = region vs ix2;
-                         in
-                           SOME (merge st0 to0 eid0 cst vs ix3 chs
-                                   (times_nata
-                                     (nat_of_integer (128 : IntInf.int)) sa),
-                                  (Call (Set vs, d, ts), (ix3, m2)))
-                         end
-                       | (KNeg ts, (ix2, m2)) =>
-                         SOME (NegCycle, (Call (Set vs, d, ts), (ix2, m2)))))))
+    dispatch_pass
       (gs_loop st0 to0 eid0 cst vs ix
         (if less_eq_nat na (nat_of_integer (16 : IntInf.int)) then na
           else nat_of_integer (2 : IntInf.int))
         (replicate na zero_inta))
+      (fn _ => SOME (NegCycle, (Call (Set vs, d, []), (ix, m))))
+      (fn lab => SOME (Return lab, (Call (Set vs, d, []), (ix, m))))
+      (fn _ =>
+        (if less_eq_nat na (nat_of_integer (16 : IntInf.int)) orelse
+              less_nat d (nat_of_integer (2 : IntInf.int))
+          then SOME (NegCycle, (Call (Set vs, d, []), (ix, m)))
+          else (case split n st0 to0 eid0 st1 to1 eid1 cst mass l sa vs d m
+                 of (NONE, _) => NONE
+                 | (SOME cover, x) =>
+                   bind (kids (potential n st0 to0 eid0 st1 to1 eid1 cst mass l
+                                sa)
+                          d cover (ix, x))
+                     (fn a =>
+                       (case a
+                         of (KOk (chs, ts), (ix2, m2)) =>
+                           let
+                             val ix3 = region vs ix2;
+                           in
+                             SOME (merge st0 to0 eid0 cst vs ix3 chs
+                                     (times_nata
+                                       (nat_of_integer (128 : IntInf.int)) sa),
+                                    (Call (Set vs, d, ts), (ix3, m2)))
+                           end
+                         | (KNeg ts, (ix2, m2)) =>
+                           SOME (NegCycle,
+                                  (Call (Set vs, d, ts), (ix2, m2))))))))
   end;
 
 fun add_corr n order pr corr =

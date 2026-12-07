@@ -16,16 +16,26 @@ lemma pad_requests:
     mset(requests tr)+mset(map (\<lambda>(u,A,B). (B,d)) ps)"
   by (induction ps) (auto simp: ac_simps split: prod.splits)
 
+fun replay_layers where
+  "replay_layers peeled active D trials out d i 0 inner=inner"
+| "replay_layers peeled active D trials out d i (Suc h) inner =
+    (let tr=replay_layers peeled active D trials out d (Suc i) h inner; ps=peeled i
+     in if ps=[] then tr else Reconstruct (active i) (stage_width D trials (Suc i))
+          (64*(2^(Suc i)*trials)) (attach_pads out d tr ps))"
+
 locale layout_peeling = staged_peeling X mass E c L D centers src out
   for X :: "nat set" and mass E c L D centers src out
 begin
 
-fun reconstruct_from where
+definition reconstruct_from where "reconstruct_from = replay_layers peeled active_set D trials out"
+
+lemma reconstruct_from_eqs[simp]:
   "reconstruct_from d i 0 inner=inner"
-| "reconstruct_from d i (Suc h) inner =
+  "reconstruct_from d i (Suc h) inner =
     (let tr=reconstruct_from d (Suc i) h inner; ps=peeled i
      in if ps=[] then tr else Reconstruct (active_set i) (stage_width D trials (Suc i))
           (64*(2^(Suc i)*trials)) (attach_pads out d tr ps))"
+  by (simp_all only: reconstruct_from_def replay_layers.simps)
 
 lemma reconstruction_layout:
   assumes lim: "deficit(i+h)\<le>L" and scale: "D=d div 32"
@@ -63,13 +73,13 @@ next
         using cover by (induction rule: padded_refinement.induct) (auto simp: padded_split_def)
       then show ?thesis by (simp only: True peel_order.simps; simp)
     qed
-    have tr: "reconstruct_from d i (Suc h) inner=?tr" by (simp only: reconstruct_from.simps Let_def if_P[OF True])
+    have tr: "reconstruct_from d i (Suc h) inner=?tr" by (simp only: reconstruct_from_eqs Let_def if_P[OF True])
     have pads: "stage_pads i (Suc h)=stage_pads (Suc i) h" by (simp only: stage_pads.simps True; simp)
     show ?thesis using ih U by (simp only: tr pads; blast)
   next
     case False
     have tr: "reconstruct_from d i (Suc h) inner=Reconstruct (active_set i) ?w (64*(2^Suc i*trials)) ?xs"
-      by (simp only: reconstruct_from.simps Let_def if_not_P[OF False])
+      by (simp only: reconstruct_from_eqs Let_def if_not_P[OF False])
     have count: "mset(requests(reconstruct_from d i (Suc h) inner))=
         mset(requests inner)+mset(map (\<lambda>B. (B,d)) (stage_pads i (Suc h)))"
       by (simp only: tr requests.simps pad_requests stage_pads.simps map_append map_map mset_append ih(3);
