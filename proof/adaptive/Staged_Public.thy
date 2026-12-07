@@ -180,4 +180,10 @@ proof -
   show "(\<exists>r. staged_public n A s=Some r) \<longleftrightarrow> word_input n A s" using ok fail by (cases "word_input n A s"; fastforce)
   show "staged_public n A s=Some r \<Longrightarrow> word_result n A s r" using ok fail by (cases "word_input n A s"; fastforce)
 qed
+text \<open>Keep executable regression evaluations outside the proof of the public result.\<close>
+ML_val \<open>
+  if null (Thm_Deps.all_oracles @{thms staged_public_correct}) then ()
+  else error "The public staged SSSP theorem depends on an oracle"
+\<close>
+
 end

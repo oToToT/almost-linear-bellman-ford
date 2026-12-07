@@ -78,7 +78,7 @@ proof -
     show ?thesis using arg_cong[OF idx, of "\<lambda>ws. sum_list (map G.vol ws)"]
       by (simp only: ys_def map_map comp_def)
   qed
-  have indices: "[0..<3::nat] = [0,1,2]" by eval
+  have indices: "[0..<3::nat] = [0,1,2]" by (simp add: numeral_eq_Suc)
   have ys: "sum_list ys \<le> 3 * G.vol X"
     unfolding masses using le[of 0] le[of 1] le[of 2] by (simp add: indices; linarith)
   have prices: "G.vol (?xs!i) / 8 \<le> heavy_credit u i" if "i<3" for i

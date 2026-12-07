@@ -48,7 +48,7 @@ proof -
     let ?bs="outer_pieces X u"
     let ?e="\<lambda>i::nat. if i=1 then d div 2 else d"
     let ?args="map (\<lambda>i. (?bs!i,?e i)) [0..<3]"
-    have indices: "[0..<3]=[0,1,2::nat]" by eval
+    have indices: "[0..<3]=[0,1,2::nat]" by (simp add: numeral_eq_Suc)
     have len: "length ?bs=3" by (simp add: outer_pieces_def Let_def split: prod.splits)
     have seq: "map ((!) ?bs) [0..<3]=?bs" using map_nth[of ?bs] by (simp only: len)
     have geo: "32*D\<le>d" by (simp add: scale)
