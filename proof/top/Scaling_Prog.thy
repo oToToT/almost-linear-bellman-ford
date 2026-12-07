@@ -397,6 +397,14 @@ definition scaling_loop where
      monadic_WHILEIT (\<lambda>_. True) scaling_cond (scale_step N st0 to0 eid0 st1 to1 eid1 mass L S ef et sw lmt M)
        (scales, False, pr, cst, ord, ix, mem, ban0, ban1, lab, seen, e)"
 
+definition scaling_test :: "nat \<Rightarrow> sstate \<Rightarrow> (bool, ecost) nrest" where
+  "scaling_test h = (\<lambda>(k, neg, _). MIf neg (RETURN False) (SPECc2 ''icmp_slt'' (<) h k))"
+
+definition scaling_until where
+  "scaling_until h N st0 to0 eid0 st1 to1 eid1 mass L S ef et sw lmt M scales pr cst ord ix mem ban0 ban1 lab seen e =
+     monadic_WHILEIT (\<lambda>_. True) (scaling_test h) (scale_step N st0 to0 eid0 st1 to1 eid1 mass L S ef et sw lmt M)
+       (scales, False, pr, cst, ord, ix, mem, ban0, ban1, lab, seen, e)"
+
 lemma emb'_weaken:
   "M \<le> SPECT (emb' Q T) \<Longrightarrow> (\<And>x. Q x \<Longrightarrow> Q' x \<and> T x \<le> T' x) \<Longrightarrow> M \<le> SPECT (emb' Q' T')"
   by (erule order.trans) (auto simp: emb'_def le_fun_def)
@@ -456,22 +464,6 @@ abbreviation "tw \<equiv> pot_ctx.twork mass S"
 
 definition SC :: nat where "SC = 26 * N + 23 * M + 21"
 
-definition sinv :: "sstate \<Rightarrow> bool" where
-  "sinv = (\<lambda>(k, neg, pr, cst, ord, ix, mem, ban0, ban1, lab, seen, e).
-     k \<le> scales \<and> ord = order \<and> mem = replicate N 0 \<and> ban0 = replicate N 0 \<and> ban1 = replicate N 0
-     \<and> length cst = M \<and> length pr = N \<and> sok (ix, (lab, seen, e))
-     \<and> (\<exists>ts. (\<not> neg \<longrightarrow> red_ok k pr \<and> pbound (scales - k) pr
-              \<and> scaling = (case sloop (rev [0..<k]) pr (ix, (lab, seen, e)) of (r, ts') \<Rightarrow> (r, ts @ ts')))
-          \<and> (neg \<longrightarrow> scaling = (SNeg, ts))))"
-
-definition spot :: "sstate \<Rightarrow> nat" where
-  "spot = (\<lambda>(k, neg, pr, cst, ord, ix, mem, ban0, ban1, lab, seen, e).
-     e + (if neg then 0 else SC * k + sum_list (map tw (snd (sloop (rev [0..<k]) pr (ix, (lab, seen, e)))))))"
-
-lemma spot_simp: "spot (k, neg, pr, cst, ord, ix, mem, ban0, ban1, lab, seen, e)
-    = e + (if neg then 0 else SC * k + sum_list (map tw (snd (sloop (rev [0..<k]) pr (ix, (lab, seen, e))))))"
-  by (simp add: spot_def)
-
 lemma pbound_wide: "pbound t pr \<Longrightarrow> t \<le> 127 \<Longrightarrow> v < N \<Longrightarrow> \<bar>2 * pr ! v\<bar> \<le> 2 ^ 250"
 proof -
   assume b: "pbound t pr" and t: "t \<le> 127" and v: "v < N"
@@ -485,8 +477,29 @@ proof -
   then show ?thesis using p by (simp add: abs_le_iff)
 qed
 
+context fixes cut :: nat
+begin
+
+definition interval_run where "interval_run = sloop (rev [cut..<scales]) (replicate N 0) state0"
+
+definition sinv :: "sstate \<Rightarrow> bool" where
+  "sinv = (\<lambda>(k, neg, pr, cst, ord, ix, mem, ban0, ban1, lab, seen, e).
+     cut \<le> k \<and> k \<le> scales \<and> ord = order \<and> mem = replicate N 0 \<and> ban0 = replicate N 0 \<and> ban1 = replicate N 0
+     \<and> length cst = M \<and> length pr = N \<and> sok (ix, (lab, seen, e))
+     \<and> (\<exists>ts. (\<not> neg \<longrightarrow> red_ok k pr \<and> pbound (scales - k) pr
+              \<and> interval_run = (case sloop (rev [cut..<k]) pr (ix, (lab, seen, e)) of (r, ts') \<Rightarrow> (r, ts @ ts')))
+          \<and> (neg \<longrightarrow> interval_run = (SNeg, ts))))"
+
+definition spot :: "sstate \<Rightarrow> nat" where
+  "spot = (\<lambda>(k, neg, pr, cst, ord, ix, mem, ban0, ban1, lab, seen, e).
+     e + (if neg then 0 else SC * (k-cut) + sum_list (map tw (snd (sloop (rev [cut..<k]) pr (ix, (lab, seen, e)))))))"
+
+lemma spot_simp: "spot (k, neg, pr, cst, ord, ix, mem, ban0, ban1, lab, seen, e)
+    = e + (if neg then 0 else SC * (k-cut) + sum_list (map tw (snd (sloop (rev [cut..<k]) pr (ix, (lab, seen, e))))))"
+  by (simp add: spot_def)
+
 lemma scale_step_correct:
-  assumes I: "sinv s" and g: "\<not> fst (snd s) \<and> 0 < fst s"
+  assumes I: "sinv s" and g: "\<not> fst (snd s) \<and> cut < fst s"
   shows "scale_step N st0 to0 eid0 st1 to1 eid1 mass L S ef et sw limit M s
     \<le> SPECT (emb' (\<lambda>s'. sinv s' \<and> spot s' + (1 + 2) \<le> spot s) (\<lambda>s'. ecredits (spot s - spot s' - (1 + 2))))"
 proof -
@@ -494,9 +507,11 @@ proof -
     by (rule that[of "fst s" "fst (snd s)" "fst (snd (snd s))" "fst (snd (snd (snd s)))" "fst (snd (snd (snd (snd s))))" "fst (snd (snd (snd (snd (snd s)))))" "fst (snd (snd (snd (snd (snd (snd s))))))" "fst (snd (snd (snd (snd (snd (snd (snd s)))))))" "fst (snd (snd (snd (snd (snd (snd (snd (snd s))))))))" "fst (snd (snd (snd (snd (snd (snd (snd (snd (snd s)))))))))" "fst (snd (snd (snd (snd (snd (snd (snd (snd (snd (snd s))))))))))" "snd (snd (snd (snd (snd (snd (snd (snd (snd (snd (snd s))))))))))"]) simp
   obtain ts where I': "k \<le> scales" "ord = order" "mem = replicate N 0" "ban0 = replicate N 0" "ban1 = replicate N 0"
     "length cst = M" "length pr = N" "sok (ix, (lab, seen, e))" "red_ok k pr" "pbound (scales - k) pr"
-    "scaling = (case sloop (rev [0..<k]) pr (ix, (lab, seen, e)) of (r, ts') \<Rightarrow> (r, ts @ ts'))"
+    "interval_run = (case sloop (rev [cut..<k]) pr (ix, (lab, seen, e)) of (r, ts') \<Rightarrow> (r, ts @ ts'))"
     using I g unfolding s sinv_def prod.case by auto
   obtain j where kj: "k = Suc j" using g s by (cases k) auto
+  have cj: "cut \<le> j" using g s kj by simp
+  have diff: "k-cut=Suc (j-cut)" using kj cj by arith
   let ?s = "(ix, (lab, seen, e))" and ?pr2 = "map (\<lambda>p. 2 * p) pr"
   let ?c = "costs j ?pr2"
   have cl: "\<forall>i<M. - 2 \<le> ?c ! i" by (rule costs_low[OF I'(9)[unfolded kj] I'(7)])
@@ -507,9 +522,9 @@ proof -
     using P.potential_correct[OF pre] by blast
   have pres: "P.pres order (4 * N) ix (lab, seen, e) = (r, t, s')" using pc(1) by (simp add: P.pres_def)
   have nb: "\<not> (\<exists>i<M. ?c ! i < - 2)" using cl by force
-  have sl: "sloop (rev [0..<k]) pr ?s = (case r of NegCycle \<Rightarrow> (SNeg, [t])
-      | Return corr \<Rightarrow> (case sloop (rev [0..<j]) (add_corr ?pr2 corr) s' of (r', ts') \<Rightarrow> (r', t # ts')))"
-    using pc(1) nb unfolding kj by (cases r) (auto simp: Let_def)
+  have sl: "sloop (rev [cut..<k]) pr ?s = (case r of NegCycle \<Rightarrow> (SNeg, [t])
+      | Return corr \<Rightarrow> (case sloop (rev [cut..<j]) (add_corr ?pr2 corr) s' of (r', ts') \<Rightarrow> (r', t # ts')))"
+    using pc(1) nb cj unfolding kj by (cases r) (auto simp: Let_def)
   have po: "split_ctx.marks_ok N (snd s')" "length (fst s') = N"
     "\<And>corr. r = Return corr \<Longrightarrow> P.labels_ok order corr" using pc(2) by (simp_all add: P.post_def)
   have Nm: "N < max_snat 64" "M < max_snat 64" using sizes M_le by (simp_all add: max_snat_def)
@@ -597,7 +612,7 @@ proof -
   qed
   have lpr2: "length ?pr2 = N" using I'(7) by simp
   have nf: "\<not> neg" using g s by simp
-  have spotS: "spot s = e + SC * k + sum_list (map tw (snd (sloop (rev [0..<k]) pr ?s)))"
+  have spotS: "spot s = e + SC * (k-cut) + sum_list (map tw (snd (sloop (rev [cut..<k]) pr ?s)))"
     using nf by (simp add: s spot_def)
   have NR: "sinv (j, False, add_corr ?pr2 corr, ?c, order, ix', replicate N 0, replicate N 0, replicate N 0, lab', seen', e')
       \<and> spot (j, False, add_corr ?pr2 corr, ?c, order, ix', replicate N 0, replicate N 0, replicate N 0, lab', seen', e')
@@ -610,20 +625,20 @@ proof -
       using lo by (simp_all add: P.labels_ok_def len_order)
     note SO = step_ok[OF I'(10) lc]
     have ps: "Suc (scales - k) = scales - j" using I'(1) kj by simp
-    have sl': "sloop (rev [0..<k]) pr ?s = (case sloop (rev [0..<j]) (add_corr ?pr2 corr) s' of (r', ts') \<Rightarrow> (r', t # ts'))"
+    have sl': "sloop (rev [cut..<k]) pr ?s = (case sloop (rev [cut..<j]) (add_corr ?pr2 corr) s' of (r', ts') \<Rightarrow> (r', t # ts'))"
       using sl rc by simp
     have so': "sok (ix', (lab', seen', e'))" using po(1,2) ss by (simp add: sok_def)
     have la: "length (add_corr ?pr2 corr) = N" by (rule add_corr_nth(1)[OF lpr2])
     have lcst: "length ?c = M" by (simp add: len_costs M_def)
     have inv: "sinv (j, False, add_corr ?pr2 corr, ?c, order, ix', replicate N 0, replicate N 0, replicate N 0, lab', seen', e')"
       unfolding sinv_def prod.case
-      using I'(1,11) kj SO ps sl' so' la lcst ss
+      using I'(1,11) kj cj SO ps sl' so' la lcst ss
       by (intro conjI exI[of _ "ts @ [t]"]) (auto split: prod.splits)
     have pt: "spot (j, False, add_corr ?pr2 corr, ?c, order, ix', replicate N 0, replicate N 0, replicate N 0, lab', seen', e')
           + e + tw t + SC = spot s + e'"
     proof -
-      obtain r' ts' where sq: "sloop (rev [0..<j]) (add_corr ?pr2 corr) s' = (r', ts')" by (cases "sloop (rev [0..<j]) (add_corr ?pr2 corr) s'")
-      show ?thesis unfolding spotS spot_simp sl' ss[symmetric] sq using kj by (simp add: algebra_simps)
+      obtain r' ts' where sq: "sloop (rev [cut..<j]) (add_corr ?pr2 corr) s' = (r', ts')" by (cases "sloop (rev [cut..<j]) (add_corr ?pr2 corr) s'")
+      show ?thesis unfolding spotS spot_simp sl' ss[symmetric] sq using diff by (simp add: algebra_simps)
     qed
     show ?thesis using inv pt by blast
   qed
@@ -632,16 +647,16 @@ proof -
           + e + tw t + SC \<le> spot s + e'"
     if rc: "r = NegCycle" and ss: "s' = (ix', (lab', seen', e'))" for ix' lab' seen' e'
   proof -
-    have sl': "sloop (rev [0..<k]) pr ?s = (SNeg, [t])" using sl rc by simp
+    have sl': "sloop (rev [cut..<k]) pr ?s = (SNeg, [t])" using sl rc by simp
     have so': "sok (ix', (lab', seen', e'))" using po(1,2) ss by (simp add: sok_def)
     have lcst: "length ?c = M" by (simp add: len_costs M_def)
     have inv: "sinv (j, True, ?pr2, ?c, order, ix', replicate N 0, replicate N 0, replicate N 0, lab', seen', e')"
       unfolding sinv_def prod.case
-      using I'(1,11) kj sl' so' lpr2 lcst
+      using I'(1,11) kj cj sl' so' lpr2 lcst
       by (intro conjI exI[of _ "ts @ [t]"]) auto
     have pt: "spot (j, True, ?pr2, ?c, order, ix', replicate N 0, replicate N 0, replicate N 0, lab', seen', e')
           + e + tw t + SC \<le> spot s + e'"
-      unfolding spotS spot_simp sl' using kj by simp
+      unfolding spotS spot_simp sl' diff by simp
     show ?thesis using inv pt by blast
   qed
   show ?thesis
@@ -694,18 +709,69 @@ proof -
 qed
 
 
-lemma scaling_cond_spec: "scaling_cond st \<le> SPECT [(\<not> fst (snd st) \<and> 0 < fst st) \<mapsto>
+lemma scaling_test_spec: "scaling_test cut st \<le> SPECT [(\<not> fst (snd st) \<and> cut < fst st) \<mapsto>
     lift_acost (Abstract_Cost.cost ''if'' 1 + Abstract_Cost.cost ''icmp_slt'' 1)]"
 proof -
   obtain k neg rest where st: "st = (k, neg, rest)" by (cases st) auto
   show ?thesis
-    unfolding st scaling_cond_def prod.case SPECc2_def SPECT_single_emb
+    unfolding st scaling_test_def prod.case SPECc2_def SPECT_single_emb
     apply (rule gwp_specifies_I)
     apply (refine_vcg \<open>-\<close>)
     apply (all \<open>rule emb_leI\<close>)
     apply (all \<open>(simp; fail)?\<close>)
     by (simp_all add: lift_acost_propagate lift_acost_cost; sc_solve; simp add: one_enat_def)+
 qed
+
+theorem scaling_until_correct:
+  assumes room: "cut \<le> scales" and cst: "length cst = M"
+  defines "B \<equiv> SC * (scales-cut) + sum_list (map tw (snd interval_run))"
+  shows "scaling_until cut N st0 to0 eid0 st1 to1 eid1 mass L S ef et sw limit M scales (replicate N 0) cst order
+      (replicate N 0) (replicate N 0) (replicate N 0) (replicate N 0) (replicate N 0) (replicate N 0) 0
+    \<le> SPECT (emb' (\<lambda>(k, neg, pr, cst', ord, ix, mem, ban0, ban1, lab, seen, e).
+        (neg \<longleftrightarrow> fst interval_run = SNeg) \<and> (\<not> neg \<longrightarrow> fst interval_run = SPrice pr) \<and> ord = order \<and> e \<le> B)
+      (\<lambda>(k, neg, pr, cst', ord, ix, mem, ban0, ban1, lab, seen, e). ecredits (B + (1 + 2) - e)))"
+proof -
+  let ?s0 = "(scales, False, replicate N (0::int), cst, order, replicate N 0, replicate N 0, replicate N 0, replicate N 0,
+    replicate N (0::int), replicate N 0, 0::nat)"
+  have I0: "sinv ?s0"
+    unfolding sinv_def prod.case using room cst red0 sok0
+    by (intro conjI exI[of _ "[]"]) (auto simp: pbound_def state0_def interval_run_def split: prod.splits)
+  have P0: "spot ?s0 = B" by (simp add: spot_simp B_def interval_run_def state0_def)
+  have Cc: "Abstract_Cost.cost ''if'' 1 + Abstract_Cost.cost ''icmp_slt'' 1 \<le> credits 1"
+    by (auto simp: Abstract_Cost.cost_def credits_def less_eq_acost_def zero_acost_def llvm_currencies_def plus_acost_alt)
+  note W = while_credits[where I=sinv and P=spot and g="\<lambda>st. \<not> fst (snd st) \<and> cut < fst st", OF I0 scaling_test_spec Cc
+      scale_step_correct]
+  show ?thesis
+    unfolding scaling_until_def
+  proof (rule emb'_weaken[OF W])
+    fix st assume Q: "sinv st \<and> \<not> (\<not> fst (snd st) \<and> cut < fst st) \<and> spot st \<le> spot ?s0"
+    obtain k neg pr cst' ord ix mem ban0 ban1 lab seen e where st: "st = (k, neg, pr, cst', ord, ix, mem, ban0, ban1, lab, seen, e)"
+      by (rule that[of "fst st" "fst (snd st)" "fst (snd (snd st))" "fst (snd (snd (snd st)))" "fst (snd (snd (snd (snd st))))" "fst (snd (snd (snd (snd (snd st)))))" "fst (snd (snd (snd (snd (snd (snd st))))))" "fst (snd (snd (snd (snd (snd (snd (snd st)))))))" "fst (snd (snd (snd (snd (snd (snd (snd (snd st))))))))" "fst (snd (snd (snd (snd (snd (snd (snd (snd (snd st)))))))))" "fst (snd (snd (snd (snd (snd (snd (snd (snd (snd (snd st))))))))))" "snd (snd (snd (snd (snd (snd (snd (snd (snd (snd (snd st))))))))))"]) simp
+    obtain ts where I': "ord = order"
+      "\<not> neg \<longrightarrow> red_ok k pr \<and> pbound (scales - k) pr
+         \<and> interval_run = (case sloop (rev [cut..<k]) pr (ix, (lab, seen, e)) of (r, ts') \<Rightarrow> (r, ts @ ts'))"
+      "neg \<longrightarrow> interval_run = (SNeg, ts)"
+      using Q unfolding st sinv_def prod.case by blast
+    have stop: "neg \<or> k = cut" using Q unfolding st sinv_def by auto
+    have eB: "e \<le> B" using Q P0 st by (simp add: spot_simp)
+    have res: "(neg \<longleftrightarrow> fst interval_run = SNeg) \<and> (\<not> neg \<longrightarrow> fst interval_run = SPrice pr)"
+    proof (cases neg)
+      case True then show ?thesis using I'(3) by simp
+    next
+      case False
+      then have "k = cut" using stop by simp
+      then show ?thesis using I'(2) False by simp
+    qed
+    show "(case st of (k, neg, pr, cst', ord, ix, mem, ban0, ban1, lab, seen, e) \<Rightarrow>
+          (neg \<longleftrightarrow> fst interval_run = SNeg) \<and> (\<not> neg \<longrightarrow> fst interval_run = SPrice pr) \<and> ord = order \<and> e \<le> B)
+        \<and> ecredits (spot ?s0 - spot st + (1 + 2))
+          \<le> (case st of (k, neg, pr, cst', ord, ix, mem, ban0, ban1, lab, seen, e) \<Rightarrow> ecredits (B + (1 + 2) - e))"
+      using res I'(1) eB P0 st by (auto intro!: ecredits_mono simp: spot_simp)
+  qed
+qed
+
+
+end
 
 theorem scaling_loop_correct:
   assumes cst: "length cst = M"
@@ -715,46 +781,9 @@ theorem scaling_loop_correct:
     \<le> SPECT (emb' (\<lambda>(k, neg, pr, cst', ord, ix, mem, ban0, ban1, lab, seen, e).
         (neg \<longleftrightarrow> fst scaling = SNeg) \<and> (\<not> neg \<longrightarrow> fst scaling = SPrice pr) \<and> ord = order \<and> e \<le> B)
       (\<lambda>(k, neg, pr, cst', ord, ix, mem, ban0, ban1, lab, seen, e). ecredits (B + (1 + 2) - e)))"
-proof -
-  let ?s0 = "(scales, False, replicate N (0::int), cst, order, replicate N 0, replicate N 0, replicate N 0, replicate N 0,
-    replicate N (0::int), replicate N 0, 0::nat)"
-  have I0: "sinv ?s0"
-    unfolding sinv_def prod.case using cst red0 sok0
-    by (intro conjI exI[of _ "[]"]) (auto simp: pbound_def state0_def scaling_def split: prod.splits)
-  have P0: "spot ?s0 = B" by (simp add: spot_simp B_def scaling_def state0_def)
-  have Cc: "Abstract_Cost.cost ''if'' 1 + Abstract_Cost.cost ''icmp_slt'' 1 \<le> credits 1"
-    by (auto simp: Abstract_Cost.cost_def credits_def less_eq_acost_def zero_acost_def llvm_currencies_def plus_acost_alt)
-  note W = while_credits[where I=sinv and P=spot and g="\<lambda>st. \<not> fst (snd st) \<and> 0 < fst st", OF I0 scaling_cond_spec Cc
-      scale_step_correct]
-  show ?thesis
-    unfolding scaling_loop_def
-  proof (rule emb'_weaken[OF W])
-    fix st assume Q: "sinv st \<and> \<not> (\<not> fst (snd st) \<and> 0 < fst st) \<and> spot st \<le> spot ?s0"
-    obtain k neg pr cst' ord ix mem ban0 ban1 lab seen e where st: "st = (k, neg, pr, cst', ord, ix, mem, ban0, ban1, lab, seen, e)"
-      by (rule that[of "fst st" "fst (snd st)" "fst (snd (snd st))" "fst (snd (snd (snd st)))" "fst (snd (snd (snd (snd st))))" "fst (snd (snd (snd (snd (snd st)))))" "fst (snd (snd (snd (snd (snd (snd st))))))" "fst (snd (snd (snd (snd (snd (snd (snd st)))))))" "fst (snd (snd (snd (snd (snd (snd (snd (snd st))))))))" "fst (snd (snd (snd (snd (snd (snd (snd (snd (snd st)))))))))" "fst (snd (snd (snd (snd (snd (snd (snd (snd (snd (snd st))))))))))" "snd (snd (snd (snd (snd (snd (snd (snd (snd (snd (snd st))))))))))"]) simp
-    obtain ts where I': "ord = order"
-      "\<not> neg \<longrightarrow> red_ok k pr \<and> pbound (scales - k) pr
-         \<and> scaling = (case sloop (rev [0..<k]) pr (ix, (lab, seen, e)) of (r, ts') \<Rightarrow> (r, ts @ ts'))"
-      "neg \<longrightarrow> scaling = (SNeg, ts)"
-      using Q unfolding st sinv_def prod.case by blast
-    have stop: "neg \<or> k = 0" using Q st by auto
-    have eB: "e \<le> B" using Q P0 st by (simp add: spot_simp)
-    have res: "(neg \<longleftrightarrow> fst scaling = SNeg) \<and> (\<not> neg \<longrightarrow> fst scaling = SPrice pr)"
-    proof (cases neg)
-      case True then show ?thesis using I'(3) by simp
-    next
-      case False
-      then have "k = 0" using stop by simp
-      then show ?thesis using I'(2) False by simp
-    qed
-    show "(case st of (k, neg, pr, cst', ord, ix, mem, ban0, ban1, lab, seen, e) \<Rightarrow>
-          (neg \<longleftrightarrow> fst scaling = SNeg) \<and> (\<not> neg \<longrightarrow> fst scaling = SPrice pr) \<and> ord = order \<and> e \<le> B)
-        \<and> ecredits (spot ?s0 - spot st + (1 + 2))
-          \<le> (case st of (k, neg, pr, cst', ord, ix, mem, ban0, ban1, lab, seen, e) \<Rightarrow> ecredits (B + (1 + 2) - e))"
-      using res I'(1) eB P0 st by (auto intro!: ecredits_mono simp: spot_simp)
-  qed
-qed
-
+  using scaling_until_correct[where cut=0, OF zero_le cst]
+  by (simp only: scaling_until_def scaling_loop_def scaling_test_def scaling_cond_def
+      interval_run_def scaling_def B_def diff_zero)
 
 text \<open>The work of the potentials over all scales is almost linear in the size of the graph.\<close>
 
@@ -824,6 +853,17 @@ sepref_def scaling_loop_impl is "uncurry25 scaling_loop"
     \<rightarrow>\<^sub>a vid_assn \<times>\<^sub>a bool1_assn \<times>\<^sub>a wide_buf \<times>\<^sub>a light_kbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_vbuf
       \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_kbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a vid_assn"
   unfolding scaling_loop_def scale_step_def scaling_cond_def potential_call_def
+  apply (annot_snat_const "TYPE(64)") by sepref
+
+sepref_def scaling_until_impl is "uncurry (uncurry25 scaling_until)"
+  :: "vid_assn\<^sup>k *\<^sub>a vid_assn\<^sup>k *\<^sub>a light_vbuf\<^sup>k *\<^sub>a light_vbuf\<^sup>k *\<^sub>a light_vbuf\<^sup>k *\<^sub>a light_vbuf\<^sup>k *\<^sub>a light_vbuf\<^sup>k
+    *\<^sub>a light_vbuf\<^sup>k *\<^sub>a light_vbuf\<^sup>k *\<^sub>a vid_assn\<^sup>k *\<^sub>a vid_assn\<^sup>k *\<^sub>a light_vbuf\<^sup>k *\<^sub>a light_vbuf\<^sup>k
+    *\<^sub>a wide_buf\<^sup>k *\<^sub>a wide_assn\<^sup>k *\<^sub>a vid_assn\<^sup>k *\<^sub>a vid_assn\<^sup>k *\<^sub>a wide_buf\<^sup>d *\<^sub>a light_kbuf\<^sup>d
+    *\<^sub>a light_vbuf\<^sup>d *\<^sub>a light_vbuf\<^sup>d *\<^sub>a light_vbuf\<^sup>d *\<^sub>a light_vbuf\<^sup>d *\<^sub>a light_vbuf\<^sup>d
+    *\<^sub>a light_kbuf\<^sup>d *\<^sub>a light_vbuf\<^sup>d *\<^sub>a vid_assn\<^sup>k
+    \<rightarrow>\<^sub>a vid_assn \<times>\<^sub>a bool1_assn \<times>\<^sub>a wide_buf \<times>\<^sub>a light_kbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_vbuf
+      \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_kbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a vid_assn"
+  unfolding scaling_until_def scale_step_def scaling_test_def potential_call_def
   apply (annot_snat_const "TYPE(64)") by sepref
 
 end
