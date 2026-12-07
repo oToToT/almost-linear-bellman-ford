@@ -50,8 +50,21 @@ definition compact_run where
          (st1,ii,to1) = packed_adjacency N et ef
      in scaling_graph.compact_solve N st0 to0 oi st1 to1 ii ef et (weights cs) ord)"
 
+definition compact_run_with where
+  "compact_run_with core N cs ord =
+    (let ef = tails cs; et = targets cs;
+         (st0,oi,to0) = packed_adjacency N ef et;
+         (st1,ii,to1) = packed_adjacency N et ef
+     in core N st0 to0 oi st1 to1 ii ef et (weights cs) ord)"
+
 context input_graph
 begin
+
+definition solve_compacted_with where
+  "solve_compacted_with core = (case dfs of None \<Rightarrow> None | Some (_,seen,ord) \<Rightarrow>
+    let ns = rev seen; cs = records ns in
+    map_option (Pair ns)
+       (compact_run_with core (length ns) cs (map (compact_id ns) ord)))"
 
 definition solve_compacted where
   "solve_compacted = (case dfs of None \<Rightarrow> None | Some (_,seen,ord) \<Rightarrow>
@@ -69,9 +82,14 @@ definition compact_fits where
   "compact_fits \<longleftrightarrow> (case dfs of None \<Rightarrow> False | Some (_,seen,_) \<Rightarrow>
        length seen < 2^62 \<and> Suc (length (records (rev seen))) < 2^62)"
 
-lemma solve_compacted_correct:
+lemma solve_compacted_with_correct:
   assumes fits: compact_fits
-  shows "\<exists>ns A r. solve_compacted = Some (ns,r) \<and> compact_graph n es source ns A
+    and core: "\<And>N st to ids rst rto rids ef et w ord.
+      scaling_graph N st to ids rst rto rids ef et w ord \<Longrightarrow>
+      (\<And>v. v<N \<Longrightarrow> reachable (arcs N st to (scaling_graph.w0 to ids w)) 0 v) \<Longrightarrow>
+      \<exists>r. f N st to ids rst rto rids ef et w ord = Some r \<and>
+        sssp_correct N (arcs N st to (scaling_graph.w0 to ids w)) 0 r"
+  shows "\<exists>ns A r. solve_compacted_with f = Some (ns,r) \<and> compact_graph n es source ns A
                   \<and> sssp_correct (length ns) A 0 r"
 proof -
   obtain seen ord where dfs: "dfs = Some ([],seen,ord)" and I: "dfs_inv ([],seen,ord)"
@@ -170,11 +188,31 @@ proof -
   have rep: "compact_graph n es source ?ns S.W"
     unfolding compact_graph_def W using C.compact_graph_axioms unfolding compact_graph_def .
   interpret G: compact_graph n es source ?ns S.W by (rule rep)
-  obtain r where run: "S.compact_solve = Some r" and correct: "sssp_correct ?N S.W 0 r"
-    using S.compact_solve_correct[OF G.all_compact_reachable] by blast
-  have "solve_compacted = Some (?ns,r)" unfolding solve_compacted_def dfs compact_run_def packed_adjacency_def
+  obtain r where run: "f ?N F.st F.dest F.ids B.st B.dest B.ids ?ef ?et ?w ?ord = Some r"
+    and correct: "sssp_correct ?N S.W 0 r"
+    using core[OF S.scaling_graph_axioms] G.all_compact_reachable by blast
+  have "solve_compacted_with f = Some (?ns,r)"
+    unfolding solve_compacted_with_def dfs compact_run_with_def packed_adjacency_def
     using run by (simp only: prod.case option.case Let_def option.map)
   then show ?thesis using rep correct by blast
+qed
+
+lemma solve_compacted_correct:
+  assumes fits: compact_fits
+  shows "\<exists>ns A r. solve_compacted = Some (ns,r) \<and> compact_graph n es source ns A
+                  \<and> sssp_correct (length ns) A 0 r"
+proof -
+  have eq: "solve_compacted = solve_compacted_with scaling_graph.compact_solve"
+    by (simp only: solve_compacted_def solve_compacted_with_def compact_run_def compact_run_with_def)
+  show ?thesis unfolding eq
+  proof (rule solve_compacted_with_correct[OF fits])
+    fix N st to ids rst rto rids ef et w ord
+    assume graph: "scaling_graph N st to ids rst rto rids ef et w ord"
+    interpret S: scaling_graph N st to ids rst rto rids ef et w ord by (rule graph)
+    assume reach: "\<And>v. v<N \<Longrightarrow> reachable (arcs N st to (scaling_graph.w0 to ids w)) 0 v"
+    show "\<exists>r. S.compact_solve=Some r \<and> sssp_correct N (arcs N st to (scaling_graph.w0 to ids w)) 0 r"
+      by (rule S.compact_solve_correct[OF reach])
+  qed
 qed
 
 theorem solve_correct:

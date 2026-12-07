@@ -152,6 +152,23 @@ proof -
     by (auto simp only: result_def fst_conv split: if_splits option.splits)
 qed
 
+lemma final_lengths:
+  assumes got: "fst result=Some p"
+    and arc: "(u,v,z)\<in>set (map (residue_graph.tilt p a) es)"
+  shows "0\<le>z"
+proof -
+  interpret R: residue_graph es n T p a g by (rule residue_model)
+  have red: "S.red 0 p" using result_spec got by simp
+  have f: "0\<le>z" if "(u,v,z)\<in>set R.rs" for u v z
+  proof (rule tilted_nonnegative[OF _ that])
+    fix i j x assume arc: "(i,j,x)\<in>set es"
+    have eq: "x=w i j" using arcs[OF arc] by blast
+    have "(i,j)\<in>E" using arc eq by simp
+    then show "0\<le>a*x+2+p i-p j" using red eq by (auto simp: S.red_def mult.commute)
+  qed
+  show ?thesis by (rule f[OF arc])
+qed
+
 text \<open>The final nonnegative SSSP may be any correct implementation. The
   first conclusion also covers an early failure of the correction loop.\<close>
 theorem original_distances:
@@ -164,15 +181,7 @@ proof -
   show "fst result=None \<Longrightarrow> reachable_negative_cycle es s" using result_spec by auto
   assume got: "fst result=Some p"
   interpret R: residue_graph es n T p a g by (rule residue_model)
-  have red: "S.red 0 p" using result_spec got by simp
-  have f: "0\<le>z" if "(u,v,z)\<in>set R.rs" for u v z
-  proof (rule tilted_nonnegative[OF _ that])
-    fix i j x assume arc: "(i,j,x)\<in>set es"
-    have eq: "x=w i j" using arcs[OF arc] by blast
-    have "(i,j)\<in>E" using arc eq by simp
-    then show "0\<le>a*x+2+p i-p j" using red eq by (auto simp: S.red_def mult.commute)
-  qed
-  have nonneg: "\<And>u v z. (u,v,z)\<in>set R.rs \<Longrightarrow> 0\<le>z" using f by blast
+  have nonneg: "\<And>u v z. (u,v,z)\<in>set R.rs \<Longrightarrow> 0\<le>z" by (rule final_lengths[OF got])
   have reach_iff: "reachable R.rs s v \<longleftrightarrow> reachable es s v" for v
   proof
     assume "reachable R.rs s v"

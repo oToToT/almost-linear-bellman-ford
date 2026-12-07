@@ -86,6 +86,12 @@ struct Wide {
     }
     return out;
   }
+  // Greatest value at most *this with the specified low bits.
+  Wide round_down_residue(std::uint64_t residue, std::uint64_t mask) const {
+    Wide excess;
+    excess.limb[0] = (limb[0] - residue) & mask;
+    return *this - excess;
+  }
   Weight narrow() const {
     if (*this < Wide(INT64_MIN) || Wide(INT64_MAX) < *this)
       throw std::overflow_error("shortest distance exceeds int64");
@@ -667,31 +673,25 @@ public:
   }
 #endif
 
-  // Tree-walk sums give the only possible residues after fixing the source.
-  // Unsigned wrap preserves every low bit. An odd discrepancy rules out even
-  // parity, so on ordinary inputs the traversal can stop immediately.
+  // Compact vertices are numbered on discovery, and edges are grouped by
+  // tail. Each non-source row therefore has an incoming discovery edge from
+  // an earlier row. Its representative is fixed before we scan its edges.
   unsigned residue_bits(unsigned cap, std::vector<std::uint64_t> &sums) const {
-    const auto n = g.order.size();
-    sums.resize(n);
-    std::vector<bool> discovered(n);
-    Vertices pending{0};
-    discovered[0] = true;
+    sums.assign(g.order.size(), 0);
+    std::vector<bool> assigned(sums.size());
+    assigned[0] = true;
     unsigned h = cap;
     auto mask = h == std::numeric_limits<std::uint64_t>::digits ? UINT64_MAX : (UINT64_C(1) << h) - 1;
-    while (!pending.empty()) {
-      const V u = pending.back();
-      pending.pop_back();
-      for (auto [v, id] : g.adj[0][u]) {
-        const auto candidate = sums[u] + static_cast<std::uint64_t>(g.edges[id].weight);
-        if (!discovered[v]) {
-          discovered[v] = true;
-          sums[v] = candidate;
-          pending.push_back(v);
-        } else {
-          while ((candidate ^ sums[v]) & mask) {
-            mask >>= 1;
-            if (--h == 0) return 0;
-          }
+    for (const auto &e : g.edges) {
+      assigned[e.from] = true;
+      const auto candidate = sums[e.from] + static_cast<std::uint64_t>(e.weight);
+      if (!assigned[e.to]) {
+        assigned[e.to] = true;
+        sums[e.to] = candidate;
+      } else {
+        while ((candidate ^ sums[e.to]) & mask) {
+          mask >>= 1;
+          if (--h == 0) return 0;
         }
       }
     }
@@ -758,12 +758,7 @@ public:
     }
     for (V v = 0; v < n; ++v) {
       auto rounded = (dist[v] + price[v] - price[0]).floor_shift(shift);
-      if (h) {
-        Wide residue;
-        residue.limb[0] = sums[v] & mask;
-        rounded = (rounded - residue).floor_shift(h).left(h) + residue;
-      }
-      dist[v] = rounded;
+      dist[v] = h ? rounded.round_down_residue(sums[v], mask) : rounded;
     }
     return dist;
   }
@@ -801,6 +796,18 @@ void verify_stages_for_testing() {
 }
 
 void verify_residue_scaling_for_testing() {
+  // Exercise limb boundaries too large to reach through an allocated graph.
+  for (unsigned h : {0U, 1U, 31U, 63U, 64U}) {
+    const auto mask = h == 64 ? UINT64_MAX : (UINT64_C(1) << h) - 1;
+    for (auto r : {UINT64_C(0), UINT64_C(1), UINT64_MAX}) {
+      Wide low;
+      low.limb[0] = r & mask;
+      for (Wide q : {Wide(INT64_MIN).left(3), Wide(-1), Wide(0), Wide(INT64_MAX).left(3)}) {
+        if (!(q.round_down_residue(r, mask) == (q - low).floor_shift(h).left(h) + low))
+          throw std::runtime_error("residue subtraction crossed a limb incorrectly");
+      }
+    }
+  }
   const V n = 65;
   const unsigned full = bits(n) + 1;
   for (unsigned h : {0U, 1U, 3U, full}) {

@@ -21,22 +21,12 @@ lemma dfs_events [simp]:
   "finishes (map Discover vs @ xs) = finishes xs"
   by (induction vs) auto
 
-locale input_graph =
+locale dfs_data =
   fixes n :: nat and es :: "arc list" and source :: nat
-  assumes wf: "wf_graph n es" and valid: "source < n"
 begin
 
 definition heads :: "nat \<Rightarrow> nat list" where
   "heads u = map (\<lambda>(_,v,_). v) (filter (\<lambda>(x,_,_). x = u) es)"
-
-lemma head_iff: "v \<in> set (heads u) \<longleftrightarrow> (\<exists>w. (u,v,w) \<in> set es)"
-  by (auto simp: heads_def image_iff split: prod.splits)
-
-lemma head_valid: "v \<in> set (heads u) \<Longrightarrow> v < n"
-  using wf unfolding head_iff wf_graph_def by fastforce
-
-lemma live_head: "reachable es x u \<Longrightarrow> v \<in> set (heads u) \<Longrightarrow> reachable es x v"
-  unfolding reachable_def head_iff using walk_snoc_arc by blast
 
 definition dfs_start :: dfs_state where
   "dfs_start = (map Discover (heads source) @ [Finish source], [source], [])"
@@ -47,6 +37,23 @@ fun dfs_step :: "dfs_state \<Rightarrow> dfs_state" where
       else (map Discover (heads v) @ Finish v # xs, v # seen, ord))"
 | "dfs_step (Finish v # xs, seen, ord) = (xs,seen,v # ord)"
 | "dfs_step ([],seen,ord) = ([],seen,ord)"
+
+definition dfs where "dfs = while_option (\<lambda>s. fst s \<noteq> []) dfs_step dfs_start"
+
+end
+
+locale input_graph = dfs_data +
+  assumes wf: "wf_graph n es" and valid: "source < n"
+begin
+
+lemma head_iff: "v \<in> set (heads u) \<longleftrightarrow> (\<exists>w. (u,v,w) \<in> set es)"
+  by (auto simp: heads_def image_iff split: prod.splits)
+
+lemma head_valid: "v \<in> set (heads u) \<Longrightarrow> v < n"
+  using wf unfolding head_iff wf_graph_def by fastforce
+
+lemma live_head: "reachable es x u \<Longrightarrow> v \<in> set (heads u) \<Longrightarrow> reachable es x v"
+  unfolding reachable_def head_iff using walk_snoc_arc by blast
 
 definition dfs_inv :: "dfs_state \<Rightarrow> bool" where
   "dfs_inv s \<longleftrightarrow> (case s of (xs,seen,ord) \<Rightarrow>
@@ -108,8 +115,6 @@ proof -
     qed
   qed
 qed
-
-definition dfs where "dfs = while_option (\<lambda>s. fst s \<noteq> []) dfs_step dfs_start"
 
 lemma dfs_final:
   obtains seen ord where "dfs = Some ([],seen,ord)" "dfs_inv ([],seen,ord)"

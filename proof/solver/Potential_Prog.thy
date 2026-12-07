@@ -1381,7 +1381,7 @@ proof -
     by unfold_locales (use csr0 csr1 mdeg mlen S L in auto)
   interpret Sp: split_graph N st0 to0 eid0 st1 to1 eid1 cst mass L S vs d E cw
     by unfold_locales (use E0 E1 E0' E1' vsN pr(1) Tl T1 in
-      \<open>auto simp: split_call.P_def[OF scl] split_call.T_def[OF scl] split_call.vol_def[OF scl]\<close>)
+      \<open>auto simp: split_ops.P_def split_ops.T_def split_ops.vol_def\<close>)
   have Sp_P: "Sp.P = set vs" by (simp add: Sp.P_def)
   have Sp_T: "Sp.T = lvol vs" by (simp add: Sp.T_def Sp.vol_def)
   obtain cover m1 where sp: "Sp.split (lab, seen, e) = (Some cover, m1)"

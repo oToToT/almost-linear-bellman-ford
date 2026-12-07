@@ -150,14 +150,7 @@ next
   show ?case unfolding kids.simps Let_def by (tactic \<open>Partial_Function.mono_tac @{context} 1\<close>)
 qed
 
-locale pot_ctx = split_ctx N st0 to0 eid0 st1 to1 eid1 cst mass L S
-  for N st0 to0 eid0 st1 to1 eid1 cst mass L S +
-  fixes E :: "(nat \<times> nat) set" and cw :: "nat \<Rightarrow> nat \<Rightarrow> int"
-  assumes E0: "\<And>x e. x < N \<Longrightarrow> e \<in> set (out_edges st0 x) \<Longrightarrow> (x, to0 ! e) \<in> E \<and> cst ! (eid0 ! e) = cw x (to0 ! e)"
-    and E1: "\<And>y e. y < N \<Longrightarrow> e \<in> set (out_edges st1 y) \<Longrightarrow> (to1 ! e, y) \<in> E \<and> cst ! (eid1 ! e) = cw (to1 ! e) y"
-    and E0': "\<And>x y. (x, y) \<in> E \<Longrightarrow> x < N \<and> (\<exists>e \<in> set (out_edges st0 x). to0 ! e = y)"
-    and E1': "\<And>x y. (x, y) \<in> E \<Longrightarrow> y < N \<and> (\<exists>e \<in> set (out_edges st1 y). to1 ! e = x)"
-    and lowc: "\<And>x y. (x, y) \<in> E \<Longrightarrow> -2 \<le> cw x y"
+locale potential_ops = split_data
 begin
 
 text \<open>\<open>region\<close> (line 195) as far as the index array goes.\<close>
@@ -222,7 +215,7 @@ partial_function (option) potential :: "nat list \<Rightarrow> nat \<Rightarrow>
        GNeg \<Rightarrow> Some (NegCycle, Call (set vs) d [], (ix, m))
      | GDone lab \<Rightarrow> Some (Return lab, Call (set vs) d [], (ix, m))
      | GMore \<Rightarrow> if n \<le> 16 \<or> d < 2 then Some (NegCycle, Call (set vs) d [], (ix, m)) else
-       (case split_call.split N st0 to0 eid0 st1 to1 eid1 cst mass L S vs d m of
+       (case split_ops.split N st0 to0 eid0 st1 to1 eid1 cst mass L S vs d m of
          (None, _) \<Rightarrow> None
        | (Some cover, m1) \<Rightarrow> Option.bind (kids potential d cover (ix, m1)) (\<lambda>(kr, ix2, m2).
            case kr of
@@ -231,6 +224,15 @@ partial_function (option) potential :: "nat list \<Rightarrow> nat \<Rightarrow>
                Some (merge_ctx.merge st0 to0 eid0 cst vs ix3 chs (128 * S), Call (set vs) d ts, (ix3, m2)))))"
 
 end
+
+locale pot_ctx = split_ctx N st0 to0 eid0 st1 to1 eid1 cst mass L S + potential_ops N st0 to0 eid0 st1 to1 eid1 cst mass L S
+  for N st0 to0 eid0 st1 to1 eid1 cst mass L S +
+  fixes E :: "(nat \<times> nat) set" and cw :: "nat \<Rightarrow> nat \<Rightarrow> int"
+  assumes E0: "\<And>x e. x < N \<Longrightarrow> e \<in> set (out_edges st0 x) \<Longrightarrow> (x, to0 ! e) \<in> E \<and> cst ! (eid0 ! e) = cw x (to0 ! e)"
+    and E1: "\<And>y e. y < N \<Longrightarrow> e \<in> set (out_edges st1 y) \<Longrightarrow> (to1 ! e, y) \<in> E \<and> cst ! (eid1 ! e) = cw (to1 ! e) y"
+    and E0': "\<And>x y. (x, y) \<in> E \<Longrightarrow> x < N \<and> (\<exists>e \<in> set (out_edges st0 x). to0 ! e = y)"
+    and E1': "\<And>x y. (x, y) \<in> E \<Longrightarrow> y < N \<and> (\<exists>e \<in> set (out_edges st1 y). to1 ! e = x)"
+    and lowc: "\<And>x y. (x, y) \<in> E \<Longrightarrow> -2 \<le> cw x y"
 
 text \<open>The facts about one piece: its vertices are distinct, and the index array points into it.\<close>
 
@@ -786,7 +788,7 @@ proof (induction "meas vs d0" arbitrary: vs d0 s rule: less_induct)
         by unfold_locales (use csr0 csr1 mdeg mlen S L in auto)
       interpret Sp: split_graph N st0 to0 eid0 st1 to1 eid1 cst mass L S vs d E cw
         by unfold_locales (use E0 E1 E0' E1' vsN pr(1) Tl T1 in
-          \<open>auto simp: split_call.P_def[OF scl] split_call.T_def[OF scl] split_call.vol_def[OF scl]\<close>)
+          \<open>auto simp: split_ops.P_def split_ops.T_def split_ops.vol_def\<close>)
       have Sp_P: "Sp.P = set vs" by (simp add: Sp.P_def)
       obtain cover m1 where sp: "Sp.split m = (Some cover, m1)"
         using Sp.split_some[OF pr(5) Sp.dvs Sp.PN Sp.Tl Sp.T1] by (cases "Sp.split m") auto

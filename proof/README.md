@@ -125,9 +125,9 @@ an instruction bound remains open. [Paper](../paper/paper.pdf)
 | Theories | What they prove |
 |---|---|
 | `adaptive/Adaptive_Driver`, `Adaptive_Frontier` | Both outcomes of the computed restart driver, including ambient searches, and the sizes, credits and potential of the actual recursive children. |
-| `adaptive/Word_Scaling` | The scale loop with no bound on word size, its correction contract, and a cost bound from local bills for visited nodes. |
-| `adaptive/Dyadic_Certificate`, `Residue_Scaling` | The largest accepted dyadic modulus, its scan count, negative-cycle preservation and exact signed distance recovery. |
-| `adaptive/Adaptive_SSSP` | The computed modulus equals the common modulus of source-walk differences. The scaling reduction gives the original distance specification given a restricted-correction solver. The direct Dijkstra case requires no corrections. |
+| `residue/Word_Scaling` | The scale loop with no bound on word size, its correction contract, and a cost bound from local bills for visited nodes. |
+| `residue/Dyadic_Certificate`, `Residue_Scaling` | The largest accepted dyadic modulus, its scan count, negative-cycle preservation and exact signed distance recovery. |
+| `residue/Adaptive_SSSP` | The computed modulus equals the common modulus of source-walk differences. The scaling reduction gives the original distance specification given a restricted-correction solver. The direct Dijkstra case requires no corrections. |
 | `adaptive/Adaptive_Work` | The per-parent cost of a discarded local attempt can be added throughout the recursion within the quadratic-logarithmic budget. |
 | `Shell_Limit` | A sequence of ball masses on which L(log₂ L − 3) shell tests fail. |
 | `Reconstruction_Potential`, `Staged_Merge` | The decrease of the split potential pays for merges at several widths (`product_tree_budget`). |
@@ -139,6 +139,30 @@ an instruction bound remains open. [Paper](../paper/paper.pdf)
 | `Staged_LLVM` | The generated merge applied to a padded cover (`padded_region_into_correct`). |
 | `Ordered_Cuts` | The cuts that one scan finds in a fixed vertex order (`scan_padded`). |
 
+## Executable residue solver
+
+Isabelle generates a complete Standard ML solver for the local constructor.
+Its public entry checks vertex IDs, signed 64-bit input weights and the edge
+count. It computes the endpoint modulus and every required correction, then
+returns distances, a reachable negative cycle, or signed output overflow.
+The public theorem covers every accepted edge list. The final heap on compact
+rows also has a separate correctness theorem over arbitrary integer weights.
+[Public proof](residue/Residue_Public.thy) · [Code generation](residue/Residue_Code.thy)
+
+From the repository root, regenerate the module and run the standalone
+Bellman–Ford comparison with a Standard ML implementation such as Poly/ML.
+
+```sh
+proof/build.sh ALBF_Residue
+poly --script tests/residue_sml.ML
+```
+
+The public entry is `Residue_SSSP.residue_sssp` in the generated module.
+Use `nat_of_integer` for nonnegative vertex IDs and `Int_of_integer` for
+weights. The signed-distance results can be read with `integer_of_int`.
+This export uses ML lists. The instruction bounds for the LLVM program use
+array representations. [Generated Standard ML](generated/residue_sssp.ML)
+
 ## Where to find things
 
 | Directory | Session | What it holds |
@@ -149,7 +173,8 @@ an instruction bound remains open. [Paper](../paper/paper.pdf)
 | `solver/` | `ALBF_Solver` | The split of a piece and the recursion, in LLVM. |
 | `top/` | `ALBF_Top` | The scaling loop, the solver on the compact graph with its total cost (`albf_solve_credits`), and the dense output. |
 | `entry/` | `ALBF_Entry` | The input checks, the two entry theorems and the export. |
-| `adaptive/` | `ALBF_Adaptive` | Word-independent scaling and adaptive accounting. |
+| `residue/` | `ALBF_Residue` | Streamed certificates, shortened local corrections, signed heap recovery and the public Standard ML export. |
+| `adaptive/` | `ALBF_Adaptive` | The computed staged plan, recursive budgets and adaptive accounting. |
 | `staged/` | `ALBF_Staged` | Padded reconstruction, ordered cuts and stage budgets. |
 | `generated/` | | The LLVM IR that the build writes. |
 | `graph_library/` | `ALBF_Graph_Library` | The contract compared with the Isabelle Graph Library, in a separate Isabelle2025-2 build. |

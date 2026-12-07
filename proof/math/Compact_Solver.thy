@@ -24,8 +24,8 @@ qed
 definition drun where
   "drun n st to sc pr = while_option (\<lambda>s. snd (snd s) \<noteq> []) (dstep st to sc pr) (dstate0 n)"
 
-lemma drun_final:
-  assumes pre: "dpre n st to sc pr"
+lemma drun_final_unbounded:
+  assumes pre: "nonnegative_csr n st to sc pr"
   obtains lab fin where "drun n st to sc pr = Some (lab, fin, [])"
     "dinv n st to sc pr (lab, fin, [])"
 proof -
@@ -37,19 +37,21 @@ proof -
   proof -
     obtain lab fin h where s: "s = (lab, fin, h)" by (cases s)
     have I: "?I (lab, fin, h)" and h: "h \<noteq> []" using that by (simp_all add: s)
-    note d = dstep_correct[OF pre I h]
+    note d = dstep_correct_unbounded[OF pre I h]
     have "?m (?f (lab,fin,h)) < length h + Dijkstra_Model.usum n st (lab,fin,h)" using d(2,3) by linarith
     then show ?thesis using d(1) by (simp add: s)
   qed
   have wf: "wf {(t,s). (?I s \<and> ?g s) \<and> t = ?f s}"
     by (rule wf_subset[OF wf_measure[of ?m]]) (auto dest: step)
-  note init = dinv_init[OF pre]
+  note init = dinv_init_unbounded[OF pre]
   obtain s where run: "while_option ?g ?f (dstate0 n) = Some s"
     using wf_while_option_Some[OF wf, of "dstate0 n"] init step by blast
   have I: "?I s" using while_option_rule[of ?I ?g ?f] run init step by blast
   have h: "snd (snd s) = []" using while_option_stop[OF run] by simp
   show thesis using that run I h by (cases s) (auto simp: drun_def)
 qed
+
+lemmas drun_final = drun_final_unbounded[OF dpre_nonnegative]
 
 context scaling_graph
 begin

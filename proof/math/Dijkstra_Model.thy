@@ -29,22 +29,31 @@ definition dpre :: "nat \<Rightarrow> nat list \<Rightarrow> nat list \<Rightarr
      \<and> (\<forall>e < length to. \<bar>sc ! e\<bar> \<le> 2 ^ 128) \<and> (\<forall>v < n. \<bar>pr ! v\<bar> \<le> 2 ^ 250)
      \<and> (\<forall>u < n. \<forall>e \<in> set (out_edges st u). 0 \<le> red to sc pr u e)"
 
-lemma dpre_head:
-  assumes "dpre n st to sc pr" "u < n" "e \<in> set (out_edges st u)"
+text \<open>Heap correctness needs only CSR shape, a source and nonnegative reduced
+  lengths. The additional hypotheses in dpre are for finite machine arithmetic.\<close>
+definition nonnegative_csr where
+  "nonnegative_csr n st to sc pr \<longleftrightarrow> csr n st to sc \<and> 0<n \<and> length pr=n \<and>
+     (\<forall>u<n. \<forall>e\<in>set(out_edges st u). 0\<le>red to sc pr u e)"
+
+lemma dpre_nonnegative: "dpre n st to sc pr \<Longrightarrow> nonnegative_csr n st to sc pr"
+  by (simp add: dpre_def nonnegative_csr_def)
+
+lemma dpre_head_unbounded:
+  assumes "nonnegative_csr n st to sc pr" "u < n" "e \<in> set (out_edges st u)"
   shows "e < length to" "to ! e < n"
 proof -
-  have c: "csr n st to sc" using assms(1) by (simp add: dpre_def)
+  have c: "csr n st to sc" using assms(1) by (simp add: nonnegative_csr_def)
   show e: "e < length to" by (rule out_edges_bound[OF c assms(2,3)])
   show "to ! e < n" using c e by (simp add: csr_def)
 qed
 
-lemma dpre_red: "dpre n st to sc pr \<Longrightarrow> u < n \<Longrightarrow> e \<in> set (out_edges st u) \<Longrightarrow> 0 \<le> red to sc pr u e"
-  by (simp add: dpre_def)
+lemma dpre_red_unbounded: "nonnegative_csr n st to sc pr \<Longrightarrow> u < n \<Longrightarrow> e \<in> set (out_edges st u) \<Longrightarrow> 0 \<le> red to sc pr u e"
+  by (simp add: nonnegative_csr_def)
 
-lemma rarcs_props:
-  assumes "dpre n st to sc pr" "(a, b, c) \<in> set (rarcs n st to sc pr)"
+lemma rarcs_props_unbounded:
+  assumes "nonnegative_csr n st to sc pr" "(a, b, c) \<in> set (rarcs n st to sc pr)"
   shows "a < n" "b < n" "0 \<le> c"
-  using assms dpre_head[OF assms(1)] dpre_red[OF assms(1)] by (auto simp: in_rarcs)
+  using assms dpre_head_unbounded[OF assms(1)] dpre_red_unbounded[OF assms(1)] by (auto simp: in_rarcs)
 
 lemma weight_Cons: "weight ((a, b, c) # p) = c + weight p"
   by (simp add: weight_def)
@@ -56,13 +65,13 @@ next
   case (Cons q p) then show ?case by (cases q) auto
 qed
 
-lemma walk_nonneg: "dpre n st to sc pr \<Longrightarrow> walk (rarcs n st to sc pr) x p y \<Longrightarrow> 0 \<le> weight p"
+lemma walk_nonneg_unbounded: "nonnegative_csr n st to sc pr \<Longrightarrow> walk (rarcs n st to sc pr) x p y \<Longrightarrow> 0 \<le> weight p"
 proof (induction p arbitrary: x)
   case Nil then show ?case by (simp add: weight_def)
 next
   case (Cons q p)
   obtain a b c where q: "q = (a, b, c)" by (cases q)
-  have "0 \<le> c" using Cons(3) rarcs_props(3)[OF Cons(2)] by (auto simp: q)
+  have "0 \<le> c" using Cons(3) rarcs_props_unbounded(3)[OF Cons(2)] by (auto simp: q)
   moreover have "0 \<le> weight p" using Cons.IH[of b] Cons.prems by (auto simp: q)
   ultimately show ?case by (simp add: q weight_Cons)
 qed
@@ -118,8 +127,8 @@ definition sinv :: "nat \<Rightarrow> nat list \<Rightarrow> nat list \<Rightarr
    \<and> (\<forall>v<n. count (mset h) (lab ! v, v) \<le> 1)
    \<and> fin ! 0 \<and> lab ! 0 \<le> 0 \<and> set es \<subseteq> set (out_edges st u))"
 
-lemma relax_sinv:
-  assumes pre: "dpre n st to sc pr" and u: "u < n" and e: "e \<in> set (out_edges st u)"
+lemma relax_sinv_unbounded:
+  assumes pre: "nonnegative_csr n st to sc pr" and u: "u < n" and e: "e \<in> set (out_edges st u)"
     and J: "sinv n st to sc pr S u k es s"
   shows "sinv n st to sc pr S u k (es @ [e]) (relax_d to sc pr u k e s)"
 proof -
@@ -127,8 +136,8 @@ proof -
   define A where "A = rarcs n st to sc pr"
   define v where "v = to ! e"
   define nk where "nk = k + red to sc pr u e"
-  have v: "v < n" using dpre_head[OF pre u e] by (simp add: v_def)
-  have r0: "0 \<le> red to sc pr u e" by (rule dpre_red[OF pre u e])
+  have v: "v < n" using dpre_head_unbounded[OF pre u e] by (simp add: v_def)
+  have r0: "0 \<le> red to sc pr u e" by (rule dpre_red_unbounded[OF pre u e])
   have J': "length lab = n" "length fin = n" "heap_ok h"
     "\<forall>(key, w) \<in> set h. w < n \<and> fin ! w \<and> lab ! w \<le> key \<and> k \<le> key"
     "\<forall>v<n. fin ! v \<longrightarrow> (\<exists>p. walk A 0 p v \<and> weight p = lab ! v)"
@@ -260,7 +269,7 @@ proof -
       have o: "fin ! (to ! e')" "lab ! (to ! e') \<le> lab ! x + red to sc pr x e'"
         using J'(11) x e' by auto
       have "x < n" using x J'(6) by auto
-      then have "to ! e' < n" using dpre_head[OF pre _ e'] by simp
+      then have "to ! e' < n" using dpre_head_unbounded[OF pre _ e'] by simp
       then have "lab' ! (to ! e') \<le> lab ! (to ! e') \<and> fin' ! (to ! e')" using mono o(1) by blast
       then show "fin' ! (to ! e') \<and> lab' ! (to ! e') \<le> lab' ! x + red to sc pr x e'"
         using o(2) l'S[of x] x by auto
@@ -273,7 +282,7 @@ proof -
       proof cases
         case 1
         then have o: "fin ! (to ! e')" "lab ! (to ! e') \<le> k + red to sc pr u e'" using J'(12) by auto
-        then have "to ! e' < n" using dpre_head[OF pre u] J'(17) \<open>e' \<in> set es\<close> by blast
+        then have "to ! e' < n" using dpre_head_unbounded[OF pre u] J'(17) \<open>e' \<in> set es\<close> by blast
         then have "lab' ! (to ! e') \<le> lab ! (to ! e') \<and> fin' ! (to ! e')" using mono o(1) by blast
         then show ?thesis using o(2) by simp
       next
@@ -320,8 +329,8 @@ proof -
   show ?thesis using assms by (simp add: s relax_d_def Let_def push_correct)
 qed
 
-lemma fold_relax_sinv:
-  assumes pre: "dpre n st to sc pr" and u: "u < n"
+lemma fold_relax_sinv_unbounded:
+  assumes pre: "nonnegative_csr n st to sc pr" and u: "u < n"
   shows "sinv n st to sc pr S u k es s \<Longrightarrow> set es' \<subseteq> set (out_edges st u)
      \<Longrightarrow> sinv n st to sc pr S u k (es @ es') (fold (relax_d to sc pr u k) es' s)
        \<and> length (snd (snd (fold (relax_d to sc pr u k) es' s))) \<le> length (snd (snd s)) + length es'"
@@ -330,7 +339,7 @@ proof (induction es' arbitrary: es s)
 next
   case (Cons e es')
   have J: "sinv n st to sc pr S u k (es @ [e]) (relax_d to sc pr u k e s)"
-    using relax_sinv[OF pre u _ Cons.prems(1)] Cons.prems(2) by simp
+    using relax_sinv_unbounded[OF pre u _ Cons.prems(1)] Cons.prems(2) by simp
   have ho: "heap_ok (snd (snd s))" using Cons.prems(1) by (cases s) (simp add: sinv_def)
   have l: "length (snd (snd (relax_d to sc pr u k e s))) \<le> Suc (length (snd (snd s)))"
     by (rule relax_len[OF ho])
@@ -487,8 +496,8 @@ definition usum :: "nat \<Rightarrow> nat list \<Rightarrow> dstate \<Rightarrow
 text \<open>One step keeps the invariant. A settling step pops one entry, pushes at most
   \<open>deg u\<close> and settles \<open>u\<close>; a stale step only pops.\<close>
 
-lemma dstep_correct:
-  assumes pre: "dpre n st to sc pr" and I: "dinv n st to sc pr (lab, fin, h)" and ne: "h \<noteq> []"
+lemma dstep_correct_unbounded:
+  assumes pre: "nonnegative_csr n st to sc pr" and I: "dinv n st to sc pr (lab, fin, h)" and ne: "h \<noteq> []"
   defines "c \<equiv> (case h ! 0 of (k, u) \<Rightarrow> if k = lab ! u then deg st u else 0)"
   shows "dinv n st to sc pr (dstep st to sc pr (lab, fin, h))"
     "length (snd (snd (dstep st to sc pr (lab, fin, h)))) + 1 \<le> length h + c"
@@ -508,7 +517,7 @@ proof -
     note st0 = settle_start[OF I ne hk True, folded S_def]
     have ds: "dstep st to sc pr (lab, fin, h) = fold (relax_d to sc pr u k) (out_edges st u) (lab, fin, pop h)"
       using hk True by (simp add: dstep_def settle_def)
-    note fr = fold_relax_sinv[OF pre st0(2) st0(1) order_refl, simplified]
+    note fr = fold_relax_sinv_unbounded[OF pre st0(2) st0(1) order_refl, simplified]
     note en = settle_end[OF fr[THEN conjunct1]]
     have cu: "c = deg st u" using hk True by (simp add: c_def)
     have "{x. x < n \<and> \<not> settled (dstep st to sc pr (lab, fin, h)) x}
@@ -536,8 +545,8 @@ subsection \<open>Correctness\<close>
 
 text \<open>A walk lighter than every key ends at a settled vertex, whose label is at most its weight.\<close>
 
-lemma walk_settled:
-  assumes pre: "dpre n st to sc pr" and I: "dinv n st to sc pr (lab, fin, h)"
+lemma walk_settled_unbounded:
+  assumes pre: "nonnegative_csr n st to sc pr" and I: "dinv n st to sc pr (lab, fin, h)"
     and K: "\<forall>(key, w) \<in> set h. K \<le> key"
   shows "walk (rarcs n st to sc pr) 0 p y \<Longrightarrow> weight p < K
            \<Longrightarrow> settled (lab, fin, h) y \<and> lab ! y \<le> weight p"
@@ -560,7 +569,7 @@ next
     using snoc.prems(1) unfolding q walk_snoc_iff by auto
   then obtain e where e: "a < n" "e \<in> set (out_edges st a)" "b = to ! e" "c = red to sc pr a e"
     by (auto simp: in_rarcs)
-  have c0: "0 \<le> c" using dpre_red[OF pre e(1,2)] e(4) by simp
+  have c0: "0 \<le> c" using dpre_red_unbounded[OF pre e(1,2)] e(4) by simp
   have wq: "weight (p @ [q]) = weight p + c" by (simp add: q weight_snoc)
   have IH: "settled (lab, fin, h) a \<and> lab ! a \<le> weight p"
     using snoc.IH[OF w(1)] snoc.prems(2) wq c0 by simp
@@ -577,27 +586,27 @@ qed
 
 text \<open>The popped key of a settling step is the exact distance of its vertex.\<close>
 
-lemma settle_min:
-  assumes pre: "dpre n st to sc pr" and I: "dinv n st to sc pr (lab, fin, h)" and ne: "h \<noteq> []"
+lemma settle_min_unbounded:
+  assumes pre: "nonnegative_csr n st to sc pr" and I: "dinv n st to sc pr (lab, fin, h)" and ne: "h \<noteq> []"
     and hk: "h ! 0 = (k, u)" and ku: "k = lab ! u"
   shows "walk (rarcs n st to sc pr) 0 p u \<Longrightarrow> k \<le> weight p"
 proof (rule ccontr)
   assume w: "walk (rarcs n st to sc pr) 0 p u" and "\<not> k \<le> weight p"
   note F = dinv_facts[OF I]
   have K: "\<forall>(key, w) \<in> set h. k \<le> key" using pop_correct[OF F(3) ne] hk by auto
-  have "settled (lab, fin, h) u" using walk_settled[OF pre I K w] \<open>\<not> k \<le> weight p\<close> by simp
+  have "settled (lab, fin, h) u" using walk_settled_unbounded[OF pre I K w] \<open>\<not> k \<le> weight p\<close> by simp
   moreover have "(k, u) \<in> set h" using ne hk nth_mem[of 0 h] by auto
   ultimately show False using ku by (simp add: settled_def)
 qed
 
-theorem dijkstra_final:
-  assumes pre: "dpre n st to sc pr" and I: "dinv n st to sc pr (lab, fin, [])" and v: "v < n"
+theorem dijkstra_final_unbounded:
+  assumes pre: "nonnegative_csr n st to sc pr" and I: "dinv n st to sc pr (lab, fin, [])" and v: "v < n"
   shows "fin ! v \<longleftrightarrow> reachable (rarcs n st to sc pr) 0 v"
     "fin ! v \<Longrightarrow> is_distance (rarcs n st to sc pr) 0 v (lab ! v)"
 proof -
   note F = dinv_facts[OF I]
   have low: "lab ! v \<le> weight p" if "walk (rarcs n st to sc pr) 0 p v" for p
-    using walk_settled[OF pre I _ that, of "weight p + 1"] by simp
+    using walk_settled_unbounded[OF pre I _ that, of "weight p + 1"] by simp
   show "fin ! v \<longleftrightarrow> reachable (rarcs n st to sc pr) 0 v"
   proof
     assume "fin ! v" then show "reachable (rarcs n st to sc pr) 0 v"
@@ -605,16 +614,16 @@ proof -
   next
     assume "reachable (rarcs n st to sc pr) 0 v"
     then obtain p where p: "walk (rarcs n st to sc pr) 0 p v" by (auto simp: reachable_def)
-    show "fin ! v" using walk_settled[OF pre I _ p, of "weight p + 1"] by (simp add: settled_def)
+    show "fin ! v" using walk_settled_unbounded[OF pre I _ p, of "weight p + 1"] by (simp add: settled_def)
   qed
   show "is_distance (rarcs n st to sc pr) 0 v (lab ! v)" if "fin ! v"
     using F(5) v that low unfolding is_distance_def by blast
 qed
 
-lemma dinv_init: "dpre n st to sc pr \<Longrightarrow> dinv n st to sc pr (dstate0 n)"
+lemma dinv_init_unbounded: "nonnegative_csr n st to sc pr \<Longrightarrow> dinv n st to sc pr (dstate0 n)"
 proof -
-  assume pre: "dpre n st to sc pr"
-  then have n: "0 < n" by (simp add: dpre_def)
+  assume pre: "nonnegative_csr n st to sc pr"
+  then have n: "0 < n" by (simp add: nonnegative_csr_def)
   have fin: "((replicate n False)[0 := True]) ! v \<longleftrightarrow> v = 0" if "v < n" for v
     using that n by (simp add: nth_list_update)
   have w0: "\<exists>p. walk (rarcs n st to sc pr) 0 p 0 \<and> weight p = 0"
@@ -634,6 +643,18 @@ subsection \<open>Bounds for 256-bit arithmetic and for the heap\<close>
 
 text \<open>Every reachable vertex has a walk of fewer than \<open>n\<close> arcs: cut out the part between two
   visits of one vertex. Along it the prices telescope, which bounds the popped keys.\<close>
+
+lemmas dpre_head = dpre_head_unbounded[OF dpre_nonnegative]
+lemmas dpre_red = dpre_red_unbounded[OF dpre_nonnegative]
+lemmas rarcs_props = rarcs_props_unbounded[OF dpre_nonnegative]
+lemmas walk_nonneg = walk_nonneg_unbounded[OF dpre_nonnegative]
+lemmas relax_sinv = relax_sinv_unbounded[OF dpre_nonnegative]
+lemmas fold_relax_sinv = fold_relax_sinv_unbounded[OF dpre_nonnegative]
+lemmas dstep_correct = dstep_correct_unbounded[OF dpre_nonnegative]
+lemmas walk_settled = walk_settled_unbounded[OF dpre_nonnegative]
+lemmas settle_min = settle_min_unbounded[OF dpre_nonnegative]
+lemmas dijkstra_final = dijkstra_final_unbounded[OF dpre_nonnegative]
+lemmas dinv_init = dinv_init_unbounded[OF dpre_nonnegative]
 
 definition vtx :: "nat \<Rightarrow> arc list \<Rightarrow> nat list" where
   "vtx x p = x # map (\<lambda>(a, b, c). b) p"
@@ -772,10 +793,10 @@ qed
 lemma dstate0_unsettled: "0 < n \<Longrightarrow> x < n \<Longrightarrow> \<not> settled (dstate0 n) x"
   by (cases "x = 0") (simp_all add: settled_def dstate0_def nth_list_update)
 
-lemma usum_init: "dpre n st to sc pr \<Longrightarrow> usum n st (dstate0 n) = length to"
+lemma usum_init_unbounded: "nonnegative_csr n st to sc pr \<Longrightarrow> usum n st (dstate0 n) = length to"
 proof -
-  assume pre: "dpre n st to sc pr"
-  then have n: "0 < n" and c: "csr n st to sc" by (simp_all add: dpre_def)
+  assume pre: "nonnegative_csr n st to sc pr"
+  then have n: "0 < n" and c: "csr n st to sc" by (simp_all add: nonnegative_csr_def)
   have "{x. x < n \<and> \<not> settled (dstate0 n) x} = {..<n}" using dstate0_unsettled[OF n] by auto
   then have "usum n st (dstate0 n) = sum (deg st) {..<n}" by (simp add: usum_def)
   also have "\<dots> = sum_list (map (deg st) [0..<n])"
@@ -783,6 +804,8 @@ proof -
   also have "\<dots> = length to" by (rule deg_sum_all[OF c])
   finally show ?thesis .
 qed
+
+lemmas usum_init = usum_init_unbounded[OF dpre_nonnegative]
 
 lemma usum_ge: "u < n \<Longrightarrow> \<not> settled s u \<Longrightarrow> deg st u \<le> usum n st s"
   unfolding usum_def by (rule member_le_sum) auto

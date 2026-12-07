@@ -147,7 +147,7 @@ qed
 
 end
 
-datatype split_action = Return_Cover "(nat list \<times> bool) list option" | Full_Balls | Next_Center split_call.sides
+datatype split_action = Return_Cover "(nat list \<times> bool) list option" | Full_Balls | Next_Center split_ops.sides
 
 context split_call
 begin

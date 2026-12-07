@@ -12,23 +12,9 @@ text \<open>
 
 datatype sres = SNeg | SPrice "int list" | SBug
 
-locale scaling_graph =
+locale scaling_data =
   fixes N :: nat and st0 to0 eid0 st1 to1 eid1 :: "nat list" and ef et :: "nat list" and w :: "int list"
     and order :: "nat list"
-  assumes csr0: "length st0 = Suc N" "st0 ! 0 = 0" "sorted st0" "st0 ! N = length to0" "length eid0 = length to0"
-    and h0: "\<And>e. e < length to0 \<Longrightarrow> to0 ! e < N \<and> eid0 ! e < length w"
-    and csr1: "length st1 = Suc N" "st1 ! 0 = 0" "sorted st1" "st1 ! N = length to1" "length eid1 = length to1"
-    and h1: "\<And>e. e < length to1 \<Longrightarrow> to1 ! e < N \<and> eid1 ! e < length w"
-    and lens: "length ef = length w" "length et = length w"
-    and ends: "\<And>i. i < length w \<Longrightarrow> ef ! i < N \<and> et ! i < N"
-    and out0: "\<And>x e. x < N \<Longrightarrow> e \<in> set (out_edges st0 x) \<Longrightarrow> ef ! (eid0 ! e) = x \<and> et ! (eid0 ! e) = to0 ! e"
-    and in1: "\<And>y e. y < N \<Longrightarrow> e \<in> set (out_edges st1 y) \<Longrightarrow> et ! (eid1 ! e) = y \<and> ef ! (eid1 ! e) = to1 ! e"
-    and all0: "\<And>i. i < length w \<Longrightarrow> \<exists>e \<in> set (out_edges st0 (ef ! i)). eid0 ! e = i"
-    and all1: "\<And>i. i < length w \<Longrightarrow> \<exists>e \<in> set (out_edges st1 (et ! i)). eid1 ! e = i"
-    and uniq: "\<And>i i'. i < length w \<Longrightarrow> i' < length w \<Longrightarrow> ef ! i = ef ! i' \<Longrightarrow> et ! i = et ! i' \<Longrightarrow> i = i'"
-    and order: "distinct order" "set order = {..<N}"
-    and sizes: "0 < N" "N < 2 ^ 62" "Suc (length to0) < 2 ^ 62" "length to1 < 2 ^ 62"
-    and w64: "\<And>i. i < length w \<Longrightarrow> - (2 ^ 63) \<le> w ! i \<and> w ! i < 2 ^ 63"
 begin
 
 definition M :: nat where "M = length w"
@@ -56,7 +42,7 @@ fun sloop :: "nat list \<Rightarrow> int list \<Rightarrow> pst \<Rightarrow> sr
   "sloop [] pr s = (SPrice pr, [])"
 | "sloop (j # js) pr s = (let pr2 = map (\<lambda>p. 2 * p) pr; c = costs j pr2 in
      if \<exists>i<M. c ! i < -2 then (SBug, []) else
-     case pot_ctx.potential N st0 to0 eid0 st1 to1 eid1 c mass L S order (4 * N) s of
+     case potential_ops.potential N st0 to0 eid0 st1 to1 eid1 c mass L S order (4 * N) s of
        None \<Rightarrow> (SBug, [])
      | Some (NegCycle, t, s') \<Rightarrow> (SNeg, [t])
      | Some (Return corr, t, s') \<Rightarrow> (case sloop js (add_corr pr2 corr) s' of (r, ts) \<Rightarrow> (r, t # ts)))"
@@ -65,6 +51,25 @@ definition state0 :: pst where "state0 = (replicate N 0, replicate N 0, replicat
 
 definition scaling :: "sres \<times> nat call list" where
   "scaling = sloop (rev [0..<scales]) (replicate N 0) state0"
+
+end
+
+locale scaling_graph = scaling_data +
+  assumes csr0: "length st0 = Suc N" "st0 ! 0 = 0" "sorted st0" "st0 ! N = length to0" "length eid0 = length to0"
+    and h0: "\<And>e. e < length to0 \<Longrightarrow> to0 ! e < N \<and> eid0 ! e < length w"
+    and csr1: "length st1 = Suc N" "st1 ! 0 = 0" "sorted st1" "st1 ! N = length to1" "length eid1 = length to1"
+    and h1: "\<And>e. e < length to1 \<Longrightarrow> to1 ! e < N \<and> eid1 ! e < length w"
+    and lens: "length ef = length w" "length et = length w"
+    and ends: "\<And>i. i < length w \<Longrightarrow> ef ! i < N \<and> et ! i < N"
+    and out0: "\<And>x e. x < N \<Longrightarrow> e \<in> set (out_edges st0 x) \<Longrightarrow> ef ! (eid0 ! e) = x \<and> et ! (eid0 ! e) = to0 ! e"
+    and in1: "\<And>y e. y < N \<Longrightarrow> e \<in> set (out_edges st1 y) \<Longrightarrow> et ! (eid1 ! e) = y \<and> ef ! (eid1 ! e) = to1 ! e"
+    and all0: "\<And>i. i < length w \<Longrightarrow> \<exists>e \<in> set (out_edges st0 (ef ! i)). eid0 ! e = i"
+    and all1: "\<And>i. i < length w \<Longrightarrow> \<exists>e \<in> set (out_edges st1 (et ! i)). eid1 ! e = i"
+    and uniq: "\<And>i i'. i < length w \<Longrightarrow> i' < length w \<Longrightarrow> ef ! i = ef ! i' \<Longrightarrow> et ! i = et ! i' \<Longrightarrow> i = i'"
+    and order: "distinct order" "set order = {..<N}"
+    and sizes: "0 < N" "N < 2 ^ 62" "Suc (length to0) < 2 ^ 62" "length to1 < 2 ^ 62"
+    and w64: "\<And>i. i < length w \<Longrightarrow> - (2 ^ 63) \<le> w ! i \<and> w ! i < 2 ^ 63"
+begin
 
 subsection \<open>The graph of one scale\<close>
 
@@ -339,21 +344,21 @@ qed
 definition round_tree :: "nat call \<Rightarrow> bool" where
   "round_tree t \<longleftrightarrow> recursion.wf {..<N} (\<lambda>v. mass ! v) L t \<and> piece t = {..<N}"
 
-lemma sloop_ok:
-  "red_ok k pr \<Longrightarrow> pbound t pr \<Longrightarrow> sok s \<Longrightarrow>
-   fst (sloop (rev [0..<k]) pr s) \<noteq> SBug
-   \<and> (\<forall>pr'. fst (sloop (rev [0..<k]) pr s) = SPrice pr' \<longrightarrow> red_ok 0 pr' \<and> pbound (t + k) pr')
-   \<and> (nonneg \<longrightarrow> fst (sloop (rev [0..<k]) pr s) \<noteq> SNeg)
-   \<and> length (snd (sloop (rev [0..<k]) pr s)) \<le> k
-   \<and> list_all round_tree (snd (sloop (rev [0..<k]) pr s))"
+lemma sloop_interval:
+  "red_ok (h+k) pr \<Longrightarrow> pbound t pr \<Longrightarrow> sok s \<Longrightarrow>
+   fst (sloop (rev [h..<h+k]) pr s) \<noteq> SBug
+   \<and> (\<forall>pr'. fst (sloop (rev [h..<h+k]) pr s) = SPrice pr' \<longrightarrow> red_ok h pr' \<and> pbound (t + k) pr')
+   \<and> (nonneg \<longrightarrow> fst (sloop (rev [h..<h+k]) pr s) \<noteq> SNeg)
+   \<and> length (snd (sloop (rev [h..<h+k]) pr s)) \<le> k
+   \<and> list_all round_tree (snd (sloop (rev [h..<h+k]) pr s))"
 proof (induction k arbitrary: pr t s)
   case 0 then show ?case by simp
 next
   case (Suc k)
   define pr2 where "pr2 = map (\<lambda>p. 2 * p) pr"
   have lp: "length pr = N" using Suc.prems(2) by (simp add: pbound_def)
-  have cl: "\<forall>i<M. - 2 \<le> costs k pr2 ! i" using costs_low[OF Suc.prems(1) lp] by (simp add: pr2_def)
-  interpret P: pot_root N st0 to0 eid0 st1 to1 eid1 "costs k pr2" mass L S Eg "cwj k pr2" "{..<N}"
+  have cl: "\<forall>i<M. - 2 \<le> costs (h+k) pr2 ! i" using costs_low[OF Suc.prems(1)[simplified add_Suc_right] lp] by (simp add: pr2_def)
+  interpret P: pot_root N st0 to0 eid0 st1 to1 eid1 "costs (h+k) pr2" mass L S Eg "cwj (h+k) pr2" "{..<N}"
     by (rule scale_root[OF cl])
   obtain ix m where s: "s = (ix, m)" by (cases s)
   have ne: "order \<noteq> []" using len_order sizes(1) by auto
@@ -361,12 +366,12 @@ next
   have pre: "P.pre order (4 * N) s" using sk ne order s sizes(1) by (simp add: P.pre_def)
   obtain r t' s' where r: "P.potential order (4 * N) s = Some (r, t', s')" "P.post order (4 * N) r t' s'"
     using P.potential_correct[OF pre] by blast
-  have nb: "\<not> (\<exists>i<M. costs k pr2 ! i < - 2)" using cl by force
-  have sl: "sloop (rev [0..<Suc k]) pr s = (case r of NegCycle \<Rightarrow> (SNeg, [t'])
-      | Return corr \<Rightarrow> (case sloop (rev [0..<k]) (add_corr pr2 corr) s' of (x, ts) \<Rightarrow> (x, t' # ts)))"
+  have nb: "\<not> (\<exists>i<M. costs (h+k) pr2 ! i < - 2)" using cl by force
+  have sl: "sloop (rev [h..<h+Suc k]) pr s = (case r of NegCycle \<Rightarrow> (SNeg, [t'])
+      | Return corr \<Rightarrow> (case sloop (rev [h..<h+k]) (add_corr pr2 corr) s' of (x, ts) \<Rightarrow> (x, t' # ts)))"
   proof -
-    have c: "(\<exists>i<M. costs k pr2 ! i < - 2) = False" using cl by force
-    have ru: "rev [0..<Suc k] = k # rev [0..<k]" by simp
+    have c: "(\<exists>i<M. costs (h+k) pr2 ! i < - 2) = False" using cl by force
+    have ru: "rev [h..<h+Suc k] = (h+k) # rev [h..<h+k]" by simp
     show ?thesis using r(1) by (cases r) (simp_all only: sloop.simps ru pr2_def[symmetric] Let_def c if_False,
       simp_all)
   qed
@@ -387,16 +392,25 @@ next
     have po: "P.labels_ok order corr" "P.marks_ok (snd s')" "length (fst s') = N"
       using r(2) Return by (simp_all add: P.post_def)
     have lo: "length corr = N" "\<forall>a<N. - 2 * int N \<le> corr ! a \<and> corr ! a \<le> 0"
-      "\<forall>a<N. \<forall>b<N. (order ! a, order ! b) \<in> Eg \<longrightarrow> corr ! b \<le> corr ! a + cwj k pr2 (order ! a) (order ! b)"
+      "\<forall>a<N. \<forall>b<N. (order ! a, order ! b) \<in> Eg \<longrightarrow> corr ! b \<le> corr ! a + cwj (h+k) pr2 (order ! a) (order ! b)"
       using po(1) len_order by (simp_all add: P.labels_ok_def)
     note so = step_ok[OF Suc.prems(2) lo[unfolded pr2_def]]
     have sk': "sok s'" using po(2,3) by (simp add: sok_def)
     note IH = Suc.IH[OF so[folded pr2_def] sk']
-    obtain res ts where tail: "sloop (rev [0..<k]) (add_corr pr2 corr) s' = (res, ts)" by (cases "sloop (rev [0..<k]) (add_corr pr2 corr) s'")
-    have whole: "sloop (rev [0..<Suc k]) pr s = (res, t' # ts)" using sl Return tail by simp
+    obtain res ts where tail: "sloop (rev [h..<h+k]) (add_corr pr2 corr) s' = (res, ts)" by (cases "sloop (rev [h..<h+k]) (add_corr pr2 corr) s'")
+    have whole: "sloop (rev [h..<h+Suc k]) pr s = (res, t' # ts)" using sl Return tail by simp
     show ?thesis using IH tree by (simp only: whole tail fst_conv snd_conv list_all_simps length_Cons) simp
   qed
 qed
+
+lemma sloop_ok:
+  "red_ok k pr \<Longrightarrow> pbound t pr \<Longrightarrow> sok s \<Longrightarrow>
+   fst (sloop (rev [0..<k]) pr s) \<noteq> SBug
+   \<and> (\<forall>pr'. fst (sloop (rev [0..<k]) pr s) = SPrice pr' \<longrightarrow> red_ok 0 pr' \<and> pbound (t + k) pr')
+   \<and> (nonneg \<longrightarrow> fst (sloop (rev [0..<k]) pr s) \<noteq> SNeg)
+   \<and> length (snd (sloop (rev [0..<k]) pr s)) \<le> k
+   \<and> list_all round_tree (snd (sloop (rev [0..<k]) pr s))"
+  using sloop_interval[where h=0 and k=k and pr=pr and t=t and s=s] by simp
 
 subsection \<open>The start and the end\<close>
 

@@ -13,29 +13,14 @@ datatype outcome = Accept nat "nat list" "nat list" | BothHeavy | Stuck
 
 type_synonym marks = "int list \<times> nat list \<times> nat"
 
-locale split_ctx =
+locale split_data =
   fixes N :: nat and st0 to0 eid0 st1 to1 eid1 :: "nat list" and cst :: "int list" and mass :: "nat list"
     and L S :: nat
-  assumes csr0: "length st0 = Suc N" "sorted st0" "st0 ! N = length to0" "length eid0 = length to0"
-      "\<And>e. e < length to0 \<Longrightarrow> to0 ! e < N \<and> eid0 ! e < length cst"
-    and csr1: "length st1 = Suc N" "sorted st1" "st1 ! N = length to1" "length eid1 = length to1"
-      "\<And>e. e < length to1 \<Longrightarrow> to1 ! e < N \<and> eid1 ! e < length cst"
-    and mdeg: "\<And>v. v < N \<Longrightarrow> deg st0 v + deg st1 v < mass ! v"
-    and mlen: "length mass = N"
-    and S: "S = 384 * L" and L: "1 \<le> L" "L \<le> 64"
 begin
 
 definition sst :: "nat \<Rightarrow> nat list" where "sst s = (if s = 0 then st0 else st1)"
 definition sto :: "nat \<Rightarrow> nat list" where "sto s = (if s = 0 then to0 else to1)"
 definition seid :: "nat \<Rightarrow> nat list" where "seid s = (if s = 0 then eid0 else eid1)"
-
-lemma side_csr:
-  "length (sst s) = Suc N" "sorted (sst s)" "sst s ! N = length (sto s)" "length (seid s) = length (sto s)"
-  "e < length (sto s) \<Longrightarrow> sto s ! e < N \<and> seid s ! e < length cst"
-  using csr0 csr1 by (auto simp: sst_def sto_def seid_def)
-
-lemma side_deg: "v < N \<Longrightarrow> deg (sst s) v < mass ! v"
-  using mdeg[of v] by (auto simp: sst_def)
 
 text \<open>
   \<open>renew\<close> (line 188): a fresh epoch, clearing the marks only when the counter is exhausted. The
@@ -52,6 +37,26 @@ definition ball :: "nat \<Rightarrow> (nat \<Rightarrow> bool) \<Rightarrow> int
             (lab[c := 0], seen1[c := t], [(0, c)], [], budget, None) of
        Some (lab', seen', h', pts, bud', inc) \<Rightarrow> ((lab', seen', t), pts, inc)
      | None \<Rightarrow> ((lab, seen1, t), [], None))"
+
+end
+
+locale split_ctx = split_data +
+  assumes csr0: "length st0 = Suc N" "sorted st0" "st0 ! N = length to0" "length eid0 = length to0"
+      "\<And>e. e < length to0 \<Longrightarrow> to0 ! e < N \<and> eid0 ! e < length cst"
+    and csr1: "length st1 = Suc N" "sorted st1" "st1 ! N = length to1" "length eid1 = length to1"
+      "\<And>e. e < length to1 \<Longrightarrow> to1 ! e < N \<and> eid1 ! e < length cst"
+    and mdeg: "\<And>v. v < N \<Longrightarrow> deg st0 v + deg st1 v < mass ! v"
+    and mlen: "length mass = N"
+    and S: "S = 384 * L" and L: "1 \<le> L" "L \<le> 64"
+begin
+
+lemma side_csr:
+  "length (sst s) = Suc N" "sorted (sst s)" "sst s ! N = length (sto s)" "length (seid s) = length (sto s)"
+  "e < length (sto s) \<Longrightarrow> sto s ! e < N \<and> seid s ! e < length cst"
+  using csr0 csr1 by (auto simp: sst_def sto_def seid_def)
+
+lemma side_deg: "v < N \<Longrightarrow> deg (sst s) v < mass ! v"
+  using mdeg[of v] by (auto simp: sst_def)
 
 definition marks_ok :: "marks \<Rightarrow> bool" where
   "marks_ok m \<longleftrightarrow> (case m of (lab, seen, be) \<Rightarrow> length lab = N \<and> length seen = N \<and> (\<forall>v<N. seen ! v \<le> be)
@@ -120,7 +125,7 @@ qed
 
 end
 
-locale split_call = split_ctx +
+locale split_ops = split_data +
   fixes vs :: "nat list" and d :: nat
 begin
 
@@ -177,6 +182,11 @@ fun split_loop :: "nat list \<Rightarrow> sides \<Rightarrow> marks \<Rightarrow
 
 definition split :: "marks \<Rightarrow> (nat list \<times> bool) list option \<times> marks" where
   "split m = split_loop vs ({}, {}, 0, 0, [], []) m"
+
+end
+
+locale split_call = split_ctx + split_ops
+begin
 
 lemma vol_eq_sum: "distinct xs \<Longrightarrow> vol xs = sum (\<lambda>v. mass ! v) (set xs)"
   unfolding vol_def by (rule sum_list_distinct_conv_sum_set)

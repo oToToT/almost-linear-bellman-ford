@@ -1,5 +1,5 @@
 section \<open>Scaling with an input-dependent number of rounds\<close>
-theory Word_Scaling imports Adaptive_Work begin
+theory Word_Scaling imports "ALBF_Math.Correctness" "ALBF_Math.Recursion_Cost" begin
 
 locale word_scaling =
   fixes V :: "'v set" and E :: "('v \<times> 'v) set" and w :: "'v \<Rightarrow> 'v \<Rightarrow> int" and W saved_bits :: nat
@@ -114,39 +114,6 @@ proof -
   also have "\<dots> \<le> real J*K" by (rule mult_right_mono) (use len rate in simp_all)
   also have "\<dots> \<le> (log 2 (real (card V)*real W)+3-real saved_bits)*K" by (rule mult_right_mono[OF rounds_log rate])
   finally show ?thesis .
-qed
-
-text \<open>All premises about time are now local to a returned plan. In particular
-  neither a time bound for a complete correction nor a fixed round count is an
-  input to this corollary. The node charges can include a discarded short probe.\<close>
-theorem execution_work:
-  fixes L A B V0 :: real and mass diam work :: "'v call \<Rightarrow> real"
-  defines "ts \<equiv> snd (run J (\<lambda>_. 0))"
-  assumes L: "1\<le>L" and A: "0\<le>A" and B: "0\<le>B" and V0: "0\<le>V0"
-    and root: "\<And>t. t\<in>set ts \<Longrightarrow> mass t\<le>V0"
-    and sizes: "\<And>t s. t\<in>set ts \<Longrightarrow> s\<in>subtrees t \<Longrightarrow> 1\<le>mass s \<and> log 2 (mass s)\<le>L \<and> 1\<le>diam s \<and> log 2 (diam s)\<le>3*L"
-    and child: "\<And>t s c. t\<in>set ts \<Longrightarrow> s\<in>subtrees t \<Longrightarrow> c\<in>set(children s) \<Longrightarrow>
-       mass c\<le>mass s \<and> diam c\<le>diam s \<and> (8* mass c\<le>7* mass s \<or> 2*diam c\<le>diam s)"
-    and cover: "\<And>t s. t\<in>set ts \<Longrightarrow> s\<in>subtrees t \<Longrightarrow> children s\<noteq>[] \<Longrightarrow> mass s \<le> sum_list(map mass (children s))"
-    and conserve: "\<And>t s. t\<in>set ts \<Longrightarrow> s\<in>subtrees t \<Longrightarrow> children s\<noteq>[] \<Longrightarrow>
-       (\<Sum>c\<leftarrow>children s. Phi L (mass c) (diam c)) \<le> Phi L (mass s) (diam s)"
-    and leaf: "\<And>t s. t\<in>set ts \<Longrightarrow> s\<in>subtrees t \<Longrightarrow> children s=[] \<Longrightarrow> work s\<le>A*L* mass s"
-    and node: "\<And>t s. t\<in>set ts \<Longrightarrow> s\<in>subtrees t \<Longrightarrow> children s\<noteq>[] \<Longrightarrow>
-       work s \<le> A*L* mass s + B*L*(\<Sum>c\<leftarrow>children s. size_diameter_credit (mass s) (diam s) (mass c) (diam c))"
-  shows "sum_list(map (tsum work) ts) \<le>
-      (log 2 (real(card V)*real W)+3-real saved_bits)*(3*(8*A+B)*V0*L^2)"
-proof -
-  have rate: "0\<le>3*(8*A+B)" using A B by (intro mult_nonneg_nonneg add_nonneg_nonneg) simp_all
-  have cost: "tsum work t \<le> 3*(8*A+B)*V0*L^2" if t: "t\<in>set ts" for t
-  proof -
-    have "tsum work t \<le> 3*(8*A+B)* mass t*L^2"
-      by (rule adaptive_tree_work[OF L A B sizes[OF t] child[OF t] cover[OF t] conserve[OF t] leaf[OF t] node[OF t]])
-    also have "\<dots> \<le> 3*(8*A+B)*V0*L^2"
-      by (rule mult_right_mono[OF mult_left_mono[OF root[OF t] rate]]) simp
-    finally show ?thesis .
-  qed
-  show ?thesis by (rule scaled_tree_bill[folded ts_def, OF _ cost])
-    (use rate V0 in \<open>intro mult_nonneg_nonneg; simp\<close>)
 qed
 
 end

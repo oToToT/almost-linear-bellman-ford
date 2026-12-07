@@ -153,8 +153,14 @@ session ALBF_Staged in staged = ALBF_Verified +
   sessions ALBF_Math
   theories Shell_Limit Staged_Merge Ordered_Cuts Peeling Peel_Padding Stage_Radii Residual Radix_Search Ball_Queue Staged_LLVM
 
+session ALBF_Residue in residue = ALBF_Math +
+  description "Streamed dyadic certificates, concrete shortened corrections and signed heap recovery from public edge lists."
+  sessions ALBF_Spec "HOL-Library"
+  theories Residue_Code
+  export_files (in "../generated") [2] "ALBF_Residue.Residue_Code:code/residue_sssp.ML"
+
 session ALBF_Adaptive in adaptive = ALBF_Staged +
   description "Deterministic short-shell fallback, work certificates and unbounded scaling."
   options [browser_info = false]
-  sessions ALBF_Math
-  theories Adaptive_Frontier Adaptive_SSSP
+  sessions ALBF_Math ALBF_Residue
+  theories Computed_Recursion

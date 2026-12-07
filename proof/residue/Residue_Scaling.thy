@@ -71,6 +71,15 @@ proof -
   then show ?thesis using forward[OF w] len gap by (simp only: mult_minus_right; linarith)
 qed
 
+text \<open>The two integer divisions agree with arithmetic right shifts in
+  the dyadic implementation. The representative may have either sign.\<close>
+definition decode where "decode s v D = r v-r s + g * (((D+p v-p s) div a - (r v-r s)) div g)"
+
+lemma decode_remainder:
+  "decode s v D = (D+p v-p s) div a -
+    (((D+p v-p s) div a - (r v-r s)) mod g)"
+  unfolding decode_def by (simp only: minus_mod_eq_mult_div[symmetric]; simp)
+
 context assumes feasible: "\<And>u v z. (u,v,z)\<in>set rs \<Longrightarrow> 0\<le>z"
 begin
 
@@ -104,10 +113,6 @@ proof
   have "0\<le>weight(map tilt ys)" using forward[OF ys(1)] nonnegative_walk by blast
   then show False using negative_short_cycle[OF ys(1,3,2)] by simp
 qed
-
-text \<open>The two integer divisions agree with arithmetic right shifts in
-  the dyadic implementation. The representative may have either sign.\<close>
-definition decode where "decode s v D = r v-r s + g * (((D+p v-p s) div a - (r v-r s)) div g)"
 
 theorem residue_distance:
   assumes s: "s<n" and best: "is_distance rs s v D"
