@@ -114,8 +114,12 @@ only when that attempt fails. We prove a growing-word RAM bound of
 $O(n+(m+1)\log^2(2+n)\log(2+nW))$ for this variant and implement it in C++.
 A linear-time residue test saves $h$ binary scaling rounds when walk
 weights with the same endpoints agree modulo $2^h$. On some signed,
-strongly connected graphs it removes every correction round. An end-to-end
-instruction refinement of the variant remains open.
+strongly connected graphs it removes every correction round. Isabelle proves
+that the residue solver with the recursive local constructor returns the
+specified answer from the public edge list and generates this entire
+solver as executable Standard ML. Its direct heap branch admits arbitrary
+integer weights. The instruction theorem for the public
+LLVM binary covers the original local solver.
 \end{abstract}
 \clearpage
 \tableofcontents
@@ -247,8 +251,11 @@ terminates and conserves the potential, and the budgets of its searches leave
 room for a radix queue in place of Thorup's. Our adaptive algorithm tries a
 short local split first. Its cost can be charged to either kind of returned
 cover even if the entire first attempt is discarded. \Cref{thm:adaptive}
-proves the resulting word-RAM bound. The end-to-end LLVM theorem still
-concerns the local algorithm of \cref{thm:verified}.
+proves the resulting word-RAM bound. For the residue improvement of
+\cref{thm:residue}, the functional proof now runs the local corrections and
+the final heap and restores answers to public vertex IDs. We export this
+program to Standard ML and compare its answers with Bellman--Ford. The LLVM
+instruction bound in \cref{thm:verified} applies to the local algorithm.
 
 \paragraph{What makes the algorithm simple.}
 Beyond the bound, we believe the appeal of our variant lies in its simplicity.
@@ -1420,9 +1427,17 @@ The Isabelle theorem \isa{priced\_driver} bounds both outcomes of the
 computed restart driver, including ambient searches.
 \isa{small\_frontier\_children} proves coverage by mass, progress, potential
 conservation and the credit bound for the actual peeled pads and residual
-leaves. \isa{execution\_work} sums local plan bills over the correction
-trees used by the unbounded scaling loop. Its hypotheses require the local
-charges and geometric invariants for each visited node. The paper supplies
+leaves. We used these two outcomes to define one recursive cost function.
+At each internal call it clamps $d$ to $4|P|$, charges the bounded
+preliminary passes and the computed stage bill, and visits every entry in
+the returned child list. Repeated children incur repeated charges.
+Either the child mass drops to at most seven eighths of the parent mass
+or its diameter parameter halves. Thus $M(P)+d$ decreases strictly on
+every nonempty recursive call. Induction gives a total charge of at most
+$3\cdot800544\,M(P)L^2$ (\isa{staged\_recursive\_work}).
+This is a theorem about the computed all-staged recursion. The theorem
+\isa{execution\_work} separately sums supplied local bills over the
+correction trees visited by the unbounded scaling loop. The paper supplies
 the implementation-level charging argument. The generated LLVM proof in
 \cref{sec:verification} covers the local solver. A machine-checked refinement
 from the complete adaptive recursion and mutable search workspace to those
@@ -1491,7 +1506,10 @@ original weight $z$. From $D+p(v)-p(s)=az+2\ell$ and $0\le2\ell<ag$ we get
    \frac{\left\lfloor(D+p(v)-p(s))/a\right\rfloor-R}{g}
    \right\rfloor .
 \]
-Both floors are signed arithmetic shifts. If $aW\le2$, the final lengths
+Putting $q=\lfloor(D+p(v)-p(s))/a\rfloor$ gives a simpler decoder,
+$z=q-((q-R)\bmod g)$. In two's-complement arithmetic the remainder uses
+the low $h$ bits of a subtraction. This identity holds even for negative
+$q$ and when the low word wraps (\isa{wrapped\_excess}). If $aW\le2$, the final lengths
 $aw+2$ are already nonnegative with $p=0$. Running Dijkstra directly gives
 the stated bound. Otherwise apply the per-scale cost of \cref{thm:adaptive}
 and $\bits(W)+H-h=O(\log(2+kW/g))$.
@@ -1506,14 +1524,64 @@ general improvement is parameterized. A directed $k$-cycle of total weight
 $-1$ has $g=1$. If $a\le2k$, its transformed cycle has nonnegative weight
 and a feasible final price can no longer rule out the original cycle.
 This gives a sharp obstruction to reducing the multiplier uniformly by
-the same perturbation argument. Isabelle checks the scan count and
-identifies its result with the largest common modulus of source-walk
-differences (\isa{maximal\_walk\_modulus}). For the compact graph,
-\isa{original\_distances} composes the scan, the scaling loop and signed
-recovery under the restricted-correction contract. It gives either a true
-negative-cycle report or exact original distances from the nonnegative
-search. The direct case (\isa{no\_corrections}) needs only the nonnegative
-distance specification. These lemmas allow the word width to grow.
+the same perturbation argument.
+
+\paragraph{From the proof to one pass over compact rows.}
+The spanning tree only supplies a first representative for each vertex.
+DFS compaction numbers vertices in discovery order. Every nonsource vertex
+therefore has an incoming arc from an earlier row, and retaining the least
+parallel weight preserves this incidence. While scanning rows in order, the
+first arc to $v$ sets $T(v)$ and later arcs to $v$ test congruence. Induction
+over the stream proves that a feasible endpoint labelling agrees with every
+assigned residue modulo its proposed power of two. Conversely, the returned
+representatives satisfy every arc congruence at the retained width. At an
+odd discrepancy the scan may return immediately, since every remaining
+constraint holds modulo one. Isabelle checks both directions in
+\isa{row\_certificate\_maximal}. The lemma \isa{compact\_rows\_rooted}
+discharges its order premise using the actual DFS, compact records and CSR
+construction. Correctness of the
+distance solver only requires the divisibility certified by
+\isa{row\_certificate\_exact} and holds for any row order.
+
+\paragraph{From the public input to the result.}
+A second consequence of the proof is that the existing correction program
+can run a suffix of its scale indices. Descending from the highest index
+down through $h$ on $2^H w$ gives precisely the same floors as descending
+through zero on $2^{H-h}w$, including on negative weights. Thus the existing
+recursion, cap and price updates run without any new correctness assumption.
+The theorem \isa{sloop\_interval} carries the actual trees and bounds the
+number visited, including a last call that reports a negative cycle.
+\isa{finish\_heap\_exact} proves termination and signed recovery for the
+concrete stale-entry heap over unbounded integers. When every $aw+2$ is
+nonnegative, zero prices suffice. The function \isa{direct\_residue}
+combines the stream, this test and the heap. Isabelle's code generator
+compiles it to Standard ML and checks signed examples including a distance
+of $2^{90}+1$.
+
+The public function \isa{residue\_sssp} checks the source, endpoints,
+signed input weights and edge count. Given a valid graph with
+$|E|+1<2^{62}$, \isa{residue\_sssp\_correct} proves that its return value
+satisfies the public \isa{sssp\_correct} contract. Invalid inputs return
+\isa{None}. The proof composes DFS, minimum parallel-edge selection, the
+recursive correction solver, the final heap, signed overflow checking and
+restoration of unreachable vertices. Its recursion uses the local shell
+limit. The growing-word bound of \cref{thm:adaptive} also uses staged
+splits. For the local recursion, \isa{observed\_recursion\_cost} sums the
+tree charges over at most $\bits(W)+H-h$ calls, or zero on the direct branch.
+
+To extract the complete program, we separated the definitions of the
+recursive routines from the graph hypotheses used in their proofs.
+Isabelle's code generator can then use their defining equations at every
+recursive call. Minimum parallel-edge weights are computed from a finite
+filtered list, and bounded vertex tests enumerate the finite range of IDs.
+The session compiles the resulting module and evaluates cases for invalid
+input, reachable and unreachable negative cycles and both signs of overflow.
+We also ran the exported module outside Isabelle against a synchronous
+Bellman--Ford oracle with arbitrary-precision integers. It agreed on all
+$59{,}049$ three-vertex graph--source pairs described in
+\cref{sec:verification} and six further cases. The Standard ML export uses
+lists and arbitrary-precision integers. The target language representation
+affects this runtime because indexing an ML list takes time linear in the index.
 
 \section{Implementation and Experiments}
 \label{sec:implementation}
@@ -1739,7 +1807,13 @@ the generated entry. With the FIFO probe disabled, six alternating paired
 trials gave medians of 6.19 and 37.68\,ms: the first graph saved all 16
 shift bits and ran zero corrections, while the odd loop forced $h=0$ and 17
 corrections. The two inputs are \isa{lattice} and \isa{lattice-odd} in
-\isa{benchmark\_verified\_solver}.
+\isa{benchmark\_verified\_solver}. To isolate the implementation change,
+we benchmarked the two-pass tree scan and two-shift decoder against the
+fused scan and masked subtraction. Six paired trials alternated execution
+order on each input while Isabelle built in the background. The respective
+medians were 19.48 and 18.59\,ms on the modular graph, and 120.26 and
+121.99\,ms on the odd-loop graph. The returned answers and scale counts
+agreed in every run.
 
 Many arbitrary-order feasible-price graphs settled in a few FIFO scans. This
 motivated the $4m$ certificate. We repeated the six paired trials with the
@@ -1881,7 +1955,18 @@ monad~\cite{HaslbeckL19}, whose specifications carry costs, proves that the
 program refines the HOL function within a stated number of credits, and
 refines the program to LLVM with the Sepref tool~\cite{Lammich15,Lammich19jar}.
 The staged results of \cref{sec:staged} form a separate session, which imports
-the verified merge and shell cursor.
+the verified merge and shell cursor. The session \isa{ALBF\_Residue}
+exports the complete public residue program, including the local solver, from
+the functional layer. The generated module is \isa{residue\_sssp.ML}.
+We also checked the interface to the native heap. Each completed correction
+doubles the old price and adds a value in $[-2k,0]$, where $k$ is the number
+of compact vertices. After $j$ corrections its magnitude is at most
+$2k(2^j-1)$. Together with feasibility on every outgoing arc, this proves
+the storage and nonnegativity preconditions of the generated heap for the
+actual retained price (\isa{retained\_dpre}). Its LLVM Hoare triple now
+implies that decoding the returned labels yields the original distances.
+The masked subtraction has its own three-instruction refinement
+(\isa{recover\_word\_llvm}).
 
 \paragraph{Costs.}
 Framework specifications state exact costs for each of the 37 kinds of
@@ -1941,7 +2026,7 @@ each pair of vertices.
 
 \paragraph{Size.}
 \Cref{tab:size} lists the Isabelle sessions. The development behind
-\cref{thm:verified} has 36{,}431 lines in 82 theories, and the staged and adaptive sessions
+\cref{thm:verified} has 36{,}525 lines in 82 theories. The other sessions
 are counted separately below. No proof uses \isa{sorry}. The contract is
 146 lines. The generated module \isa{albf\_entry.ll}, which is the only
 verified code linked into the library, has 21{,}919 lines of LLVM IR. The
@@ -1963,16 +2048,18 @@ vertex universes.
 Session & Theories & Lines & Lemmas & Content\\
 \midrule
 \isa{ALBF\_Spec} & 1 & 146 & 4 & the contract\\
-\isa{ALBF\_Math} & 34 & 15{,}050 & 606 & HOL models; correctness and cost\\
+\isa{ALBF\_Math} & 34 & 15{,}144 & 609 & HOL models; correctness and cost\\
 \isa{ALBF\_Verified} & 37 & 12{,}783 & 453 & kernels refined to LLVM\\
 \isa{ALBF\_Solver} & 2 & 3{,}651 & 104 & split and recursion to LLVM\\
 \isa{ALBF\_Top} & 5 & 3{,}593 & 102 & scaling, solver, public entry, dense output\\
 \isa{ALBF\_Entry} & 3 & 1{,}208 & 54 & input checks, main theorems, export\\
 \midrule
-Behind \cref{thm:verified} & 82 & 36{,}431 & 1{,}323 & \\
+Behind \cref{thm:verified} & 82 & 36{,}525 & 1{,}326 & \\
 \midrule
 \isa{ALBF\_Staged} & 30 & 5{,}038 & 200 & staged construction and reconstruction\\
-\isa{ALBF\_Adaptive} & 7 & 920 & 38 & adaptive work and residue scaling\\
+\isa{ALBF\_Adaptive} & 5 & 714 & 18 & computed staged recursion and accounting\\
+\isa{ALBF\_Residue} & 11 & 1{,}380 & 63 & signed residue SSSP and ML export\\
+\isa{ALBF\_Residue\_LLVM} & 3 & 162 & 5 & residue heap and signed recovery to LLVM\\
 \isa{ALBF\_Graph\_Library} & 1 & 492 & 37 & contract and Graph Library (Isabelle2025-2)\\
 \bottomrule
 \end{tabular}
@@ -1995,8 +2082,9 @@ For growing word sizes, the slow mass profile of \cref{sec:lowerbound} rules
 out a linear shell count, and charging a staged reconstruction to the split
 potential pays for the adaptive algorithm of \cref{thm:adaptive}. What remains is a
 checked cost for the mutable queue and search workspace and a refinement of
-the whole staged recursion through scaling. The endpoint residues of
-\cref{thm:residue} lower the scale count on modular inputs. A cycle of total
+the whole staged recursion through scaling. The public Standard ML solver
+for \cref{thm:residue} has an end-to-end functional proof, including the
+corrections it computes on modular inputs. A cycle of total
 weight $-1$ limits this route to a uniform improvement. Three further
 questions are open.
 The measurements of \cref{sec:experiments} suggest charging each merge round
