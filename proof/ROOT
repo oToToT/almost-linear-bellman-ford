@@ -163,7 +163,7 @@ session ALBF_Residue_LLVM in residue_llvm = ALBF_Verified +
   description "The generated final heap and masked signed recovery for certified endpoint residues."
   options [browser_info = false]
   sessions ALBF_Residue ALBF_Math ALBF_Spec
-  theories Residue_Recovery
+  theories Residue_Recovery Proposed_Order
 
 session ALBF_Adaptive in adaptive = ALBF_Staged +
   description "Public unbounded staged SSSP, reconstruction from computed restarts and aggregate stage charges."
