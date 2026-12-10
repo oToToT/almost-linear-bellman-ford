@@ -346,12 +346,17 @@ definition wheap_push :: "'l::len2 itself \<Rightarrow> int list \<Rightarrow> n
     RETURN (ks, vs, n)
   }"
 
-lemma wheap_push_spec:
+text \<open>The costs hold for any bound \<open>cap\<close> on the size after a push or before a pop; the
+  capacity \<open>length ks\<close> is one, the size itself another, which is what a heap whose operations
+  are charged by its size (the radix queue's tags) uses.\<close>
+
+lemma wheap_push_spec_le:
   assumes len: "length vs = length ks" "n < length ks" "2 * length ks < max_snat LENGTH('l::len2)"
+    and cap: "Suc n \<le> cap"
   shows "wheap_push TYPE('l) ks vs n k v
            \<le> SPECT (emb (\<lambda>(ks', vs', n'). length ks' = length ks \<and> length vs' = length ks \<and> n' = Suc n
                                          \<and> hlist ks' vs' n' = push (hlist ks vs n) (k, v))
-                         (lift_acost (push_cost (length ks))))"
+                         (lift_acost (push_cost cap)))"
 proof -
   have su: "sift_up_prog (ks[n := k]) (vs[n := v]) n
       \<le> SPECT (emb (\<lambda>(ks', vs'). length ks' = length ks \<and> length vs' = length ks
@@ -360,8 +365,8 @@ proof -
              (lift_acost ((Discrete.log (n + 1) + 1) *m up_iter_cost + cost ''if'' 1 + cost ''call'' 1)))"
     using wsift_up_prog_spec[of "vs[n := v]" "ks[n := k]" n "Suc n"] len by simp
   have hl: "length (hlist ks vs n) = n" using len by (simp add: length_hlist)
-  have lg: "Suc (Discrete.log (Suc n)) *m up_iter_cost \<le> Suc (Discrete.log (length ks)) *m up_iter_cost"
-    using len(2) by (intro costmult_mono_nat) (simp add: log_le_iff)
+  have lg: "Suc (Discrete.log (Suc n)) *m up_iter_cost \<le> Suc (Discrete.log cap) *m up_iter_cost"
+    using cap by (intro costmult_mono_nat) (simp add: log_le_iff)
   show ?thesis
     unfolding wheap_push_def mop_array_upd_def mop_list_set_def SPECc2_def
     apply (rule gwp_specifies_I)
@@ -382,6 +387,14 @@ proof -
     done
 qed
 
+lemma wheap_push_spec:
+  assumes len: "length vs = length ks" "n < length ks" "2 * length ks < max_snat LENGTH('l::len2)"
+  shows "wheap_push TYPE('l) ks vs n k v
+           \<le> SPECT (emb (\<lambda>(ks', vs', n'). length ks' = length ks \<and> length vs' = length ks \<and> n' = Suc n
+                                         \<and> hlist ks' vs' n' = push (hlist ks vs n) (k, v))
+                         (lift_acost (push_cost (length ks))))"
+  using wheap_push_spec_le[OF len] len(2) by simp
+
 definition wheap_pop :: "'l::len2 itself \<Rightarrow> int list \<Rightarrow> nat list \<Rightarrow> nat \<Rightarrow> (int list \<times> nat list \<times> nat \<times> int \<times> nat, ecost) nrest" where
   "wheap_pop T ks vs n \<equiv> doN {
     k0 \<leftarrow> mop_array_nth ks 0;
@@ -397,13 +410,14 @@ definition wheap_pop :: "'l::len2 itself \<Rightarrow> int list \<Rightarrow> na
     RETURN (ks, vs, m, k0, v0)
   }"
 
-lemma wheap_pop_spec:
+lemma wheap_pop_spec_le:
   assumes len: "length vs = length ks" "0 < n" "n \<le> length ks" "2 * length ks < max_snat LENGTH('l::len2)"
+    and cap: "n \<le> cap"
   shows "wheap_pop TYPE('l) ks vs n
            \<le> SPECT (emb (\<lambda>(ks', vs', n', k, v). length ks' = length ks \<and> length vs' = length ks \<and> n' = n - 1
                                              \<and> hlist ks' vs' n' = pop (hlist ks vs n)
                                              \<and> (k, v) = hlist ks vs n ! 0)
-                         (lift_acost (pop_cost (length ks))))"
+                         (lift_acost (pop_cost cap)))"
 proof -
   have sd: "wsift_down_prog TYPE('l) (ks[0 := ks ! (n - 1)]) (vs[0 := vs ! (n - 1)]) (n - 1) 0
       \<le> SPECT (emb (\<lambda>(ks', vs'). length ks' = length ks \<and> length vs' = length ks
@@ -413,8 +427,8 @@ proof -
            (lift_acost ((Discrete.log (n - 1) + 1) *m down_iter_cost + cost ''if'' 1 + cost ''call'' 1)))"
     if "0 < n - 1"
     using wsift_down_prog_spec[where 'l = 'l, of "vs[0 := vs ! (n - 1)]" "ks[0 := ks ! (n - 1)]" 0 "n - 1"] len that by simp
-  have lg: "Suc (Discrete.log (n - 1)) *m down_iter_cost \<le> Suc (Discrete.log (length ks)) *m down_iter_cost"
-    using len by (intro costmult_mono_nat) (simp add: log_le_iff)
+  have lg: "Suc (Discrete.log (n - 1)) *m down_iter_cost \<le> Suc (Discrete.log cap) *m down_iter_cost"
+    using cap by (intro costmult_mono_nat) (simp add: log_le_iff)
   have h0: "hlist ks vs n ! 0 = (ks ! 0, vs ! 0)" using len by (simp add: hlist_nth)
   have hl: "length (hlist ks vs n) = n" using len by (simp add: length_hlist)
   have ne: "ks \<noteq> []" "vs \<noteq> []" using len by auto
@@ -444,6 +458,15 @@ proof -
       by (simp add: one_enat_def numeral_eq_enat)
     using len ne by simp_all
 qed
+
+lemma wheap_pop_spec:
+  assumes len: "length vs = length ks" "0 < n" "n \<le> length ks" "2 * length ks < max_snat LENGTH('l::len2)"
+  shows "wheap_pop TYPE('l) ks vs n
+           \<le> SPECT (emb (\<lambda>(ks', vs', n', k, v). length ks' = length ks \<and> length vs' = length ks \<and> n' = n - 1
+                                             \<and> hlist ks' vs' n' = pop (hlist ks vs n)
+                                             \<and> (k, v) = hlist ks vs n ! 0)
+                         (lift_acost (pop_cost (length ks))))"
+  using wheap_pop_spec_le[OF len] len(3) by simp
 
 subsection \<open>Refinement to LLVM\<close>
 

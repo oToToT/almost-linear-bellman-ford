@@ -57,6 +57,35 @@ proof -
 qed
 
 
+subsection \<open>Costs\<close>
+
+text \<open>A copy of \<open>n\<close> cells, a growth, and a push; they do not depend on the elements.\<close>
+
+definition copy_cost :: "nat \<Rightarrow> (char list, nat) acost" where
+  "copy_cost n = n *m (mop_array_nth_cost + mop_array_upd_cost + for_it_cost) + for_exit_cost"
+
+definition grow_cost :: "nat \<Rightarrow> (char list, nat) acost" where
+  "grow_cost cap = cost ''add'' 1 + cost ''add'' 1 + cost'_narray_new (cap + cap + 1) + copy_cost cap"
+
+definition dpush_cost :: "nat \<Rightarrow> nat \<Rightarrow> (char list, nat) acost" where
+  "dpush_cost n cap = cost ''icmp_slt'' 1 + cost ''if'' 1 + mop_array_upd_cost + cost ''add'' 1
+     + (if n < cap then 0 else grow_cost cap)"
+
+text \<open>\<open>Kdyn\<close> pays for one copied element, two allocated cells and the fixed parts of a growth.
+  An array of length \<open>n\<close> and capacity \<open>cap\<close> holds \<open>(2 n - cap) Kdyn\<close>: a push adds at most two
+  units, and a push into a full array, where \<open>n = cap\<close>, finds \<open>cap\<close> units, which pay for the
+  copy and leave one.\<close>
+
+definition Kdyn :: "(char list, nat) acost" where
+  "Kdyn = cost ''malloc'' 2 + mop_array_nth_cost + mop_array_upd_cost + for_it_cost + cost ''add'' 2
+     + cost'_narray_new 1 + for_exit_cost"
+
+definition dphi :: "nat \<Rightarrow> nat \<Rightarrow> (char list, nat) acost" where
+  "dphi n cap = (2 * n - cap) *m Kdyn"
+
+definition dpush_acost :: "(char list, nat) acost" where
+  "dpush_acost = cost ''icmp_slt'' 1 + cost ''if'' 1 + mop_array_upd_cost + cost ''add'' 1 + 2 *m Kdyn"
+
 context
   fixes A :: "'a \<Rightarrow> 'c::llvm_rep \<Rightarrow> assn" and z :: 'a
   assumes INIT: "GEN_ALGO z (is_init A)"
@@ -80,8 +109,6 @@ lemma array_nth_spec: "i < length (xs :: 'a list) \<Longrightarrow> mop_array_nt
 definition dcopy :: "'l::len2 itself \<Rightarrow> 'a list \<Rightarrow> 'a list \<Rightarrow> nat \<Rightarrow> ('a list, ecost) nrest" where
   "dcopy T c d n = wfor T 0 n (\<lambda>i d. doN { y \<leftarrow> mop_array_nth c i; mop_array_upd d i y }) d"
 
-definition copy_cost :: "nat \<Rightarrow> (char list, nat) acost" where
-  "copy_cost n = n *m (mop_array_nth_cost + mop_array_upd_cost + for_it_cost) + for_exit_cost"
 
 
 lemma dcopy_spec:
@@ -128,12 +155,7 @@ definition dpush :: "'l::len2 itself \<Rightarrow> 'a list \<times> nat \<times>
          n \<leftarrow> SPECc2 ''add'' (+) n 1;
          RETURN (d, n, cap) }) })"
 
-definition grow_cost :: "nat \<Rightarrow> (char list, nat) acost" where
-  "grow_cost cap = cost ''add'' 1 + cost ''add'' 1 + cost'_narray_new (cap + cap + 1) + copy_cost cap"
 
-definition dpush_cost :: "nat \<Rightarrow> nat \<Rightarrow> (char list, nat) acost" where
-  "dpush_cost n cap = cost ''icmp_slt'' 1 + cost ''if'' 1 + mop_array_upd_cost + cost ''add'' 1
-     + (if n < cap then 0 else grow_cost cap)"
 
 definition dpost :: "'a list \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> 'a \<Rightarrow> 'a list \<times> nat \<times> nat \<Rightarrow> bool" where
   "dpost c n cap x = (\<lambda>(c', n', cap'). n' = Suc n \<and> length c' = cap'
@@ -197,22 +219,6 @@ sepref_def dpush_impl is "uncurry (PR_CONST (dpush TYPE('l::len2)))"
 lemmas dpush_conc = llvm_costed_refinement[OF dpush_impl.refine[to_hnr, unfolded APP_def PR_CONST_def], OF dpush_spec]
 
 subsection \<open>The credits of a growable array\<close>
-
-text \<open>\<open>Kdyn\<close> pays for one copied element, two allocated cells and the fixed parts of a growth.
-  An array of length \<open>n\<close> and capacity \<open>cap\<close> holds \<open>(2 n - cap) Kdyn\<close>: a push adds at most two
-  units, and a push into a full array, where \<open>n = cap\<close>, finds \<open>cap\<close> units, which pay for the
-  copy and leave one.\<close>
-
-definition Kdyn :: "(char list, nat) acost" where
-  "Kdyn = cost ''malloc'' 2 + mop_array_nth_cost + mop_array_upd_cost + for_it_cost + cost ''add'' 2
-     + cost'_narray_new 1 + for_exit_cost"
-
-definition dphi :: "nat \<Rightarrow> nat \<Rightarrow> (char list, nat) acost" where
-  "dphi n cap = (2 * n - cap) *m Kdyn"
-
-definition dpush_acost :: "(char list, nat) acost" where
-  "dpush_acost = cost ''icmp_slt'' 1 + cost ''if'' 1 + mop_array_upd_cost + cost ''add'' 1 + 2 *m Kdyn"
-
 
 lemma grow_cost_le: "grow_cost cap \<le> (cap + 1) *m Kdyn"
   unfolding grow_cost_def copy_cost_def Kdyn_def for_it_cost_def for_exit_cost_def
@@ -698,13 +704,26 @@ proof (rule hn_refineI)
   qed
 qed
 
+text \<open>The abstract operations do not depend on the element assertion.\<close>
+
+definition mop_dpush :: "'a list \<Rightarrow> 'a \<Rightarrow> ('a list, ecost) nrest" where
+  "mop_dpush xs x = SPECT (emb (\<lambda>ys. ys = xs @ [x]) (lift_acost dpush_acost))"
+
+definition mop_dnth :: "'a list \<Rightarrow> nat \<Rightarrow> ('a, ecost) nrest" where
+  "mop_dnth xs i = doN { ASSERT (i < length xs); SPECT (emb (\<lambda>v. v = xs ! i) (lift_acost mop_array_nth_cost)) }"
+definition mop_dlast :: "'a list \<Rightarrow> ('a, ecost) nrest" where
+  "mop_dlast xs = doN { ASSERT (xs \<noteq> []); SPECT (emb (\<lambda>v. v = last xs) (lift_acost (cost ''sub'' 1 + mop_array_nth_cost))) }"
+definition mop_dlen :: "'a list \<Rightarrow> (nat, ecost) nrest" where
+  "mop_dlen xs = SPECT (emb (\<lambda>v. v = length xs) (lift_acost 0))"
+definition mop_dpop :: "'a list \<Rightarrow> ('a list, ecost) nrest" where
+  "mop_dpop xs = doN { ASSERT (xs \<noteq> []); SPECT (emb (\<lambda>ys. ys = butlast xs) (lift_acost (cost ''sub'' 1))) }"
+definition mop_dset :: "'a list \<Rightarrow> nat \<Rightarrow> 'a \<Rightarrow> ('a list, ecost) nrest" where
+  "mop_dset xs i x = doN { ASSERT (i < length xs); SPECT (emb (\<lambda>ys. ys = xs[i := x]) (lift_acost mop_array_upd_cost)) }"
+
 context
   fixes A :: "'a \<Rightarrow> 'c::llvm_rep \<Rightarrow> assn" and z :: 'a
   assumes INIT: "GEN_ALGO z (is_init A)"
 begin
-
-definition mop_dpush :: "'a list \<Rightarrow> 'a \<Rightarrow> ('a list, ecost) nrest" where
-  "mop_dpush xs x = SPECT (emb (\<lambda>ys. ys = xs @ [x]) (lift_acost dpush_acost))"
 
 lemma dpush_hnr:
   fixes si :: "'c ptr \<times> 'l::len2 word \<times> 'l word"
@@ -722,17 +741,6 @@ lemma dpush_hfref:
   apply (simp only: hfprod_fst_snd keep_drop_sels prod_assn_def prod.case)
   apply (rule dpush_hnr[unfolded hn_ctxt_def])
   by simp
-
-definition mop_dnth :: "'a list \<Rightarrow> nat \<Rightarrow> ('a, ecost) nrest" where
-  "mop_dnth xs i = doN { ASSERT (i < length xs); SPECT (emb (\<lambda>v. v = xs ! i) (lift_acost mop_array_nth_cost)) }"
-definition mop_dlast :: "'a list \<Rightarrow> ('a, ecost) nrest" where
-  "mop_dlast xs = doN { ASSERT (xs \<noteq> []); SPECT (emb (\<lambda>v. v = last xs) (lift_acost (cost ''sub'' 1 + mop_array_nth_cost))) }"
-definition mop_dlen :: "'a list \<Rightarrow> (nat, ecost) nrest" where
-  "mop_dlen xs = SPECT (emb (\<lambda>v. v = length xs) (lift_acost 0))"
-definition mop_dpop :: "'a list \<Rightarrow> ('a list, ecost) nrest" where
-  "mop_dpop xs = doN { ASSERT (xs \<noteq> []); SPECT (emb (\<lambda>ys. ys = butlast xs) (lift_acost (cost ''sub'' 1))) }"
-definition mop_dset :: "'a list \<Rightarrow> nat \<Rightarrow> 'a \<Rightarrow> ('a list, ecost) nrest" where
-  "mop_dset xs i x = doN { ASSERT (i < length xs); SPECT (emb (\<lambda>ys. ys = xs[i := x]) (lift_acost mop_array_upd_cost)) }"
 
 lemma dnth_hfref: "(uncurry dnth_impl, uncurry mop_dnth)
     \<in> (dyn_assn A :: _ \<Rightarrow> 'c ptr \<times> 'l::len2 word \<times> 'l word \<Rightarrow> _)\<^sup>k *\<^sub>a (wn_assn :: _ \<Rightarrow> 'l word \<Rightarrow> _)\<^sup>k \<rightarrow>\<^sub>a A"
