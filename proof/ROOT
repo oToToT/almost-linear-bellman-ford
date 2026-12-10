@@ -186,3 +186,9 @@ session ALBF_RAM in ram = ALBF_Band +
   sessions ALBF_Math ALBF_Staged "HOL-Data_Structures"
   theories Tick Radix_RAM Radix_Keys Search_RAM Read_RAM Reader_RAM Trial_RAM Collect_RAM Heavy_RAM Shape_RAM Merge_RAM Exec_RAM Band_RAM Scale_RAM Finish_RAM Core_RAM Front_RAM Public_RAM
     Search_Mag Reader_Mag Trial_Mag Collect_Mag Heavy_Mag Merge_Mag Shape_Mag Exec_Mag Band_Mag Scale_Mag Finish_Mag Core_Mag Front_Mag Public_Mag Public_Rate Audit Flat_Steps
+
+session ALBF_RAM_LLVM in ram_llvm = ALBF_RAM +
+  description "The RAM programs refined to Isabelle-LLVM with Time at every word size: a counted program and an LLVM program are related when the LLVM program returns its value within its step count times a fixed cost vector. So far: the loop and list rules, and the final Dijkstra pass."
+  options [browser_info = false]
+  sessions ALBF_Verified
+  theories Sim Sim_Loops Sim_Lists Heap_W Dijkstra_W Finish_W

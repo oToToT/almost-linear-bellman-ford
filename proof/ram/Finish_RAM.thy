@@ -304,8 +304,8 @@ qed
 
 subsection \<open>The loop\<close>
 
-definition tdrun :: "nat \<Rightarrow> nat list \<Rightarrow> nat list \<Rightarrow> int list \<Rightarrow> int list \<Rightarrow> dstate tick" where tdrun_flat:
-  "tdrun n st to sc pr = do {
+definition tdrun_run :: "nat \<Rightarrow> nat list \<Rightarrow> nat list \<Rightarrow> int list \<Rightarrow> int list \<Rightarrow> dstate tick" where tdrun_run_flat:
+  "tdrun_run n st to sc pr = do {
      lab \<leftarrow> step (n + 1) (replicate n 0);
      fin \<leftarrow> step (n + 1) (replicate n False);
      s0 \<leftarrow> step 2 (lab, fin[0 := True], [(0, 0)]);
@@ -314,15 +314,15 @@ definition tdrun :: "nat \<Rightarrow> nat list \<Rightarrow> nat list \<Rightar
 lemma mag_replicate_zero: "mag (replicate n (0::int)) = 0"
   by (induction n) simp_all
 
-lemma tdrun_def: "tdrun n st to sc pr = do {
+lemma tdrun_run_def: "tdrun_run n st to sc pr = do {
      s0 \<leftarrow> step (2 * n + 4) (dstate0 n);
      twhile 2 (\<lambda>s. snd (snd s) \<noteq> []) (tdstep st to sc pr) s0 }"
-  by (rule tick_eqI) (simp_all add: tdrun_flat dstate0_def mag_replicate_zero)
+  by (rule tick_eqI) (simp_all add: tdrun_run_flat dstate0_def mag_replicate_zero)
 
-theorem tdrun_spec:
+theorem tdrun_run_spec:
   assumes pre: "nonnegative_csr n st to sc pr"
-  shows "drun n st to sc pr = Some (tval (tdrun n st to sc pr))"
-    "ttime (tdrun n st to sc pr) \<le> 2 * n + 6 + (2 * length to + 1) * (14 * Discrete.log (length to + 2) + 32)"
+  shows "drun n st to sc pr = Some (tval (tdrun_run n st to sc pr))"
+    "ttime (tdrun_run n st to sc pr) \<le> 2 * n + 6 + (2 * length to + 1) * (14 * Discrete.log (length to + 2) + 32)"
 proof -
   let ?m = "length to"
   let ?K = "14 * Discrete.log (?m + 2) + 32"
@@ -371,7 +371,7 @@ proof -
   have wo: "while_option ?b (\<lambda>s. tval (tdstep st to sc pr s)) (dstate0 n) = Some (lab, fin, [])"
     using run unfolding fv drun_def .
   have tv: "tval (twhile 2 ?b (tdstep st to sc pr) (dstate0 n)) = (lab, fin, [])" by (rule twhile_value[OF wo])
-  show "drun n st to sc pr = Some (tval (tdrun n st to sc pr))" using run tv by (simp add: tdrun_def)
+  show "drun n st to sc pr = Some (tval (tdrun_run n st to sc pr))" using run tv by (simp add: tdrun_run_def)
   have nn: "0 \<le> ?\<Phi> (tval (twhile 2 ?b (tdstep st to sc pr) (dstate0 n)))" by (simp only: of_nat_mult[symmetric] of_nat_0_le_iff)
   have e: "?\<Phi> (dstate0 n) = int ?K * int (1 + 2 * ?m)" using usum_init_unbounded[OF pre] by (simp add: dstate0_def)
   have i: "int (ttime (twhile 2 ?b (tdstep st to sc pr) (dstate0 n))) \<le> int ?K * int (1 + 2 * ?m) + 2"
@@ -379,9 +379,29 @@ proof -
   have j: "int ((2 * ?m + 1) * ?K + 2) = int ?K * int (1 + 2 * ?m) + 2" by (simp add: algebra_simps)
   have "int (ttime (twhile 2 ?b (tdstep st to sc pr) (dstate0 n))) \<le> int ((2 * ?m + 1) * ?K + 2)" using i j by linarith
   then have "ttime (twhile 2 ?b (tdstep st to sc pr) (dstate0 n)) \<le> (2 * ?m + 1) * ?K + 2" by (simp only: of_nat_le_iff)
-  moreover have "ttime (tdrun n st to sc pr) = 2 * n + 4 + ttime (twhile 2 ?b (tdstep st to sc pr) (dstate0 n))"
-    by (simp add: tdrun_def)
-  ultimately show "ttime (tdrun n st to sc pr) \<le> 2 * n + 6 + (2 * ?m + 1) * ?K" by linarith
+  moreover have "ttime (tdrun_run n st to sc pr) = 2 * n + 4 + ttime (twhile 2 ?b (tdstep st to sc pr) (dstate0 n))"
+    by (simp add: tdrun_run_def)
+  ultimately show "ttime (tdrun_run n st to sc pr) \<le> 2 * n + 6 + (2 * ?m + 1) * ?K" by linarith
 qed
+
+
+text \<open>The pass is padded to its bound. The bound is what a heap with room for every edge costs, so
+  an implementation that allocates its heap once (\<open>Dijkstra_W\<close>) pays no more than the count.\<close>
+
+definition tdrun_bound :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
+  "tdrun_bound n m = 2 * n + 6 + (2 * m + 1) * (14 * Discrete.log (m + 2) + 32)"
+
+definition tdrun :: "nat \<Rightarrow> nat list \<Rightarrow> nat list \<Rightarrow> int list \<Rightarrow> int list \<Rightarrow> dstate tick" where
+  "tdrun n st to sc pr = do {
+     s \<leftarrow> tdrun_run n st to sc pr;
+     _ \<leftarrow> step (tdrun_bound n (length to) - ttime (tdrun_run n st to sc pr)) ();
+     tret s }"
+
+theorem tdrun_spec:
+  assumes pre: "nonnegative_csr n st to sc pr"
+  shows "drun n st to sc pr = Some (tval (tdrun n st to sc pr))"
+    "ttime (tdrun n st to sc pr) \<le> 2 * n + 6 + (2 * length to + 1) * (14 * Discrete.log (length to + 2) + 32)"
+    "ttime (tdrun n st to sc pr) = tdrun_bound n (length to)"
+  using tdrun_run_spec[OF pre] by (simp_all add: tdrun_def tdrun_bound_def)
 
 end

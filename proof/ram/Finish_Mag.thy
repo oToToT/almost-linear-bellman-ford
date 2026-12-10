@@ -230,10 +230,10 @@ qed
 
 subsection \<open>The loop\<close>
 
-theorem tdrun_mag:
+theorem tdrun_run_mag:
   assumes pre: "nonnegative_csr n st to sc pr" and S: "\<forall>e<length to. \<bar>sc ! e\<bar> \<le> int S" and P: "\<forall>v<n. \<bar>pr ! v\<bar> \<le> int P"
     and B: "n * (S + 2) + 4 * P \<le> B" "n \<le> B" "mag st \<le> B"
-  shows "tmag (tdrun n st to sc pr) \<le> B" "mag (tval (tdrun n st to sc pr)) \<le> B"
+  shows "tmag (tdrun_run n st to sc pr) \<le> B" "mag (tval (tdrun_run n st to sc pr)) \<le> B"
 proof -
   let ?b = "\<lambda>s::dstate. snd (snd s) \<noteq> []"
   let ?m = "length to"
@@ -304,12 +304,19 @@ proof -
     show ?thesis using D(1) T mu v s p by simp
   qed
   note W = twhile_mag[where P = ?P and b = ?b and f = "tdstep st to sc pr" and \<mu> = ?\<mu> and c = 2 and B = B, OF P0 body]
-  have e: "tmag (tdrun n st to sc pr) = max (mag (dstate0 n)) (tmag (twhile 2 ?b (tdstep st to sc pr) (dstate0 n)))"
-    unfolding tdrun_def tmag_simps tick_simps by (rule refl)
-  show "tmag (tdrun n st to sc pr) \<le> B" unfolding e using m0 W(2) by simp
-  have r: "tval (tdrun n st to sc pr) = tval (twhile 2 ?b (tdstep st to sc pr) (dstate0 n))"
-    unfolding tdrun_def tick_simps by (rule refl)
-  show "mag (tval (tdrun n st to sc pr)) \<le> B" unfolding r using W(1) by simp
+  have e: "tmag (tdrun_run n st to sc pr) = max (mag (dstate0 n)) (tmag (twhile 2 ?b (tdstep st to sc pr) (dstate0 n)))"
+    unfolding tdrun_run_def tmag_simps tick_simps by (rule refl)
+  show "tmag (tdrun_run n st to sc pr) \<le> B" unfolding e using m0 W(2) by simp
+  have r: "tval (tdrun_run n st to sc pr) = tval (twhile 2 ?b (tdstep st to sc pr) (dstate0 n))"
+    unfolding tdrun_run_def tick_simps by (rule refl)
+  show "mag (tval (tdrun_run n st to sc pr)) \<le> B" unfolding r using W(1) by simp
 qed
+
+
+theorem tdrun_mag:
+  assumes pre: "nonnegative_csr n st to sc pr" and S: "\<forall>e<length to. \<bar>sc ! e\<bar> \<le> int S" and P: "\<forall>v<n. \<bar>pr ! v\<bar> \<le> int P"
+    and B: "n * (S + 2) + 4 * P \<le> B" "n \<le> B" "mag st \<le> B"
+  shows "tmag (tdrun n st to sc pr) \<le> B" "mag (tval (tdrun n st to sc pr)) \<le> B"
+  using tdrun_run_mag[OF assms] by (simp_all add: tdrun_def tmag_simps)
 
 end
