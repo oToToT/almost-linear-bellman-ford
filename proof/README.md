@@ -44,16 +44,21 @@ of each theorem hands the function a fixed number of credits of every kind,
 and the run cannot spend more. For m edges and n vertices:
 
 - `albf_sparse` gets `solve_total m + 180m + 200` credits of each kind.
-- On a successful sparse probe, `albf_sparse_probe_correct` needs only `180m + 200` plus the store. `ordered_probe_finishes` proves that an eligible topologically ordered DAG reaches this path if all source path weights fit in a signed 64-bit integer. [Ordered scan proof](entry/Ordered_Probe.thy)
 - `albf_dense` gets `solve_total m + 119m + 24n + 100` credits of each kind.
+- When the input-order passes certify the distances, `albf_sparse` needs only
+  `180m + 200` (`albf_sparse_probe_correct`). This covers every DAG with
+  n ≤ m + 1 in which no edge enters a vertex after an edge that leaves it and
+  every walk from the source has a weight that fits in a signed 64-bit
+  integer (`ordered_probe_finishes` in
+  [`entry/Ordered_Probe.thy`](entry/Ordered_Probe.thy)).
 
 `solve_total m` (in `Entry.thy`) is O(m log m) for preparing the graph, plus
 `37 · 288725124540000 · almost_linear (3(m + 1))`, plus smaller terms. Here
-`almost_linear V = V (⌊log V⌋ + 2)²`. The constant
-contains a factor 127, the most scaling rounds the input limits allow (see
-below). Counting the rounds instead, the cost is O(m log² m ·
-log(mW)), where W is the largest absolute value of a negative weight, plus
-O(n) for the dense answer. The shell-count proof uses the public word-size limit to establish this bound.
+`almost_linear V = V (⌊log V⌋ + 2)²`. The constant contains a factor 127,
+the most scaling rounds the input limits allow (see below). Counting the
+rounds instead, the cost is O(m log² m · log(mW)), where W is the largest
+absolute value of a negative weight, plus O(n) for the dense answer. This
+bound holds for 64-bit inputs: the proof of the shell count uses L ≤ 64.
 
 ## How the proof works
 
@@ -106,11 +111,12 @@ most 127 (`scales_le` in [scaling](math/Scaling_Model.thy)), and
 `scaling_work` in [the scaling loop](top/Scaling_Prog.thy) multiplies by this
 127.
 
-The shell search has a word-size-independent growth proof. After at most
-25L · bits(L − 1) unsuccessful light shells, the ball reaches the heavy
-threshold. At the public word width, L ≤ 64, so the heavy search's 384L
-shells suffice for both. This choice removes the nested logarithm from the
-per-scale credit bound. [Light-shell proof](math/Shell_Model.thy)
+Both ball searches of a split use 384L shells, where L is the bit length of
+the compact graph's size. For the light search, `lsearch_size_sensitive`
+shows for every L that the ball reaches the heavy threshold after at most
+25L · bits(L − 1) failed shells, and `lsearch_not_fail` compares this with
+384L for L ≤ 64. This is what removes the nested logarithm from the cost of a
+scale. ([light-shell proof](math/Shell_Model.thy))
 
 ## Adaptive splitting on a growing-word RAM
 
@@ -179,6 +185,70 @@ poly --script tests/staged_sml.ML
 correctness theorem covers every valid finite edge list. The signed 64-bit
 local export also checks the overflow status. [Generated staged Standard ML](generated/staged_sssp.ML)
 
+The band solver of the paper's main theorem has the same interface,
+`Band_SSSP.band_public`, and the same correctness statement,
+`band_public_correct`. Its constructor runs the block test, keeps the cores
+and bands of the accepted cuts and executes the inner and outer merges. Its
+searches run under doubling budgets in both directions, and
+[`band/Band_Budget`](band/Band_Budget.thy) bounds what they spend: at most
+`12(1+G)` times the pad per accepted cut, and `(26(1+G)+8)` times the piece
+per constructor. [`band/Band_Bill`](band/Band_Bill.thy) adds the merges, which cost
+their round limit plus one times the mass of their pieces, charges searches
+`√L+1` per settled unit (radix queue and trace read), and adds the trials.
+Over the calls of one correction, recorded by an evaluation proven to return
+the solver's answer (`band_traced_answer`), the total is at most
+`3·2^25·V·L²/b` (`band_trace_scale_bill`). [`band/Band_Cost`](band/Band_Cost.thy) sums it over the
+corrections that scaling visits (`band_all_scale_bills`), as `all_scale_bills`
+does for the staged solver. [`band/Band_Cursor`](band/Band_Cursor.thy) reads a
+trace for the block test with the staged solver's verified shell cursor: each
+pass makes at most `q+1` tests and spends at most `20q+14` LLVM credits on `q`
+records.
+
+```sh
+proof/build.sh ALBF_Band
+poly --script tests/band_sml.ML
+```
+
+The session `ALBF_RAM` checks the costs behind these charges on a unit-cost
+RAM. Its programs live in the `tick` monad of [`ram/Tick`](ram/Tick.thy),
+which pairs a value with a step count and with the largest number that any
+step wrote: an array read or write is one step, and a pass over a list costs
+its length. Each
+program returns exactly the value of the HOL function it implements. They
+cover the radix queue, the band searches, trials and constructor, both merges,
+the scaling loop, the depth-first search, the compaction, the certificate scan,
+the final Dijkstra search and the two tables that the searches read.
+[`ram/Public_RAM`](ram/Public_RAM.thy) composes them into `rpublic`, which
+starts from the raw edge list. `rpublic_correct` states that it meets the
+contract of `band_public_correct` within `public_bound n m W` steps, and
+`public_bound_explicit` puts that bound in the form
+O(n + m + (min(m,n²)+1) log²n log(nW) / log log n).
+[`ram/Public_Rate`](ram/Public_Rate.thy) compares it with Duong's
+O((m + n log log n) log²n log(nW)): `public_below_duong` bounds it, times
+log₂log₂n, by 2⁶⁶ times Duong's expression for n ≥ 16, and
+`public_little_o_duong` makes it at most ε times that expression for all
+large n, uniformly in m and W. The `_Mag` theories
+bound the numbers. [`ram/Public_Mag`](ram/Public_Mag.thy) proves
+`rpublic_mag`: every value that a step of `rpublic` writes is at most
+2⁶² (n + m + U + 2)⁴, where U is the largest vertex number or absolute weight
+in the input. Words of O(log(n + m + U)) bits therefore hold every stored
+value, and `rpublic_word_ram` states the contract, the step bound and this
+word bound together. [`ram/Flat_Steps`](ram/Flat_Steps.thy) checks every
+program that `rpublic` reaches: each step is an expression of constant size
+over word operations, charged at least its work, so its intermediate values
+fit in a constant number of words; and each list can be one array changed in
+place, since no list is read after a step changed it and no shared list is
+changed. The two checks are Standard ML programs
+([`ram/Flat_Audit.ML`](ram/Flat_Audit.ML), [`ram/Own_Audit.ML`](ram/Own_Audit.ML))
+that read the programs' equations; [`ram/Audit`](ram/Audit.thy) tests them
+on programs that break their rules.
+
+```sh
+proof/build.sh ALBF_RAM
+```
+
+[Generated band Standard ML](generated/band_sssp.ML)
+
 The optional native `albf_checked` library passes IDs from the adaptive C++
 solver to `albf_hint_fill` and then to the sparse or dense generated entry.
 For every sequence of unsigned IDs the resulting walks and distances are
@@ -200,7 +270,9 @@ fit. The standalone C++ computation of the proposal has a separate cost.
 | `entry/` | `ALBF_Entry` | The input checks, the two entry theorems and the export. |
 | `residue/` | `ALBF_Residue` | Streamed certificates, shortened local corrections, signed heap recovery and the public Standard ML export. |
 | `adaptive/` | `ALBF_Adaptive` | The computed staged plan, recursive budgets and adaptive accounting. |
-| `staged/` | `ALBF_Staged` | Padded reconstruction, ordered cuts and stage budgets. |
+| `band/` | `ALBF_Band` | The wide-block search, its matching mass-profile obstruction, the band-cover merge, the tree bound from local incidence charges, the budgets of the band searches, the bill of one correction, and the executable band solver with its public correctness theorem. See the [research note](../paper/band-bound.pdf) for the full word-RAM argument. |
+| `ram/` | `ALBF_RAM` | Step-counted programs on a unit-cost RAM: the radix queue, the band solver, scaling, Dijkstra and the front end, composed into `rpublic` with its step bound and a bound on every value it stores. |
+| `staged/` | `ALBF_Staged` | Accounting and correctness components for the adaptive algorithm. |
 | `generated/` | | The LLVM IR that the build writes. |
 | `graph_library/` | `ALBF_Graph_Library` | The contract compared with the Isabelle Graph Library, in a separate Isabelle2025-2 build. |
 
@@ -227,6 +299,8 @@ in `generated/` export single building blocks, which
 6. The framework's `third_party/isabelle_llvm_time/src/lib_isabelle_llvm.c`,
    which allocates and frees memory. It aborts the process when an allocation
    fails.
+7. For the word-RAM bound of `ALBF_RAM` only: the audits
+   `ram/Flat_Audit.ML` and `ram/Own_Audit.ML`, which are not Isabelle theorems.
 
 The hand-written C++ solver, `albf::reference` (the `albf_reference` target),
 is not verified. It is the readable version of the algorithm and the baseline

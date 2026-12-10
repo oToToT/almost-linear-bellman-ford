@@ -172,3 +172,17 @@ session ALBF_Adaptive in adaptive = ALBF_Staged +
   sessions ALBF_Math ALBF_Residue
   theories Staged_Code
   export_files (in "../generated") [2] "ALBF_Adaptive.Staged_Code:code/staged_sssp.ML"
+
+session ALBF_Band in band = ALBF_Adaptive +
+  description "Band splits, budgeted band searches, two-level merging, the bill of one scale and the public band SSSP solver."
+  options [browser_info = false]
+  sessions ALBF_Math ALBF_Staged
+  theories Band_Merge_Work Band_Split Band_Budget Band_Cursor Band_Rows Band_Bill Band_Public Band_Cost Band_Code
+  export_files (in "../generated") [2] "ALBF_Band.Band_Code:code/band_sssp.ML"
+
+session ALBF_RAM in ram = ALBF_Band +
+  description "Step-counted implementations over a unit-cost RAM: the band solver from the raw edge list, with its composed step bound, a polynomial bound on every value it stores, and audits that its steps are flat and its lists used in place."
+  options [browser_info = false]
+  sessions ALBF_Math ALBF_Staged "HOL-Data_Structures"
+  theories Tick Radix_RAM Radix_Keys Search_RAM Read_RAM Reader_RAM Trial_RAM Collect_RAM Heavy_RAM Shape_RAM Merge_RAM Exec_RAM Band_RAM Scale_RAM Finish_RAM Core_RAM Front_RAM Public_RAM
+    Search_Mag Reader_Mag Trial_Mag Collect_Mag Heavy_Mag Merge_Mag Shape_Mag Exec_Mag Band_Mag Scale_Mag Finish_Mag Core_Mag Front_Mag Public_Mag Public_Rate Audit Flat_Steps
