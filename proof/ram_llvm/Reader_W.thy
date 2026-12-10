@@ -625,6 +625,14 @@ proof -
   finally show ?thesis .
 qed
 
+text \<open>A machine choice and a machine answer as the counted ones.\<close>
+
+definition cab :: "wch \<Rightarrow> band_choice option" where
+  "cab x = (case x of (found, heavy, k, i) \<Rightarrow> if found then Some (if heavy then Heavy_Block k else Light_Cut k i) else None)"
+
+definition zab :: "wrs \<Rightarrow> rside" where
+  "zab x = (case x of (light, heavy, a, b, c1, c2) \<Rightarrow> if light then RLight a b c1 c2 else if heavy then RHeavy else RMore)"
+
 context rreader
 begin
 
@@ -660,12 +668,6 @@ qed
 
 lemma twhile_ge: "while_option b (\<lambda>s. tval (f s)) s \<noteq> None \<Longrightarrow> c \<le> ttime (twhile c b f s)"
   using twhile_unfold(2,4)[of b f s c] by (cases "b s") simp_all
-
-definition cab :: "wch \<Rightarrow> band_choice option" where
-  "cab x = (case x of (found, heavy, k, i) \<Rightarrow> if found then Some (if heavy then Heavy_Block k else Light_Cut k i) else None)"
-
-definition zab :: "wrs \<Rightarrow> rside" where
-  "zab x = (case x of (light, heavy, a, b, c1, c2) \<Rightarrow> if light then RLight a b c1 c2 else if heavy then RHeavy else RMore)"
 
 lemma wpcond_spec:
   "wpcond e (k, p, s, hit) \<le> SPECT [(\<not> hit \<and> k < e) \<mapsto> lift_acost (cost ''add'' 1 + cost ''icmp_slt'' 1 + cost ''and'' 1)]"
