@@ -22,6 +22,38 @@ This is a separate Band-path development. Building the proof session
 does not change generated/albf_entry.ll or which entry point the
 existing C++ library uses.
 
+### Export and run the public Band solver
+
+From the repository root, use the pinned Isabelle and a 64-bit Clang
+toolchain with LLVM IR support. The export can take tens of minutes.
+
+```sh
+proof/isabelle.sh build -b -j 1 -o threads=6 -d .tools/afp-2022/thys \
+  -d proof/third_party/isabelle_llvm_time/thys -d proof ALBF_MIKAN_LLVM
+bash proof/mikan_llvm/export.sh
+bash proof/mikan_llvm/native/link_cli.sh
+printf '3 2 0\n0 1 -2\n1 2 3\n' | .tools/mikan-llvm/mikan_verified_cli
+python3 proof/mikan_llvm/native/check_cli.py .tools/mikan-llvm/mikan_verified_cli --random 20
+```
+
+The example prints `0 -2 1`. Input starts with vertex count, edge count,
+and source. Each following row is a tail, head, and signed 64-bit weight.
+The executable prints one exact distance per vertex (`inf` for an
+unreachable vertex), `invalid`, or `negative cycle`. Distances are not
+narrowed to 64 bits. The exported IR and executable go into
+`.tools/mikan-llvm/`, separate from the existing library's generated IR.
+
+The theorem is about the Isabelle-LLVM with Time program and its abstract
+instruction credits. The export audits its code equations for oracle
+dependencies. The native backend range-checks wide allocation counts
+before calling the 64-bit allocator. `mikan_alloc_roundtrip_exact` proves
+that the narrowing preserves abstract allocation, including its cost,
+when the check passes. `mikan_alloc_checked_cost` accounts for the four
+extra shallow LLVM operations in the check. The native allocator rejects
+unaddressable objects and aborts on allocation failure. The exporter's
+lowering, Clang, the allocator, and the command-line adapter are outside
+the Isabelle theorem, as is the native instruction count.
+
 ## What is proved
 
 [`entry/Entry.thy`](entry/Entry.thy) ends with two theorems,

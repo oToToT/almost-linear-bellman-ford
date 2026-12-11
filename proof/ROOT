@@ -196,4 +196,4 @@ session ALBF_RAM_LLVM in ram_llvm = ALBF_RAM +
 session ALBF_MIKAN_LLVM in mikan_llvm = ALBF_RAM_LLVM +
   description "The concrete public Band solver refined end to end to Isabelle-LLVM with Time, including a 1024-bit instance for 64-bit inputs."
   options [browser_info = false]
-  theories Mikan_W
+  theories Mikan_W Mikan_Alloc_Width
