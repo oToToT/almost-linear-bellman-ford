@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build paper/paper.pdf with the LaTeX pinned in flake.nix. Auxiliary files
+# Build the paper with the LaTeX pinned in flake.nix. Auxiliary files
 # and every cache stay in .tools/ inside the repository.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
