@@ -1,13 +1,13 @@
 #pragma once
 
-#include "albf/graph.hpp"
+#include "mikan/graph.hpp"
 
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
 #include <vector>
 
-namespace albf {
+namespace mikan {
 
 enum class DistanceKind {
   finite,
@@ -108,4 +108,4 @@ struct BellmanFordStats {
                                       BellmanFordStats &stats, BellmanFordSchedule schedule,
                                       std::uint64_t shuffle_seed = 1);
 
-} // namespace albf
+} // namespace mikan

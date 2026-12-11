@@ -1,20 +1,23 @@
 #pragma once
 
-#include "albf/almost_linear.hpp"
+#include "mikan/mikan.hpp"
 
 #include <optional>
 #include <vector>
 
-namespace albf::detail {
+namespace mikan::detail {
 
 // Exercise the first peeling stage at accessible graph sizes.
-SparseAlmostLinearResult local_sparse(const DirectedGraph& graph, Vertex source);
-SparseAlmostLinearResult staged_sparse(const DirectedGraph& graph, Vertex source);
+SparseSolverResult local_sparse(const DirectedGraph& graph, Vertex source);
+SparseSolverResult staged_sparse(const DirectedGraph& graph, Vertex source);
+// The band split and two-level merge of Mikan (Sections 6 and 7 of paper/paper.tex), without the FIFO
+// repair of the reference entry, for paired comparisons with the two above.
+SparseSolverResult band_sparse(const DirectedGraph& graph, Vertex source);
 
 // The dense DFS/scaling path also serves as the control in paired benchmarks.
-AlmostLinearResult dense_from_sparse(const DirectedGraph& graph, Vertex source,
-                                    AlmostLinearStats stats = {});
+SolverResult dense_from_sparse(const DirectedGraph& graph, Vertex source,
+                               SolverStats stats = {});
 std::optional<std::vector<DistanceLabel>> alternating_distances(
-    const DirectedGraph& graph, Vertex source, AlmostLinearStats& stats);
+    const DirectedGraph& graph, Vertex source, SolverStats& stats);
 
-} // namespace albf::detail
+} // namespace mikan::detail

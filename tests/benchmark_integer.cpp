@@ -15,8 +15,8 @@
 #include <vector>
 
 namespace {
-using albf::Vertex;
-using albf::Weight;
+using mikan::Vertex;
+using mikan::Weight;
 
 // The low bit of the original family ID determines which solver runs first.
 enum class Family { chain = 0, reverse = 2, forward = 3, permuted = 4, spoked = 5, random = 6, shuffled_chain = 7 };
@@ -57,7 +57,7 @@ bool order_pair(Family family) {
 }
 
 struct Fixture {
-  albf::DirectedGraph graph;
+  mikan::DirectedGraph graph;
   std::size_t negative_edges = 0;
   std::size_t negative_vertices = 0;
 };
@@ -80,7 +80,7 @@ Fixture generate(Family family, Vertex n, std::uint64_t graph_seed) {
     else potential[v] = -64 * static_cast<Weight>(v);
   }
 
-  Fixture fixture{albf::DirectedGraph(n)};
+  Fixture fixture{mikan::DirectedGraph(n)};
   std::vector<bool> negative_tail(n);
   const auto add = [&](Vertex u, Vertex v, Weight reduced_cost) {
     const Weight weight = reduced_cost + potential[v] - potential[u];
@@ -123,7 +123,7 @@ Fixture generate(Family family, Vertex n, std::uint64_t graph_seed) {
     auto edges = fixture.graph.edges();
     for (auto i = edges.size(); i > 1; --i)
       std::swap(edges[i - 1], edges[uniform_below(order, i)]);
-    fixture.graph = albf::DirectedGraph(n);
+    fixture.graph = mikan::DirectedGraph(n);
     for (const auto& e : edges) fixture.graph.add_edge(e.from, e.to, e.weight);
   }
   return fixture;
@@ -136,37 +136,37 @@ double seconds(Callable run) {
   return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 }
 
-void verify(const albf::SsspResult &actual, const albf::SsspResult &reference, Vertex n) {
-  if (actual.status != albf::SsspStatus::success || actual.status != reference.status ||
+void verify(const mikan::SsspResult &actual, const mikan::SsspResult &reference, Vertex n) {
+  if (actual.status != mikan::SsspStatus::success || actual.status != reference.status ||
       actual.distance.size() != n || reference.distance.size() != n)
     throw std::runtime_error("expected one finite label for every vertex");
   for (Vertex v = 0; v < n; ++v) {
     const auto &a = actual.distance[v], &b = reference.distance[v];
-    if (a.kind != albf::DistanceKind::finite || a.kind != b.kind || a.value != b.value)
+    if (a.kind != mikan::DistanceKind::finite || a.kind != b.kind || a.value != b.value)
       throw std::runtime_error("distance mismatch at vertex " + std::to_string(v));
   }
 }
 
 void compare_schedules(const Fixture& fixture, Case test, std::size_t size_index,
                        unsigned sample, std::uint64_t graph_seed, std::uint64_t shuffle_seed) {
-  using Schedule = albf::BellmanFordSchedule;
+  using Schedule = mikan::BellmanFordSchedule;
   constexpr std::array<Schedule, 4> schedules{Schedule::insertion_order, Schedule::shuffled,
                                              Schedule::alternating, Schedule::frontier};
   constexpr std::array<const char*, 5> names{"insertion", "shuffled", "alternating", "frontier", "integer"};
   constexpr auto methods = names.size();
   const Vertex n = fixture.graph.vertex_count();
-  std::array<albf::SsspResult, methods> results;
+  std::array<mikan::SsspResult, methods> results;
   std::array<double, methods> elapsed{};
-  std::array<albf::BellmanFordStats, schedules.size()> stats{};
+  std::array<mikan::BellmanFordStats, schedules.size()> stats{};
   for (std::size_t i = 0; i < methods; ++i) {
     const auto method = (i + static_cast<unsigned>(test.family) + size_index + sample) % methods;
     // Each solver starts from the same edge list with a cold adjacency index.
     auto graph = fixture.graph;
     if (method == schedules.size()) {
-      elapsed[method] = seconds([&] { results[method] = albf::reference::almost_linear_bellman_ford(graph, 0).sssp; });
+      elapsed[method] = seconds([&] { results[method] = mikan::reference::shortest_paths(graph, 0).sssp; });
     } else {
       elapsed[method] = seconds([&] {
-        results[method] = albf::bellman_ford(graph, 0, stats[method], schedules[method], shuffle_seed);
+        results[method] = mikan::bellman_ford(graph, 0, stats[method], schedules[method], shuffle_seed);
       });
     }
   }
@@ -182,9 +182,9 @@ void compare_schedules(const Fixture& fixture, Case test, std::size_t size_index
 
 // Two workloads held out from the schedule comparison: row-major directed
 // grid, and a directed tree with its edge list shuffled before either solve.
-albf::DirectedGraph probe_dag(Vertex n, std::uint64_t graph_seed, bool grid) {
+mikan::DirectedGraph probe_dag(Vertex n, std::uint64_t graph_seed, bool grid) {
   std::mt19937_64 random(graph_seed);
-  std::vector<albf::Edge> edges;
+  std::vector<mikan::Edge> edges;
   const auto add = [&](Vertex from, Vertex to) {
     edges.push_back({from, to, static_cast<Weight>(uniform_below(random, 33)) - 16});
   };
@@ -199,23 +199,23 @@ albf::DirectedGraph probe_dag(Vertex n, std::uint64_t graph_seed, bool grid) {
     for (auto i = edges.size(); i > 1; --i)
       std::swap(edges[i - 1], edges[uniform_below(random, i)]);
   }
-  albf::DirectedGraph graph(n);
+  mikan::DirectedGraph graph(n);
   for (const auto& edge : edges) graph.add_edge(edge.from, edge.to, edge.weight);
   return graph;
 }
 
-void measure_probe(const albf::DirectedGraph& fixture, const char* name,
+void measure_probe(const mikan::DirectedGraph& fixture, const char* name,
                    unsigned sample, std::uint64_t graph_seed) {
-  albf::BellmanFordStats stats;
-  const auto reference = albf::bellman_ford(fixture, 0, stats, albf::BellmanFordSchedule::frontier);
+  mikan::BellmanFordStats stats;
+  const auto reference = mikan::bellman_ford(fixture, 0, stats, mikan::BellmanFordSchedule::frontier);
   for (unsigned repeat = 0; repeat < 2; ++repeat) {
     for (unsigned run = 0; run < 2; ++run) {
       const bool probe = (sample + repeat + run) % 2;
       auto graph = fixture;
-      albf::AlmostLinearResult result;
+      mikan::SolverResult result;
       const auto time = seconds([&] {
-        result = probe ? albf::reference::almost_linear_bellman_ford(graph, 0)
-                       : albf::detail::dense_from_sparse(graph, 0);
+        result = probe ? mikan::reference::shortest_paths(graph, 0)
+                       : mikan::detail::dense_from_sparse(graph, 0);
       });
       verify(result.sssp, reference, graph.vertex_count());
       std::cout << name << ',' << graph.vertex_count() << ',' << graph.edge_count()
@@ -251,12 +251,12 @@ void measure(Case test, std::size_t size_index, unsigned sample, bool compare_ba
     compare_schedules(fixture, test, size_index, sample, graph_seed, seed(UINT64_C(0x53485546464c45), key));
     return;
   }
-  albf::AlmostLinearResult result;
-  albf::SsspResult reference;
-  albf::BellmanFordStats bf;
+  mikan::SolverResult result;
+  mikan::SsspResult reference;
+  mikan::BellmanFordStats bf;
   // The archived CSV measures the DFS/scaling solver, including its counters.
-  const auto solve = [&] { result = albf::detail::dense_from_sparse(fixture.graph, 0); };
-  const auto baseline = [&] { reference = albf::bellman_ford(fixture.graph, 0, bf); };
+  const auto solve = [&] { result = mikan::detail::dense_from_sparse(fixture.graph, 0); };
+  const auto baseline = [&] { reference = mikan::bellman_ford(fixture.graph, 0, bf); };
   double solver_time, baseline_time;
   if ((static_cast<unsigned>(test.family) ^ size_index ^ sample) & 1U) {
     solver_time = seconds(solve);
@@ -291,13 +291,13 @@ int main(int argc, char** argv) {
     const bool compare_baselines = argc == 2 && std::string(argv[1]) == "--baselines";
     if (argc != 1 && !compare_baselines) throw std::runtime_error("usage: reproduce_cpp_integer.sh [--baselines|--probe]");
     const auto warmup = generate(Family::chain, 16, seed(UINT64_C(0x5741524d47524150), 0));
-    const auto reference = albf::bellman_ford(warmup.graph, 0);
-    verify(albf::reference::almost_linear_bellman_ford(warmup.graph, 0).sssp, reference, 16);
+    const auto reference = mikan::bellman_ford(warmup.graph, 0);
+    verify(mikan::reference::shortest_paths(warmup.graph, 0).sssp, reference, 16);
     if (compare_baselines)
       std::cout << "family,n,m,sample,graph_seed,shuffle_seed,method,seconds,bf_passes,bf_edge_scans\n";
     else
       std::cout << "mode,b,h,base,family,n,m,negative_edges,negative_vertices,"
-                 "almost_linear_used_recursion,sample,graph_seed,algorithm_seed,"
+                 "solver_used_recursion,sample,graph_seed,algorithm_seed,"
                  "seconds,bellman_ford_seconds,bellman_ford_passes,bellman_ford_edge_scans,"
                  "edge_scans,recursion_input_edges,recursion_input_tree_nodes,peak_edges,"
                  "peak_tree_nodes,recursion_calls,shortcut_rounds,uniform_closures_skipped,"

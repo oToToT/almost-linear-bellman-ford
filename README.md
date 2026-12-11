@@ -1,49 +1,86 @@
-# Almost-linear Bellman–Ford
+# Mikan
 
-A deterministic C++17 library for exact single-source shortest paths on directed
-graphs with signed 64-bit edge weights. It detects negative cycles reachable
-from the source. With Clang it runs machine-checked code (see below);
-otherwise it uses only the C++ standard library.
+Mikan is a deterministic algorithm for exact single-source shortest paths
+with negative integer weights. This repository holds its paper, its Isabelle
+proofs and a C++17 library for directed graphs with signed 64-bit edge
+weights, which detects negative cycles that the source reaches. Built with
+Clang, the library runs LLVM code generated from an Isabelle proof of its
+correctness and of its running time. That code runs the baseline algorithm of
+the paper, with one merge per split. Mikan itself runs in the hand-written
+solver `mikan::reference`.
 
-Both public solvers can certify distances directly from the input edge list
-in up to three alternating Bellman–Ford passes. On a DAG whose edges are
-grouped by tail in topological order, the first pass establishes the distances
-and the second confirms them. The sparse entry takes this path when n ≤ m + 1
-and all source-path sums fit in a signed 64-bit integer. Other inputs can
-fall back to the verified scaling solver. [Performance measurements and reproduction commands](docs/performance.md)
+- **Algorithm.** A variant of Duong's deterministic algorithm
+  ([arXiv:2609.05590](https://arxiv.org/abs/2609.05590)). It uses bit scaling,
+  ball growing, and a merge by rounds of Dial's bucket queue and Bellman–Ford
+  sweeps. Each split is merged twice: a thin skin around each piece pays for
+  the recursion, and a merge on thicker peels around the cuts (called bands
+  in the code and the proofs) lets the merge of the whole piece run few
+  rounds. For weights at least −W, W ≥ 1, this takes
+  O(n + (m+1) log²n log(nW) / log log n) time on a word RAM, at least a
+  factor log log n below Duong's bound for every m. The bound is
+  asymptotic: at practical sizes the peels are empty unless a piece has at
+  least 46,144 vertices. If all paths to each vertex have the same weight
+  modulo g, a power of two found by a linear scan, the scaling factor drops
+  to log(2+kW/g) for k reachable vertices. Isabelle checks the general bound
+  for a step-counted version on a unit-cost RAM, its comparison with Duong's
+  bound, and that every value it stores has O(log(n + m + U)) bits, where U
+  is the largest absolute input number.
+- **Verified bound.** For 64-bit inputs, the proof bounds the number of LLVM
+  instructions that the generated code executes. One scaling round costs
+  O(m log² m), with an explicit constant, and there are at most 127 rounds.
+- **Fast path.** Up to three Bellman–Ford passes over the input edge list
+  certify the distances on many easy inputs. On a DAG whose edges are grouped
+  by tail in topological order, the whole call is linear.
 
-The adaptive C++ solver uses deterministic padded decompositions. For weights at least −W, W ≥ 1, the adaptive algorithm takes
-O(n + (m+1) log²(2+n) log(2+nW)) time on a growing-word RAM. It tries a
-short local split and switches to a staged split if a light-shell search
-exhausts its allowance. If all paths to each vertex have the same weight
-modulo g, a power of two found by a linear scan, the scaling factor drops
-to log(2+kW/g) for k reachable vertices. The general bound is a paper
-proof with machine-checked components. [Paper](paper/paper.pdf)
+[Paper](paper/paper.pdf) · [Proof](proof/README.md) · [Measurements](docs/performance.md)
+
+Section 2 of the paper is an illustrated tour of the algorithm that needs no
+background. Sections 6 and 7 present Mikan and prove its bound, Section 8 says
+what Isabelle checks and why, and Appendix A tells how we found the algorithm.
+Isabelle checks the block search, the merge round bounds and the
+tree accounting. An executable HOL version of Mikan has a public correctness
+theorem and a Standard ML export. A step-counted version on a unit-cost RAM
+starts from the raw edge list and returns the same answer. Isabelle bounds its
+steps by O(n + m + (m+1) log²n log(nW) / log log n), with explicit constants
+([`proof/ram/Public_RAM.thy`](proof/ram/Public_RAM.thy)), and every value it
+stores by 2⁶² (n + m + U + 2)⁴
+([`proof/ram/Public_Mag.thy`](proof/ram/Public_Mag.thy)). Two Standard ML
+checks, run by the build, show that each step is a constant number of word
+operations and that each list can live in one array changed in place. They
+are not Isabelle theorems. A refinement of the RAM programs to LLVM code,
+which will replace them, is in progress in
+[`proof/ram_llvm/`](proof/ram_llvm).
 
 ## Usage
 
 ```cpp
-#include <albf/almost_linear.hpp>
+#include <mikan/mikan.hpp>
 
 int main() {
-    albf::DirectedGraph graph(3);
+    mikan::DirectedGraph graph(3);
     graph.add_edge(0, 1, -2);
     graph.add_edge(1, 2, 5);
 
-    const auto result = albf::almost_linear_bellman_ford(graph, 0);
+    const auto result = mikan::shortest_paths(graph, 0);
     return result.sssp.distance.at(2).value == 3 ? 0 : 1;
 }
 ```
 
-The dense function returns one label per declared vertex. For sparse vertex IDs,
-`almost_linear_bellman_ford_sparse(graph, source)` returns reachable labels in
-vertex order. Both functions return `SsspStatus::reachable_negative_cycle` with
-empty labels for a reachable negative cycle. A finite distance outside the
-signed 64-bit range raises `std::overflow_error`.
+`shortest_paths` returns one label per declared vertex.
+`shortest_paths_sparse` returns only the reachable vertices, in increasing
+order, so its storage does not depend on the declared vertex count.
+Both return `SsspStatus::reachable_negative_cycle` with no labels when the
+source reaches a negative cycle.
 
-Clang builds also provide `albf::checked_adaptive_sssp` and
-`albf::checked_adaptive_sssp_sparse` in `albf/checked.hpp`. Link the
-`albf_checked` target. The adaptive C++ solver proposes IDs of tight edges.
+| Condition | Exception |
+|---|---|
+| The source is not a vertex | `std::out_of_range` |
+| A distance does not fit in a signed 64-bit integer | `std::overflow_error` |
+| 2^50 edges or more, or a dense answer with 2^63 vertices or more (verified build only) | `std::length_error` |
+
+Clang builds also provide `mikan::checked_adaptive_sssp` and
+`mikan::checked_adaptive_sssp_sparse` in `mikan/checked.hpp`. Link the
+`mikan_checked` target. The C++ solver proposes IDs of tight edges.
 Generated LLVM replays the original edges and computes the public answer.
 [Proof of the composed native calls](proof/entry/Hinted_Entry.thy)
 
@@ -51,78 +88,77 @@ Generated LLVM replays the original edges and computes the public answer.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --config Release
-(cd build && ctest -C Release --output-on-failure)
+cmake --build build
+(cd build && ctest --output-on-failure)
 ```
 
-Link your CMake executable to the `albf` target to use the library.
+Link your CMake target to `mikan`. The option `MIKAN_VERIFIED` selects the
+generated code. It is on by default for Clang, which is the only compiler that
+accepts LLVM IR. With other compilers, or with `-DMIKAN_VERIFIED=OFF`, the
+library runs the hand-written C++ solver and needs only the standard library.
 
-## Verified solver
+## What is verified
 
-When you build with Clang, the two functions above run code that Isabelle
-generated from a machine-checked proof. The CMake option `ALBF_VERIFIED`
-controls this, and it is on by default for Clang. In that build the `albf`
-library contains no other solver code.
+The theorems `albf_sparse_correct` and `albf_dense_correct` in
+[`proof/entry/Entry.thy`](proof/entry/Entry.thy) have no premises. For every
+edge array, vertex count and source, the generated function does one of two
+things:
 
-The proof covers every input. The theorems `albf_sparse_correct` and
-`albf_dense_correct` in `proof/entry/Entry.thy` say that, for any edge list,
-vertex count and source, the generated code does one of two things:
+- It rejects bad input: a source or an edge endpoint outside the graph, or
+  2^50 edges or more.
+- Otherwise it returns the exact distances, a reachable negative cycle, or an
+  overflow.
 
-- It rejects bad input: a source outside the graph (`std::out_of_range`), an
-  edge endpoint outside the graph (`std::invalid_argument`), or 2^50 edges or
-  more (`std::length_error`).
-- Otherwise it returns the right answer: the exact distances, a reachable
-  negative cycle, or `std::overflow_error` when a distance does not fit in a
-  signed 64-bit integer.
+The same theorems bound the number of executed LLVM instructions of each of
+the 37 kinds, for n vertices and m edges:
 
-The dense function also throws `std::length_error` when the distances exist
-but there are 2^63 vertices or more, too many to return one label each.
+| Entry | Bound for each kind of instruction |
+|---|---|
+| Sparse | `solve_total m + 180m + 200` |
+| Sparse, when the input-order passes certify the distances | `180m + 200` |
+| Dense | `solve_total m + 119m + 24n + 100` |
 
-The same theorems bound the number of LLVM instructions of each of the 37 kinds.
-For n vertices and m edges the sparse entry gets `solve_total m + 180m + 200`
-credits of each kind. When the sparse probe certifies its labels,
-`albf_sparse_probe_correct` gives a linear bound of `180m + 200` credits of
-each kind plus the final store. This includes topologically ordered DAGs when
-n ≤ m + 1 and every source path weight fits in a signed 64-bit integer.
-The dense entry gets `solve_total m + 119m + 24n + 100`.
-With V = 3(m + 1), the common term is
+    solve_total m = 37 · 288725124540000 · V (⌊log₂ V⌋ + 2)² + O(m log m),  V = 3(m + 1)
 
-    solve_total m = 37 · 288725124540000 · V (⌊log₂ V⌋ + 2)² + O(m log m).
+The constant contains the 127 scaling rounds that 64-bit inputs allow. In a
+Clang build the `mikan` library contains no other solver code.
+`src/verified.cpp` only passes the arrays to the generated code, copies the
+results and turns error statuses into exceptions.
 
-The public 64-bit bound is O(n + (m + 1) log²(2 + m)). The constant
-288725124540000 includes the maximum of 127 scaling rounds. Counting the
-rounds separately, the compact solver spends O(V log²(2 + V)) per scale,
-where V is the mass of the compact graph. Scaling runs for at most
-bits(W) + bits(k) + 1 rounds, where k is the number of
-reachable vertices and W is the magnitude of the most negative weight.
+The hand-written C++ solver runs Mikan by default and exposes it as
+`mikan::reference`. It also contains the local-first adaptive and the
+staged constructors of Appendix C of the paper. It is checked against the
+generated solver and Bellman–Ford. The end-to-end instruction theorem covers
+the generated LLVM solver, which runs the baseline (the proofs call it the
+local algorithm).
 
-A sharper analysis of the light shells let us reduce the actual search and
-merge limits. Both shell searches now use 384L, where L is the ceiling of
-the base-two logarithm of the compact mass, with a minimum of one. This
-limit suffices throughout the public word width. For a growing word size,
-the reconstruction proof bounds work across the recursion tree under a
-local cost assumption. The staged constructor still needs a costed LLVM
-implementation and integration with scaling. [Shell proof and comparison with Duong's bound](docs/staged-reconstruction.md)
+The Isabelle sessions, their theorems and the generated code still carry the
+project's earlier prefix `albf`. They will be renamed when the refinement in
+`proof/ram_llvm/` is finished.
 
-`src/verified.cpp` only passes the edges, vertex count and source to the
-generated code, copies the results into the C++ types, and turns error
-statuses into the exceptions above.
+## Speed
 
-The hand-written C++ solver uses the same input certificate and shell cap.
-Its ball searches reuse a bounded-key radix queue and its final Dijkstra
-uses a binary heap for wide keys. The Isabelle theorem covers the generated
-LLVM. We check the hand-written implementation by differential testing.
-The `albf::reference` namespace in the separate `albf_reference` target
-exposes this solver. It reports detailed statistics and is the baseline in tests and
-benchmarks. Without Clang, or with `-DALBF_VERIFIED=OFF`, the library runs
-this solver instead.
+Median times of one sparse call on arm64 macOS:
 
-On a signed DAG with 50,000 vertices and 200,000 arcs grouped by topological
-tail, the public sparse solver took 0.54 ms, down from 31.11 ms. The same arcs
-in their original order took 44.25 ms, compared with 43.66 ms previously.
-Both comparisons use medians of five paired trials of the generated solver.
-On the ordered DAG the pure C++ sparse entry took 1.29 ms, down from 35.82 ms,
-in six trials per configuration.
-[Six graph families and benchmark commands](docs/performance.md)
+| Graph | Vertices | Edges | Verified LLVM | C++ |
+|---|---:|---:|---:|---:|
+| DAG, edges grouped by tail in topological order | 50,000 | 200,000 | 0.54 ms | 1.29 ms |
+| Same DAG, original edge order | 50,000 | 200,000 | 44.25 ms | 39.90 ms |
+| Random graph with feasible prices | 20,000 | 100,000 | 552.1 ms | 550.7 ms |
+| Bidirectional chain with expensive source edges | 262,144 | 786,429 | 689.0 ms | 773.0 ms |
 
-[Paper and derivations](paper/paper.pdf) · [Proof, assumptions and build steps](proof/README.md)
+On inputs where insertion-order Bellman–Ford needs many passes, the solver
+wins by a factor that grows with the size, 14.6× to 80.8× at 16,384 vertices
+in our tests. A Bellman–Ford whose schedule suits the input can still be
+faster. [All measurements](docs/performance.md)
+
+## Layout
+
+| Path | Content |
+|---|---|
+| `include/mikan/` | The public headers. |
+| `src/` | The glue to the generated code, the hand-written solver, and Bellman–Ford with the input-order certificate. |
+| `proof/` | The Isabelle theories, the generated LLVM IR and the build scripts. |
+| `tests/` | Unit and differential tests, and the benchmarks behind the measurements. |
+| `paper/` | The paper. `paper/build.sh` rebuilds the PDF with the LaTeX pinned in `flake.nix`. |
+| `docs/` | The measurements and their raw data. |

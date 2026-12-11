@@ -1,7 +1,7 @@
 # Verified core
 
 This directory holds Isabelle proofs that the shortest-path solver in the
-`albf` library is correct and runs in almost-linear time. Isabelle-LLVM with
+`mikan` library is correct and runs in almost-linear time. Isabelle-LLVM with
 Time generates the solver's code from the proofs and writes it to
 `generated/albf_entry.ll`. When the library is built with Clang, its public
 functions run that code.
@@ -122,7 +122,7 @@ scale. ([light-shell proof](math/Shell_Model.thy))
 
 The short local split can exhaust its shells as the word size grows.
 The C++ solver then discards the attempt and runs the staged constructor.
-The two constructors may be mixed in one recursion. Section 6 of the
+The two constructors may be mixed in one recursion. Appendix C of the
 paper proves a deterministic O(V log²(2+V)) word-operation bound per
 scale, including failed attempts. Isabelle proves the public all-staged algorithm on arbitrary integer
 weights and graph sizes. `staged_public_correct` covers coalescing, signed
@@ -249,7 +249,7 @@ proof/build.sh ALBF_RAM
 
 [Generated band Standard ML](generated/band_sssp.ML)
 
-The optional native `albf_checked` library passes IDs from the adaptive C++
+The optional native `mikan_checked` library passes IDs from the adaptive C++
 solver to `albf_hint_fill` and then to the sparse or dense generated entry.
 For every sequence of unsigned IDs the resulting walks and distances are
 exactly those of the original graph. The composed triples account for the
@@ -270,14 +270,14 @@ fit. The standalone C++ computation of the proposal has a separate cost.
 | `entry/` | `ALBF_Entry` | The input checks, the two entry theorems and the export. |
 | `residue/` | `ALBF_Residue` | Streamed certificates, shortened local corrections, signed heap recovery and the public Standard ML export. |
 | `adaptive/` | `ALBF_Adaptive` | The computed staged plan, recursive budgets and adaptive accounting. |
-| `band/` | `ALBF_Band` | The wide-block search, its matching mass-profile obstruction, the band-cover merge, the tree bound from local incidence charges, the budgets of the band searches, the bill of one correction, and the executable band solver with its public correctness theorem. See the [research note](../paper/band-bound.pdf) for the full word-RAM argument. |
+| `band/` | `ALBF_Band` | The wide-block search, its matching mass-profile obstruction, the band-cover merge, the tree bound from local incidence charges, the budgets of the band searches, the bill of one correction, and the executable band solver with its public correctness theorem. Sections 6 and 7 of the [paper](../paper/paper.pdf) give the full word-RAM argument for this algorithm, Mikan. |
 | `ram/` | `ALBF_RAM` | Step-counted programs on a unit-cost RAM: the radix queue, the band solver, scaling, Dijkstra and the front end, composed into `rpublic` with its step bound and a bound on every value it stores. |
 | `ram_llvm/` | `ALBF_RAM_LLVM` | The RAM programs refined to LLVM at every word size, within their step counts times a fixed cost vector, to replace the two audits. So far: the loop and list rules, growable arrays whose operations cost a constant on average (`Dyn`), a width-generic heap, the final Dijkstra pass (`tdrun_llvm`), the radix queue (`Radix_W`: creation, push and pop, each within its counted steps), the ball search (`Search_W`: one edge, one step, the loops, and the whole search within a constant times its `O((b + 1)(k + hc))` counted steps, `wsearch_spec`), the search reader (`Reader_W`: the cursor, the block and shell passes, the block choice, and the whole read within a constant times its `116q + 143` counted steps, `wrread_spec`), the trial of a center (`Trial_W`: one attempt of two searches and reads, the doubling loop, and the whole trial within a constant times its counted steps plus one, `wtrial_spec`, `wtrial_bound`), the collection over the centers (`Collect_W`: the recursion as a while loop over a cuts array, the unmarking, the compaction of the kept cuts, and the whole collection within a constant times its counted steps plus twice the number of centers, `wcollect_spec`, `wcollect_bound`), and the heavy node (`Heavy_W`: the piece passes, the grouped picks, the node's child and outer pieces in ownership arrays, and the whole node within a constant times its counted steps, `wheavy_simr`, `wheavy_bound`), and the layout (`Shape_W`: the bucket passes, side-node assembly, and `wshape_simr` for the whole layout within a constant times its counted steps). |
 | `staged/` | `ALBF_Staged` | Accounting and correctness components for the adaptive algorithm. |
 | `generated/` | | The LLVM IR that the build writes. |
 | `graph_library/` | `ALBF_Graph_Library` | The contract compared with the Isabelle Graph Library, in a separate Isabelle2025-2 build. |
 
-Only `generated/albf_entry.ll` goes into the `albf` library. The other files
+Only `generated/albf_entry.ll` goes into the `mikan` library. The other files
 in `generated/` export single building blocks, which
 `tests/verified_test.cpp` tests from C++.
 
@@ -303,9 +303,9 @@ in `generated/` export single building blocks, which
 7. For the word-RAM bound of `ALBF_RAM` only: the audits
    `ram/Flat_Audit.ML` and `ram/Own_Audit.ML`, which are not Isabelle theorems.
 
-The hand-written C++ solver, `albf::reference` (the `albf_reference` target),
+The hand-written C++ solver, `mikan::reference` (the `mikan_reference` target),
 is not verified. It is the readable version of the algorithm and the baseline
-in tests and benchmarks. A Clang build of `albf` does not contain it.
+in tests and benchmarks. A Clang build of `mikan` does not contain it.
 
 ## Build
 
@@ -331,7 +331,7 @@ proof/graph_library/build.sh
 ```
 
 C++ builds compile the IR committed in `generated/`, so they don't need
-Isabelle. With `-DALBF_VERIFIED=OFF`, the library runs the hand-written C++
+Isabelle. With `-DMIKAN_VERIFIED=OFF`, the library runs the hand-written C++
 solver instead.
 
 The framework was last ported to Isabelle2022, which ships z3, veriT and

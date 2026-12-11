@@ -1,11 +1,11 @@
-#include "albf/checked.hpp"
+#include "mikan/checked.hpp"
 #include "verified_order.hpp"
 
 #include <cstdint>
 #include <stdexcept>
 #include <vector>
 
-namespace albf {
+namespace mikan {
 namespace {
 
 std::vector<std::uint64_t> proposed_order(const DirectedGraph& graph, Vertex source) {
@@ -29,9 +29,9 @@ std::vector<std::uint64_t> proposed_order(const DirectedGraph& graph, Vertex sou
   }
   if (topological) return {};
 
-  AlmostLinearResult proposal;
+  SolverResult proposal;
   try {
-    proposal = reference::almost_linear_bellman_ford(graph, source);
+    proposal = reference::shortest_paths(graph, source);
   } catch (const std::logic_error&) {
     return {};
   } catch (const std::runtime_error&) {
@@ -75,12 +75,12 @@ std::vector<std::uint64_t> proposed_order(const DirectedGraph& graph, Vertex sou
 
 } // namespace
 
-AlmostLinearResult checked_adaptive_sssp(const DirectedGraph& graph, Vertex source) {
+SolverResult checked_adaptive_sssp(const DirectedGraph& graph, Vertex source) {
   return detail::solve_dense_with_order(graph, source, proposed_order(graph, source));
 }
 
-SparseAlmostLinearResult checked_adaptive_sssp_sparse(const DirectedGraph& graph, Vertex source) {
+SparseSolverResult checked_adaptive_sssp_sparse(const DirectedGraph& graph, Vertex source) {
   return detail::solve_sparse_with_order(graph, source, proposed_order(graph, source));
 }
 
-} // namespace albf
+} // namespace mikan

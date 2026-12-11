@@ -73,7 +73,7 @@ void check(bool ok, const char *message) {
 
 void test_dense_probe() {
   using Labels = std::vector<std::optional<int64_t>>;
-  const auto run = [](int64_t n, int64_t source, const std::vector<albf::Edge> &edges,
+  const auto run = [](int64_t n, int64_t source, const std::vector<mikan::Edge> &edges,
                       const std::optional<Labels> &expected) {
     albf_probe_result r{};
     albf_dense_probe(n, edges.size(), source, edges.data(), &r);
@@ -108,7 +108,7 @@ void test_sparse_index() {
   };
   std::mt19937_64 random(3913);
   for (const std::size_t count : {0, 1, 15, 16, 17, 255, 2048}) {
-    std::vector<albf::Edge> edges;
+    std::vector<mikan::Edge> edges;
     for (std::size_t i = 0; i < count; ++i)
       edges.push_back({vertices[random() % vertices.size()], random(), static_cast<int64_t>(i)});
     auto *index = albf_sparse_index(edges.data(), count);
@@ -139,7 +139,7 @@ void test_dfs_vertices() {
   const uint64_t sources[] = {0, uint64_t{1} << 63, UINT64_MAX};
   for (const std::size_t count : {0, 1, 16, 17, 255, 2048}) {
     for (const uint64_t source : sources) {
-      std::vector<albf::Edge> edges;
+      std::vector<mikan::Edge> edges;
       std::vector<uint64_t> expected{source};
       for (std::size_t i = 0; i < count; ++i) {
         uint64_t head = random();
@@ -163,7 +163,7 @@ void test_dfs_vertices() {
   }
 }
 
-void check_traversal(const std::vector<albf::Edge>& edges, uint64_t source,
+void check_traversal(const std::vector<mikan::Edge>& edges, uint64_t source,
                      const std::vector<uint64_t>& discovery, const std::vector<uint64_t>& finish) {
   const auto m = static_cast<int64_t>(edges.size());
   albf_prepared_graph graph{};
@@ -196,7 +196,7 @@ void check_traversal(const std::vector<albf::Edge>& edges, uint64_t source,
   }
   std::map<uint64_t, size_t> compact_id;
   for (size_t i = 0; i < discovery.size(); ++i) compact_id.emplace(discovery[i], i);
-  std::vector<std::vector<albf::Edge>> rows(discovery.size());
+  std::vector<std::vector<mikan::Edge>> rows(discovery.size());
   std::map<std::pair<size_t, size_t>, size_t> positions;
   for (const auto& edge : edges) {
     const auto tail = compact_id.find(edge.from);
@@ -225,7 +225,7 @@ void test_dfs_traverse() {
   const std::vector<uint64_t> ids{0, 7, 91, uint64_t{1} << 63, UINT64_MAX - 1, UINT64_MAX};
   std::mt19937_64 rng(725);
   for (unsigned sample = 0; sample < 128; ++sample) {
-    std::vector<albf::Edge> edges;
+    std::vector<mikan::Edge> edges;
     const auto count = sample % 32;
     for (unsigned i = 0; i < count; ++i)
       edges.push_back({ids[rng() % ids.size()], ids[rng() % ids.size()], static_cast<int64_t>(rng() % 101) - 50});
@@ -242,14 +242,14 @@ void test_dfs_traverse() {
     check_traversal(edges, source, discovery, finish);
   }
   // Every frame stays live until the far end of the chain is discovered.
-  std::vector<albf::Edge> edges;
+  std::vector<mikan::Edge> edges;
   std::vector<uint64_t> path(65536);
   std::iota(path.begin(), path.end(), uint64_t{1} << 63);
   for (std::size_t i = 1; i < path.size(); ++i) edges.push_back({path[i - 1], path[i], -1});
   check_traversal(edges, path.front(), path, {path.rbegin(), path.rend()});
 }
 
-// The unverified helper from src/almost_linear.cpp, copied verbatim.
+// The unverified helper from src/mikan.cpp, copied verbatim.
 unsigned bits(std::uint64_t x) {
   unsigned n = 0;
   while (x) {
@@ -356,7 +356,7 @@ void test_scan() {
   check(passed > 100, "too few accepted scans to be a meaningful test");
 }
 
-// Two's complement arithmetic on albf_i256, as Wide in src/almost_linear.cpp.
+// Two's complement arithmetic on albf_i256, as Wide in src/mikan.cpp.
 albf_i256 i256(int64_t x) {
   const std::uint64_t fill = x < 0 ? UINT64_MAX : 0;
   return {{static_cast<std::uint64_t>(x), fill, fill, fill}};
@@ -395,7 +395,7 @@ albf_i256 random_bits(std::mt19937_64 &random, unsigned bits) {
   return x;
 }
 
-// The final Dijkstra of src/almost_linear.cpp (lines 518-539) on the reduced lengths
+// The final Dijkstra of src/mikan.cpp (lines 518-539) on the reduced lengths
 // sc[e] + 2 + pr[u] - pr[v], which Dijkstra_Model.dpre requires to be non-negative.
 struct DijkstraResult {
   std::vector<albf_i256> labels;

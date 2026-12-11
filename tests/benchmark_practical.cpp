@@ -9,7 +9,7 @@
 // an instance are compared. Output is CSV on stdout.
 //
 //   benchmark_practical [--quick] [--limit SECONDS] [--only FAMILY] [--solvers A,B]
-#include "albf/almost_linear.hpp"
+#include "mikan/mikan.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -23,18 +23,18 @@
 #include <utility>
 #include <vector>
 
-#ifdef ALBF_DUONG
+#ifdef MIKAN_DUONG
 #include "negsssp.hpp"
 #endif
 
 namespace {
-using albf::Vertex;
-using albf::Weight;
+using mikan::Vertex;
+using mikan::Weight;
 using Clock = std::chrono::steady_clock;
 using Id = std::uint32_t;
 constexpr Weight far = std::numeric_limits<Weight>::max();
 constexpr Id nil = std::numeric_limits<Id>::max();
-using Edges = std::vector<albf::Edge>;
+using Edges = std::vector<mikan::Edge>;
 
 struct Answer {
   enum Kind { distances, negative_cycle, timeout, unsupported } kind = distances;
@@ -44,7 +44,7 @@ struct Answer {
 
 struct Instance {
   std::string family;
-  albf::DirectedGraph graph;
+  mikan::DirectedGraph graph;
   Vertex source = 0;
 };
 
@@ -65,7 +65,7 @@ struct Arc {
 struct Rows {
   std::vector<Id> first;
   std::vector<Arc> arcs;
-  explicit Rows(const albf::DirectedGraph& graph)
+  explicit Rows(const mikan::DirectedGraph& graph)
       : first(graph.vertex_count() + 2), arcs(graph.edge_count()) {
     for (const auto& e : graph.edges()) ++first[e.from + 2];
     for (std::size_t v = 2; v < first.size(); ++v) first[v] += first[v - 1];
@@ -101,7 +101,7 @@ struct Queue { // each vertex is queued at most once
 };
 
 // The textbook: passes over the edge list in input order until nothing changes.
-Answer bellman_ford(const albf::DirectedGraph& graph, Vertex source, Clock::time_point end) {
+Answer bellman_ford(const mikan::DirectedGraph& graph, Vertex source, Clock::time_point end) {
   const auto& edges = graph.edges();
   Answer a;
   auto& d = a.distance;
@@ -120,7 +120,7 @@ Answer bellman_ford(const albf::DirectedGraph& graph, Vertex source, Clock::time
 
 // Bellman-Ford with a FIFO queue (SPFA). A label whose walk has n edges
 // witnesses a negative cycle.
-Answer spfa(const albf::DirectedGraph& graph, Vertex source, Clock::time_point end) {
+Answer spfa(const mikan::DirectedGraph& graph, Vertex source, Clock::time_point end) {
   const Rows rows(graph);
   const Id n = static_cast<Id>(graph.vertex_count());
   Answer a;
@@ -152,7 +152,7 @@ Answer spfa(const albf::DirectedGraph& graph, Vertex source, Clock::time_point e
 // stale. If the improving tail is in that subtree, the tree closes a negative
 // cycle. It gives up after `budget` arc scans and can return the depths of
 // the vertices in its final tree.
-Answer bfct(const albf::DirectedGraph& graph, Vertex source, Clock::time_point end,
+Answer bfct(const mikan::DirectedGraph& graph, Vertex source, Clock::time_point end,
             std::uint64_t budget = std::numeric_limits<std::uint64_t>::max(), std::vector<Id>* depths = nullptr) {
   const Rows rows(graph);
   const Id n = static_cast<Id>(graph.vertex_count());
@@ -204,7 +204,7 @@ Answer bfct(const albf::DirectedGraph& graph, Vertex source, Clock::time_point e
 // Goldberg and Radzik's variant. Each pass orders the vertices reachable from
 // the labeled ones along arcs of nonpositive reduced cost and scans them in
 // that order. A cycle of such arcs with a negative one is a negative cycle.
-Answer goldberg_radzik(const albf::DirectedGraph& graph, Vertex source, Clock::time_point end) {
+Answer goldberg_radzik(const mikan::DirectedGraph& graph, Vertex source, Clock::time_point end) {
   const Rows rows(graph);
   const Id n = static_cast<Id>(graph.vertex_count());
   Answer a;
@@ -280,12 +280,12 @@ Answer goldberg_radzik(const albf::DirectedGraph& graph, Vertex source, Clock::t
 
 // ------------------------------------------------------------------ solvers
 
-Answer from_labels(const albf::SsspResult& result) {
+Answer from_labels(const mikan::SsspResult& result) {
   Answer a;
-  if (result.status == albf::SsspStatus::reachable_negative_cycle) return {Answer::negative_cycle, {}, 0};
+  if (result.status == mikan::SsspStatus::reachable_negative_cycle) return {Answer::negative_cycle, {}, 0};
   a.distance.resize(result.distance.size());
   for (std::size_t v = 0; v < a.distance.size(); ++v)
-    a.distance[v] = result.distance[v].kind == albf::DistanceKind::finite ? result.distance[v].value : far;
+    a.distance[v] = result.distance[v].kind == mikan::DistanceKind::finite ? result.distance[v].value : far;
   return a;
 }
 
@@ -305,7 +305,7 @@ template <class F> Solver baseline(const char* name, F solve) {
 template <class F> Solver library(const char* name, F solve) {
   return {name, [solve](const Instance& in, Clock::time_point, double& time) {
             const auto graph = in.graph; // a cold adjacency index for every run
-            albf::AlmostLinearResult result;
+            mikan::SolverResult result;
             time = seconds([&] { result = solve(graph, in.source); });
             return from_labels(result.sssp);
           }};
@@ -315,20 +315,20 @@ std::vector<Solver> solvers() {
   std::vector<Solver> all{
       baseline("bellman-ford", bellman_ford),
       baseline("spfa", spfa),
-      baseline("bfct", [](const albf::DirectedGraph& g, Vertex s, Clock::time_point end) { return bfct(g, s, end); }),
+      baseline("bfct", [](const mikan::DirectedGraph& g, Vertex s, Clock::time_point end) { return bfct(g, s, end); }),
       baseline("goldberg-radzik", goldberg_radzik),
-      library("albf", [](const albf::DirectedGraph& g, Vertex s) { return albf::almost_linear_bellman_ford(g, s); }),
-      library("albf-cpp",
-              [](const albf::DirectedGraph& g, Vertex s) { return albf::reference::almost_linear_bellman_ford(g, s); }),
+      library("verified", [](const mikan::DirectedGraph& g, Vertex s) { return mikan::shortest_paths(g, s); }),
+      library("mikan-cpp",
+              [](const mikan::DirectedGraph& g, Vertex s) { return mikan::reference::shortest_paths(g, s); }),
       // BFCT with a budget of 2 m bits(n) arc scans proposes an order of the
       // input, and the verified solver computes the answer. When BFCT finds
       // distances, the edges are sorted by the depth of their tails in its
       // tree. One forward pass in that order computes the distances, so the
       // input-order certificate of the solver succeeds after two passes.
       // Otherwise the solver gets the edges as they are.
-      {"bfct-order-albf",
+      {"bfct-order-verified",
        [](const Instance& in, Clock::time_point, double& time) {
-         albf::AlmostLinearResult result;
+         mikan::SolverResult result;
          time = seconds([&] {
            const auto& edges = in.graph.edges();
            const std::size_t n = in.graph.vertex_count();
@@ -337,23 +337,23 @@ std::vector<Solver> solvers() {
            std::vector<Id> depth;
            const Answer guess = bfct(in.graph, in.source, Clock::time_point::max(), 2 * bits * edges.size(), &depth);
            if (guess.kind != Answer::distances) {
-             result = albf::almost_linear_bellman_ford(in.graph, in.source);
+             result = mikan::shortest_paths(in.graph, in.source);
              return;
            }
-           const auto key = [&](const albf::Edge& e) { return guess.distance[e.from] == far ? n : depth[e.from]; };
+           const auto key = [&](const mikan::Edge& e) { return guess.distance[e.from] == far ? n : depth[e.from]; };
            std::vector<std::size_t> start(n + 2);
            for (const auto& e : edges) ++start[key(e) + 1];
            for (std::size_t k = 1; k < start.size(); ++k) start[k] += start[k - 1];
            Edges sorted(edges.size());
            for (const auto& e : edges) sorted[start[key(e)]++] = e;
-           albf::DirectedGraph ordered(n);
+           mikan::DirectedGraph ordered(n);
            for (const auto& e : sorted) ordered.add_edge(e.from, e.to, e.weight);
-           result = albf::almost_linear_bellman_ford(ordered, in.source);
+           result = mikan::shortest_paths(ordered, in.source);
          });
          return from_labels(result.sssp);
        }},
   };
-#ifdef ALBF_DUONG
+#ifdef MIKAN_DUONG
   // A direct implementation of arXiv:2609.05590. It rejects large weights.
   all.push_back({"duong", [](const Instance& in, Clock::time_point, double& time) {
                    std::vector<negsssp::Edge> edges;
@@ -402,7 +402,7 @@ struct Random { // SplitMix64, so that the graphs do not depend on the standard 
 };
 
 Instance instance(std::string family, std::size_t n, const Edges& edges, Vertex source = 0) {
-  Instance in{std::move(family), albf::DirectedGraph(n), source};
+  Instance in{std::move(family), mikan::DirectedGraph(n), source};
   for (const auto& e : edges) in.graph.add_edge(e.from, e.to, e.weight);
   return in;
 }
@@ -551,7 +551,7 @@ Instance hard_family(const std::string& name, std::size_t edges_wanted, bool aug
     for (auto& e : edges) e.from = rename[e.from], e.to = rename[e.to];
     source = rename[source];
   }
-  std::sort(edges.begin(), edges.end(), [](const albf::Edge& a, const albf::Edge& b) {
+  std::sort(edges.begin(), edges.end(), [](const mikan::Edge& a, const mikan::Edge& b) {
     return a.from != b.from ? a.from < b.from : a.to != b.to ? a.to < b.to : a.weight < b.weight;
   });
   return instance((augmented ? "augmented-" : "bad-") + name, n, edges, source);

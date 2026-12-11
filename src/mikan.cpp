@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace albf {
+namespace mikan {
 namespace {
 
 using V = Vertex;
@@ -146,7 +146,7 @@ struct Graph {
     }
   }
 
-  std::optional<std::vector<Wide>> ordered_distances(AlmostLinearStats &stats) const {
+  std::optional<std::vector<Wide>> ordered_distances(SolverStats &stats) const {
     std::vector<Wide> labels(order.size());
     std::vector<bool> finite(order.size());
     finite[0] = true;
@@ -175,8 +175,12 @@ struct Piece { Vertices vertices; bool half = false; V center = missing; };
 struct Solved { Vertices vertices; Labels values; };
 using Cover = std::vector<Piece>;
 
-// floor(value * numerator / denominator), with numerator <= denominator.
-// The denominator depends only on logarithms of the addressable graph size.
+// The constructor of the recursion: the band split of Mikan (Sections 6 and 7 of paper/paper.tex),
+// the short local split with the staged fallback, or the staged split alone.
+enum class Constructor { band, adaptive, staged };
+
+// floor(value * numerator / denominator), exact whenever numerator times
+// denominator fits in a word. Both depend only on logarithms of the graph size.
 std::size_t fraction(std::size_t value, std::size_t numerator, std::size_t denominator) {
   const auto remainder = static_cast<std::uint64_t>(value % denominator);
   return value / denominator * numerator + remainder * numerator / denominator;
@@ -188,17 +192,23 @@ class Scaling {
   static constexpr std::size_t heavy_shell_factor = 384;
 
   const Graph &g;
-  AlmostLinearStats &stats;
+  SolverStats &stats;
   Vertices mass, member, index, seen;
   std::array<Vertices, 2> banned;
   Labels cost, distance;
   unsigned cutoff;
-  bool force_stages;
+  Constructor constructor;
   struct NoThinShell {};
   std::optional<detail::BallRadixQueue> outer_queue;
   std::vector<unsigned> bit_lengths;
   detail::BallRadixQueue ball_queue;
   std::size_t region_epoch = 0, ball_epoch = 0, ban_epoch = 0, log_mass, shell_count;
+  // Parameters of Mikan (paper/paper.tex, Sections 6 and 7): the deficit scale L, the band width G
+  // in shells, and the numbers N and H of blocks of 4G shells in the light and
+  // in the thin heavy search. The light radii use S = 4GN shells up to d/64.
+  std::size_t band_L = 0, band_G = 0, band_N = 0, band_H = 0;
+  Vertices band_mark, band_rank, leaf_mark;
+  std::size_t band_epoch = 0, leaf_epoch = 0, merge_rounds = 0;
   static std::size_t renew(Vertices &marks, std::size_t &epoch) {
     if (epoch == missing - 1) {
       std::fill(marks.begin(), marks.end(), 0);
@@ -448,7 +458,10 @@ class Scaling {
         next[e.to] = std::min(next[e.to], labels[e.from] + e.weight);
         if (next[e.to] < floor) throw NegativeCycle{};
       }
-      if (next == labels) return labels;
+      if (next == labels) {
+        merge_rounds = round + 1;
+        return labels;
+      }
       labels.swap(next);
     }
     throw NegativeCycle{};
@@ -617,7 +630,8 @@ class Scaling {
       if (!changed) return labels;
     }
     if (n <= 16 || d < 2) throw NegativeCycle{};
-    if (force_stages) return staged(vs, d, depth);
+    if (constructor == Constructor::staged) return staged(vs, d, depth);
+    if (constructor == Constructor::band) return band(vs, d, depth);
     return adaptive(vs, d, depth, heavy_shell_factor * log_mass);
   }
 
@@ -635,6 +649,324 @@ class Scaling {
     return merge_cover(vs, cover, d, depth, bound);
   }
 
+  // ---- The band split and the two-level merge of Mikan (paper/paper.tex, Sections 6 and 7) ----
+
+  void band_parameters(std::size_t L, std::size_t G, std::size_t b, std::size_t e) {
+    band_L = L;
+    band_G = G;
+    band_N = 1 + L / b + (std::size_t{1} << e) + e * (12 * L / G);
+    band_H = (384 * L + G - 1) / G;
+  }
+
+  unsigned deficit(std::size_t total, std::size_t part) const {
+    const auto ratio = total / part;
+    return (bit_lengths.empty() ? bits(ratio) : bit_lengths[ratio]) - 1;
+  }
+
+  // Ball masses at increasing radii, by a monotone cursor over sorted records.
+  struct Prefix {
+    const Ball &ball;
+    const Vertices &mass;
+    std::size_t pos = 0, weight = 0;
+    std::size_t at(Weight radius) {
+      while (pos < ball.points.size() && ball.points[pos].first <= radius)
+        weight += mass[ball.points[pos++].second];
+      return weight;
+    }
+  };
+
+  // The core is the ball through radius r, the pad the ball through the next
+  // radius, and the band the records with distance in (r - w, r + w].
+  struct Cut { Vertices core, pad, band; };
+  static Cut cut_at(const Ball &b, const Prefix &core, const Prefix &pad, Weight r, Weight w) {
+    Cut cut;
+    for (std::size_t j = 0; j < pad.pos; ++j) cut.pad.push_back(b.points[j].second);
+    cut.core.assign(cut.pad.begin(), cut.pad.begin() + core.pos);
+    for (auto [key, v] : b.points)
+      if (r - w < key && key <= r + w) cut.band.push_back(v);
+    return cut;
+  }
+
+  // One direction at one center, radii r_i = floor(d i / (64 S)). Blocks of 4G
+  // shells are tested at their ends: heavy, light, or failed. In a light block
+  // the first middle shell whose pad and band are both light gives the cut.
+  // A failed block contains a new record, so the scan is linear in the records.
+  Search band_light(const Ball &b, std::size_t d, std::size_t total, Cut &out) const {
+    const auto G = band_G, L = band_L, S = 4 * band_G * band_N;
+    const auto radius = [&](std::size_t i) {
+      return static_cast<Weight>(fraction(d, i, radius_divisor * S));
+    };
+    Prefix end{b, mass};
+    auto start = end.at(radius(0));
+    for (std::size_t k = 0; k < band_N; ++k) {
+      const auto last = radius(4 * G * (k + 1));
+      if (b.incomplete_at <= last) return Search::unfinished;
+      const auto z = end.at(last);
+      if (z >= (total + 7) / 8) return Search::heavy;
+      if (z - start <= fraction(start, deficit(total, z) * G, 12 * L)) {
+        Prefix below{b, mass}, core{b, mass}, pad{b, mass}, above{b, mass};
+        for (auto i = 4 * G * k + G; i < 4 * G * k + 3 * G; ++i) {
+          const auto r = radius(i);
+          const auto u = core.at(r), next = pad.at(radius(i + 1));
+          const auto low = below.at(radius(i - G)), high = above.at(radius(i + G));
+          const auto du = deficit(total, u);
+          if (next - u > fraction(u, du, 24 * L) || high - low > fraction(u, du * G, 12 * L))
+            continue;
+          out = cut_at(b, core, pad, r, static_cast<Weight>(fraction(d, G, radius_divisor * S)));
+          return Search::light;
+        }
+        throw std::logic_error("light block without a band cut");
+      }
+      start = z;
+    }
+    throw std::logic_error("band search exceeded its block count");
+  }
+
+  // The thin heavy cut: H disjoint blocks between d/64 and d/32 gain at most
+  // the piece's mass, so one gains at most T/H, and one of its 2G middle shells
+  // at most T/(2GH).
+  Cut band_thin(V center, int side, std::size_t region_id, std::size_t d, std::size_t total) {
+    const auto G = band_G, H = band_H, S = 4 * band_G * band_H;
+    auto b = ball(center, side, region_id, missing,
+                  static_cast<Weight>(d / (radius_divisor / 2)), total);
+    const auto radius = [&](std::size_t i) {
+      return static_cast<Weight>(fraction(d, S + i, radius_divisor * S));
+    };
+    Prefix end{b, mass};
+    auto start = end.at(radius(0));
+    for (std::size_t k = 0; k < H; ++k) {
+      const auto z = end.at(radius(4 * G * (k + 1)));
+      if (z - start <= total / H) {
+        Prefix core{b, mass}, pad{b, mass};
+        for (auto i = 4 * G * k + G; i < 4 * G * k + 3 * G; ++i) {
+          const auto r = radius(i);
+          const auto u = core.at(r);
+          if (pad.at(radius(i + 1)) - u > total / (2 * G * H)) continue;
+          return cut_at(b, core, pad, r, static_cast<Weight>(fraction(d, G, radius_divisor * S)));
+        }
+        throw std::logic_error("thin block without a thin shell");
+      }
+      start = z;
+    }
+    throw std::logic_error("missing thin heavy block");
+  }
+
+  // Padded child i is solved recursively and contains exact leaf i. The outer
+  // merge uses the exact leaves and the bands in the order of the cut tree.
+  struct BandPlan {
+    Cover padded;
+    std::vector<Vertices> exact, bands;
+    std::vector<std::pair<bool, std::size_t>> order; // (band?, index)
+    std::size_t inner_bound = 0, outer_bound = 0;
+  };
+
+  BandPlan light_plan(const Vertices &vs, int side, std::size_t excluded, std::vector<Cut> &cuts) {
+    BandPlan plan;
+    Vertices rest;
+    for (V v : vs) if (banned[side][v] != excluded) rest.push_back(v);
+    const auto k = cuts.size();
+    for (std::size_t i = 0; i < k; ++i) {
+      plan.padded.push_back({std::move(cuts[i].pad)});
+      plan.exact.push_back(std::move(cuts[i].core));
+      plan.bands.push_back(std::move(cuts[i].band));
+      plan.order.push_back({false, i});
+      plan.order.push_back({true, i});
+    }
+    plan.padded.push_back({rest});
+    plan.exact.push_back(std::move(rest));
+    plan.order.push_back({false, k});
+    // An inward core is the high side of its cut: the order is reversed.
+    if (side == 1) {
+      std::reverse(plan.padded.begin(), plan.padded.end());
+      std::reverse(plan.exact.begin(), plan.exact.end());
+      std::reverse(plan.order.begin(), plan.order.end());
+      for (auto &[is_band, i] : plan.order)
+        if (!is_band) i = k - i;
+    }
+    const auto S = 4 * band_G * band_N;
+    plan.inner_bound = 2 * radius_divisor * S;
+    plan.outer_bound = 2 * radius_divisor * S / band_G;
+    return plan;
+  }
+
+  // Both directions are heavy: thin cuts O and I around the center in the whole
+  // piece. The inward cut is exact only inside O.
+  BandPlan heavy_plan(const Vertices &vs, V center, std::size_t region_id, std::size_t d,
+                      std::size_t total) {
+    auto out = band_thin(center, 0, region_id, d, total);
+    auto in = band_thin(center, 1, region_id, d, total);
+    reserve_ban_marks();
+    const auto core = ++ban_epoch, pad = ++ban_epoch;
+    for (V v : out.core) banned[0][v] = core;
+    for (V v : in.pad) banned[1][v] = pad;
+    for (V v : in.core) banned[1][v] = core;
+    BandPlan plan;
+    plan.padded.resize(3);
+    plan.exact.resize(3);
+    plan.padded[1].half = true;
+    plan.padded[1].center = center;
+    for (V v : out.pad) {
+      if (banned[1][v] != core) plan.padded[0].vertices.push_back(v);
+      if (banned[1][v] == core || banned[1][v] == pad) plan.padded[1].vertices.push_back(v);
+    }
+    for (V v : out.core) plan.exact[banned[1][v] == core ? 1 : 0].push_back(v);
+    for (V v : vs) if (banned[0][v] != core) plan.padded[2].vertices.push_back(v);
+    plan.exact[2] = plan.padded[2].vertices;
+    Vertices inward;
+    for (V v : in.band) if (banned[0][v] == core) inward.push_back(v);
+    plan.bands.push_back(std::move(inward));
+    plan.bands.push_back(std::move(out.band));
+    plan.order = {{false, 0}, {true, 0}, {false, 1}, {true, 1}, {false, 2}};
+    const auto S = 4 * band_G * band_H;
+    plan.inner_bound = 2 * radius_divisor * S;
+    plan.outer_bound = 2 * radius_divisor * S / band_G;
+    return plan;
+  }
+
+  // The local split of the companion paper with the band search: centers in
+  // vertex order outside both sets of removed cores, doubling budgets, out and
+  // in alternately, until one side has removed a quarter of the mass.
+  BandPlan band_split(const Vertices &vs, std::size_t d) {
+    reserve_ban_marks();
+    const auto r = region(vs), total = volume(vs), excluded = ++ban_epoch;
+    const auto cap = static_cast<Weight>(d / radius_divisor);
+    std::array<std::vector<Cut>, 2> cuts;
+    std::array<std::size_t, 2> removed{};
+    for (V center : vs) {
+      if (banned[0][center] == excluded || banned[1][center] == excluded) continue;
+      std::array<bool, 2> heavy{};
+      bool accepted = false;
+      for (std::size_t budget = 1; !accepted; budget = std::min(2 * budget, total)) {
+        for (int side = 0; side < 2; ++side) {
+          if (heavy[side]) continue;
+          auto b = ball(center, side, r, excluded, cap, budget);
+          Cut cut;
+          auto result = band_light(b, d, total, cut);
+          if (result == Search::heavy) heavy[side] = true;
+          if (result != Search::light) continue;
+          for (V v : cut.core) banned[side][v] = excluded;
+          removed[side] += volume(cut.core);
+          cuts[side].push_back(std::move(cut));
+          if (removed[side] >= (total + 3) / 4) {
+            ++stats.band_light;
+            return light_plan(vs, side, excluded, cuts[side]);
+          }
+          accepted = true;
+          break;
+        }
+        if (heavy[0] && heavy[1]) {
+          ++stats.band_heavy;
+          return heavy_plan(vs, center, r, d, total);
+        }
+      }
+    }
+    throw std::logic_error("light cores cover too little mass");
+  }
+
+  // Indices of nonpositive integer values in ascending order, in time linear
+  // in their number and range (at most twice the size of the piece).
+  static Vertices ascending(const Labels &values) {
+    Weight low = 0, high = 0;
+    for (auto x : values) {
+      low = std::min(low, x);
+      high = std::max(high, x);
+    }
+    std::vector<std::size_t> start(static_cast<std::size_t>(high - low) + 2);
+    for (auto x : values) ++start[static_cast<std::size_t>(x - low) + 1];
+    for (std::size_t i = 1; i < start.size(); ++i) start[i] += start[i - 1];
+    Vertices order(values.size());
+    for (V j = 0; j < values.size(); ++j) order[start[static_cast<std::size_t>(values[j] - low)]++] = j;
+    return order;
+  }
+
+  // Restricting a price to a part keeps it feasible on the part. Replacing
+  // every gap above 2 by 2 keeps it feasible, since costs are at least -2, and
+  // puts it into [-2|part|, 0], the range the merge expects of a piece.
+  static Solved squeeze(const std::vector<std::pair<V, Weight>> &up) {
+    Solved out;
+    out.vertices.resize(up.size());
+    out.values.resize(up.size());
+    Weight value = 0;
+    for (std::size_t j = up.size(); j-- > 0;) {
+      if (j + 1 < up.size()) value -= std::min<Weight>(2, up[j + 1].second - up[j].second);
+      out.vertices[j] = up[j].first;
+      out.values[j] = value;
+    }
+    return out;
+  }
+  template <class Keep>
+  static Solved restrict_to(const Solved &child, const Vertices &order, Keep keep) {
+    std::vector<std::pair<V, Weight>> kept;
+    for (V j : order)
+      if (keep(child.vertices[j])) kept.emplace_back(child.vertices[j], child.values[j]);
+    return squeeze(kept);
+  }
+
+  Labels band(const Vertices &vs, std::size_t d, unsigned depth) {
+    if (bit_lengths.empty()) {
+      bit_lengths.resize(volume(g.order) + 1);
+      for (V i = 1; i < bit_lengths.size(); ++i) bit_lengths[i] = 1 + bit_lengths[i / 2];
+    }
+    auto plan = band_split(vs, d);
+    const auto count = plan.padded.size();
+    std::vector<Solved> kids(count);
+    std::vector<Vertices> sorted(count);
+    for (std::size_t i = 0; i < count; ++i) {
+      auto &piece = plan.padded[i];
+      if (piece.vertices.empty()) continue;
+      auto values = potential(piece.vertices, piece.half ? d / 2 : d, depth + 1);
+      kids[i] = {std::move(piece.vertices), std::move(values)};
+      sorted[i] = ascending(kids[i].values);
+    }
+    // Inner merge: the union U of the bands, from the padded children cut down to U.
+    const auto in_band = renew(band_mark, band_epoch);
+    for (const auto &b : plan.bands) for (V v : b) band_mark[v] = in_band;
+    Vertices region_u;
+    for (V v : vs) if (band_mark[v] == in_band) region_u.push_back(v);
+    std::vector<Solved> pieces, banded(plan.bands.size());
+    if (!region_u.empty()) {
+      for (std::size_t i = 0; i < count; ++i) {
+        if (kids[i].vertices.empty()) continue;
+        auto piece = restrict_to(kids[i], sorted[i], [&](V v) { return band_mark[v] == in_band; });
+        if (!piece.vertices.empty()) pieces.push_back(std::move(piece));
+      }
+      ++stats.band_inner_merges;
+      const auto inner = merge(region_u, pieces, plan.inner_bound);
+      stats.band_inner_rounds = std::max<std::uint64_t>(stats.band_inner_rounds, merge_rounds);
+      pieces.clear();
+      // Rank U by its price once, then hand each band its vertices in that order.
+      const auto up = ascending(inner);
+      for (V j = 0; j < up.size(); ++j) band_rank[region_u[up[j]]] = j;
+      std::vector<std::size_t> start(region_u.size() + 1);
+      for (const auto &b : plan.bands) for (V v : b) ++start[band_rank[v] + 1];
+      for (std::size_t j = 1; j < start.size(); ++j) start[j] += start[j - 1];
+      std::vector<std::pair<std::size_t, V>> members(start.back());
+      for (std::size_t j = 0; j < plan.bands.size(); ++j)
+        for (V v : plan.bands[j]) members[start[band_rank[v]]++] = {j, v};
+      std::vector<std::vector<std::pair<V, Weight>>> lists(plan.bands.size());
+      for (auto [j, v] : members) lists[j].emplace_back(v, inner[up[band_rank[v]]]);
+      for (std::size_t j = 0; j < lists.size(); ++j) banded[j] = squeeze(lists[j]);
+    }
+    // Outer merge: exact leaves and bands in the order of the cut tree.
+    for (auto [is_band, i] : plan.order) {
+      if (is_band) {
+        if (!banded[i].vertices.empty()) pieces.push_back(std::move(banded[i]));
+        continue;
+      }
+      if (plan.exact[i].empty()) continue;
+      const auto leaf = renew(leaf_mark, leaf_epoch);
+      for (V v : plan.exact[i]) leaf_mark[v] = leaf;
+      auto piece = restrict_to(kids[i], sorted[i], [&](V v) { return leaf_mark[v] == leaf; });
+      if (piece.vertices.size() != plan.exact[i].size())
+        throw std::logic_error("exact leaf outside its padded child");
+      pieces.push_back(std::move(piece));
+    }
+    ++stats.band_outer_merges;
+    auto labels = merge(vs, pieces, plan.outer_bound);
+    stats.band_outer_rounds = std::max<std::uint64_t>(stats.band_outer_rounds, merge_rounds);
+    return labels;
+  }
+
 public:
   // The cutoff grows with log(graph mass), independently of the word width.
   static unsigned stage_cutoff(std::size_t volume) {
@@ -643,19 +975,54 @@ public:
     return quarter ? (1U << (bits(quarter) - 1)) : 1;
   }
 
-  Scaling(const Graph &graph, AlmostLinearStats &statistics, unsigned test_cutoff = 0)
+  // A nonzero test cutoff forces the staged constructor with that cutoff.
+  Scaling(const Graph &graph, SolverStats &statistics, unsigned test_cutoff = 0,
+          Constructor chosen = Constructor::band)
       : g(graph), stats(statistics), mass(g.order.size()), member(mass.size()),
         index(mass.size()), seen(mass.size()), banned{Vertices(mass.size()), Vertices(mass.size())},
         cost(g.edges.size()), distance(mass.size()),
         cutoff(test_cutoff ? test_cutoff : std::max(2U, stage_cutoff(mass.size() + 2 * graph.edges.size()))),
-        force_stages(test_cutoff != 0), ball_queue(mass.size() / 8) {
+        constructor(test_cutoff ? Constructor::staged : chosen), ball_queue(mass.size() / 8),
+        band_mark(mass.size()), band_rank(mass.size()), leaf_mark(mass.size()) {
     for (V i = 0; i < mass.size(); ++i)
       mass[i] = 1 + g.adj[0][i].size() + g.adj[1][i].size();
-    log_mass = std::max(1U, bits(volume(g.order) - 1));
+    const auto total = volume(g.order);
+    log_mass = std::max(1U, bits(total - 1));
     shell_count = std::max(heavy_shell_factor, std::size_t{25} * bits(log_mass - 1)) * log_mass;
+    // The least b >= 1 with 2^(8b) >= lg V, then x = 2^b, L = x^8 >= lg V,
+    // G = 16x^2 and e = 7b. Below 2^256 mass this is b = 1 and L = 256.
+    const unsigned lg = bits(std::max<std::size_t>(total, 2) - 1);
+    std::size_t b = 1;
+    while ((std::size_t{1} << (8 * b)) < lg) ++b;
+    const std::size_t x = std::size_t{1} << b, x2 = x * x, x4 = x2 * x2;
+    band_parameters(x4 * x4, 16 * x2, b, 7 * b);
   }
 
-#ifdef ALBF_TESTING
+#ifdef MIKAN_TESTING
+  // Accessible graph sizes reach bands of positive width only with the actual
+  // bit length for L and b = 1. Every parameter choice keeps the merges exact;
+  // the block count N still covers every mass sequence up to 2^L.
+  void shrink_band_parameters_for_testing(std::size_t G) {
+    const std::size_t L = std::max(1U, bits(volume(g.order) - 1));
+    std::size_t e = 0;
+    while ((std::size_t{1} << e) * G < 2 * 12 * L) ++e;
+    band_parameters(L, G, 1, e);
+  }
+
+  std::size_t band_width_for_testing(std::size_t d) const {
+    return fraction(d, band_G, radius_divisor * 4 * band_G * band_N);
+  }
+
+  void check_band_for_testing() {
+    for (V i = 0; i < cost.size(); ++i) cost[i] = g.edges[i].weight;
+    const auto labels = band(g.order, 4 * g.order.size(), 0);
+    Vertices position(g.order.size());
+    for (V i = 0; i < position.size(); ++i) position[g.order[i]] = i;
+    for (const auto &edge : g.edges)
+      if (labels[position[edge.to]] > labels[position[edge.from]] + edge.weight)
+        throw std::runtime_error("band reconstruction returned an infeasible potential");
+  }
+
   void check_stages_for_testing(bool shorten_probe = false) {
     for (V i = 0; i < cost.size(); ++i) cost[i] = g.edges[i].weight;
     auto d = 4 * g.order.size();
@@ -766,10 +1133,10 @@ public:
 
 } // namespace
 
-#ifdef ALBF_TESTING
+#ifdef MIKAN_TESTING
 namespace detail {
 void verify_stages_for_testing() {
-  AlmostLinearStats stats;
+  SolverStats stats;
   // Cliques separated by expensive arcs supply compact pieces of several
   // sizes. The price perturbation preserves a mean cycle cost of at least one.
   for (V clusters : {1, 3, 8, 32}) {
@@ -789,10 +1156,65 @@ void verify_stages_for_testing() {
   for (V v = 1; v < path.vertex_count(); ++v) path.add_edge(v - 1, v, 1);
   path.add_edge(path.vertex_count() - 1, 0, 1);
   Graph path_graph(path, 0);
-  Scaling(path_graph, stats).check_stages_for_testing(true);
+  Scaling(path_graph, stats, 0, Constructor::adaptive).check_stages_for_testing(true);
   if (!stats.staged_fallbacks) throw std::runtime_error("short-shell exhaustion missed the fallback");
   if (!stats.staged_frontiers || !stats.staged_restarts || !stats.staged_heavy)
     throw std::runtime_error("staged fixtures missed a constructor outcome");
+}
+
+void verify_band_for_testing() {
+  SolverStats stats;
+  // The clique fixtures of the staged check: heavy pieces and light cliques
+  // separated by expensive arcs, at the real parameters (bands of width zero).
+  for (V clusters : {1, 3, 8, 32}) {
+    const V width = 16, n = width * clusters;
+    DirectedGraph input(n);
+    for (V g = 0; g < clusters; ++g) {
+      V start = g * width;
+      for (V u = 0; u < width; ++u)
+        for (V v = 0; v < width; ++v)
+          if (u != v) input.add_edge(start + u, start + v, 1 + Weight(v % 4) - Weight(u % 4));
+      input.add_edge(start, (start + width) % n, 4 * n);
+    }
+    Graph graph(input, 0);
+    Scaling(graph, stats).check_band_for_testing();
+  }
+  if (!stats.band_light || !stats.band_heavy || !stats.band_outer_merges)
+    throw std::runtime_error("band fixtures missed a split outcome");
+  // Bidirectional paths with costs in [1, 16] perturbed by prices in {0, 1, 2}:
+  // every cycle stays positive and costs stay at least -2. With the actual
+  // bit length for L and wide bands G >= 24L the root bands have positive
+  // width, so the inner merge on their union runs.
+  for (V n : {2048, 4096}) {
+    DirectedGraph input(n);
+    std::uint64_t state = n;
+    const auto next = [&] {
+      state = state * 6364136223846793005ULL + 1442695040888963407ULL;
+      return static_cast<Weight>(state >> 33);
+    };
+    std::vector<Weight> price(n);
+    for (auto &p : price) p = next() % 3;
+    for (V v = 1; v < n; ++v) {
+      input.add_edge(v - 1, v, 1 + next() % 16 + price[v - 1] - price[v]);
+      input.add_edge(v, v - 1, 1 + next() % 16 + price[v] - price[v - 1]);
+    }
+    for (V i = 0; i < n; ++i) {
+      const V u = static_cast<V>(next()) % n, v = (u + 1 + static_cast<V>(next()) % 8) % n;
+      input.add_edge(u, v, 1 + 4 * ((u > v ? u - v : v - u) + next() % 4) + price[u] - price[v]);
+    }
+    Graph graph(input, 0);
+    const auto before = stats.band_inner_merges;
+    for (std::size_t width : {std::size_t{1}, std::size_t{2}}) {
+      Scaling instance(graph, stats);
+      const std::size_t L = std::max(1U, bits(n + 2 * graph.edges.size() - 1));
+      instance.shrink_band_parameters_for_testing(24 * L * width);
+      if (!instance.band_width_for_testing(4 * n))
+        throw std::runtime_error("band fixture has zero root width");
+      instance.check_band_for_testing();
+    }
+    if (stats.band_inner_merges == before)
+      throw std::runtime_error("wide bands missed the inner merge");
+  }
 }
 
 void verify_residue_scaling_for_testing() {
@@ -818,7 +1240,7 @@ void verify_residue_scaling_for_testing() {
     }
     const Weight gap = Weight{1} << h;
     input.add_edge(n - 1, n - 1, gap);
-    AlmostLinearStats stats;
+    SolverStats stats;
     Graph graph(input, 0);
     auto answer = Scaling(graph, stats).solve();
     const unsigned shift = full - h;
@@ -842,7 +1264,7 @@ void verify_integer_overlap_for_testing() {
   DirectedGraph input(5);
   for (V i = 0; i < 4; ++i) input.add_edge(i, i + 1, -2);
   Graph graph(input, 0);
-  AlmostLinearStats stats;
+  SolverStats stats;
   Scaling instance(graph, stats);
   // At vertex 1 choosing the lowest possible color strands the path before
   // vertex 2. Its four edges have to fit into a single descending segment.
@@ -854,14 +1276,15 @@ void verify_integer_overlap_for_testing() {
 } // namespace detail
 #endif
 
-static SparseAlmostLinearResult compact_distances(const DirectedGraph &input, Vertex source,
-                                                 AlmostLinearStats initial_stats, unsigned cutoff = 0) {
+static SparseSolverResult compact_distances(const DirectedGraph &input, Vertex source,
+                                            SolverStats initial_stats, unsigned cutoff = 0,
+                                            Constructor constructor = Constructor::band) {
   if (source >= input.vertex_count()) {
     throw std::out_of_range("source vertex is outside the graph");
   }
   static_assert(sizeof(V) <= sizeof(std::uint64_t), "indices must fit in 64 bits");
   Graph graph(input, source);
-  SparseAlmostLinearResult result;
+  SparseSolverResult result;
   result.stats = initial_stats;
   auto &stats = result.stats;
   stats.peak_vertices = std::max(stats.peak_vertices, graph.ids.size());
@@ -870,7 +1293,7 @@ static SparseAlmostLinearResult compact_distances(const DirectedGraph &input, Ve
   stats.ordered_scan_solved = values.has_value();
   if (!values) {
     try {
-      values = Scaling(graph, stats, cutoff).solve();
+      values = Scaling(graph, stats, cutoff, constructor).solve();
     } catch (const NegativeCycle &) {
       result.sssp.status = SsspStatus::reachable_negative_cycle;
       return result;
@@ -885,7 +1308,7 @@ static SparseAlmostLinearResult compact_distances(const DirectedGraph &input, Ve
 // A label always witnesses a source walk. Once the queue drains, every
 // outgoing row has been checked since its tail's last improvement.
 static std::optional<std::vector<DistanceLabel>>
-queue_certificate(const DirectedGraph &graph, Vertex source, AlmostLinearStats &stats) {
+queue_certificate(const DirectedGraph &graph, Vertex source, SolverStats &stats) {
   if (stats.alternating_passes != 3) return std::nullopt;
   const auto m = graph.edge_count();
   auto remaining = m > missing / 4 ? missing : 4 * m;
@@ -922,9 +1345,10 @@ queue_certificate(const DirectedGraph &graph, Vertex source, AlmostLinearStats &
   return labels;
 }
 
-static SparseAlmostLinearResult
-sparse_solver(const DirectedGraph &input, Vertex source, unsigned cutoff, bool repair) {
-  SparseAlmostLinearResult result;
+static SparseSolverResult
+sparse_solver(const DirectedGraph &input, Vertex source, unsigned cutoff, bool repair,
+              Constructor constructor = Constructor::band) {
+  SparseSolverResult result;
   auto labels = detail::alternating_distances(input, source, result.stats);
   if (!labels && repair) labels = queue_certificate(input, source, result.stats);
   if (labels) {
@@ -938,29 +1362,34 @@ sparse_solver(const DirectedGraph &input, Vertex source, unsigned cutoff, bool r
     }
     return result;
   }
-  return compact_distances(input, source, result.stats, cutoff);
+  return compact_distances(input, source, result.stats, cutoff, constructor);
 }
 
-SparseAlmostLinearResult
-reference::almost_linear_bellman_ford_sparse(const DirectedGraph &input, Vertex source) {
+SparseSolverResult
+reference::shortest_paths_sparse(const DirectedGraph &input, Vertex source) {
   return sparse_solver(input, source, 0, true);
 }
 
-SparseAlmostLinearResult
+SparseSolverResult
 detail::staged_sparse(const DirectedGraph &input, Vertex source) {
   return sparse_solver(input, source, 4, false);
 }
 
-SparseAlmostLinearResult
+SparseSolverResult
 detail::local_sparse(const DirectedGraph &input, Vertex source) {
-  return sparse_solver(input, source, 0, false);
+  return sparse_solver(input, source, 0, false, Constructor::adaptive);
 }
 
-AlmostLinearResult
-detail::dense_from_sparse(const DirectedGraph &graph, Vertex source, AlmostLinearStats stats) {
+SparseSolverResult
+detail::band_sparse(const DirectedGraph &input, Vertex source) {
+  return sparse_solver(input, source, 0, false, Constructor::band);
+}
+
+SolverResult
+detail::dense_from_sparse(const DirectedGraph &graph, Vertex source, SolverStats stats) {
   auto sparse = compact_distances(graph, source, stats);
 
-  AlmostLinearResult output;
+  SolverResult output;
   output.stats = sparse.stats;
   output.stats.peak_vertices =
       std::max(output.stats.peak_vertices, graph.vertex_count());
@@ -980,9 +1409,9 @@ detail::dense_from_sparse(const DirectedGraph &graph, Vertex source, AlmostLinea
   return output;
 }
 
-AlmostLinearResult
-reference::almost_linear_bellman_ford(const DirectedGraph &graph, Vertex source) {
-  AlmostLinearResult result;
+SolverResult
+reference::shortest_paths(const DirectedGraph &graph, Vertex source) {
+  SolverResult result;
   auto labels = detail::alternating_distances(graph, source, result.stats);
   if (!labels) labels = queue_certificate(graph, source, result.stats);
   if (labels) {
@@ -992,15 +1421,15 @@ reference::almost_linear_bellman_ford(const DirectedGraph &graph, Vertex source)
   return detail::dense_from_sparse(graph, source, result.stats);
 }
 
-#ifndef ALBF_USE_VERIFIED
-AlmostLinearResult almost_linear_bellman_ford(const DirectedGraph &graph, Vertex source) {
-  return reference::almost_linear_bellman_ford(graph, source);
+#ifndef MIKAN_USE_VERIFIED
+SolverResult shortest_paths(const DirectedGraph &graph, Vertex source) {
+  return reference::shortest_paths(graph, source);
 }
 
-SparseAlmostLinearResult almost_linear_bellman_ford_sparse(const DirectedGraph &graph,
-                                                           Vertex source) {
-  return reference::almost_linear_bellman_ford_sparse(graph, source);
+SparseSolverResult shortest_paths_sparse(const DirectedGraph &graph,
+                                         Vertex source) {
+  return reference::shortest_paths_sparse(graph, source);
 }
 #endif
 
-} // namespace albf
+} // namespace mikan

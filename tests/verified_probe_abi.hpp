@@ -1,6 +1,6 @@
 #pragma once
 
-#include "albf/graph.hpp"
+#include "mikan/graph.hpp"
 
 // The generated function accepts { i64, { i64, i64 } } edges and stores
 // { i64*, { i1*, i1 } } in caller-owned memory on the 64-bit host ABI.
@@ -10,10 +10,10 @@ struct albf_probe_result {
   bool solved;
 };
 
-static_assert(sizeof(albf::Edge) == 24 && offsetof(albf::Edge, to) == 8 &&
-              offsetof(albf::Edge, weight) == 16);
+static_assert(sizeof(mikan::Edge) == 24 && offsetof(mikan::Edge, to) == 8 &&
+              offsetof(mikan::Edge, weight) == 16);
 static_assert(sizeof(bool) == 1 && sizeof(albf_probe_result) == 24 &&
               offsetof(albf_probe_result, reached) == 8 && offsetof(albf_probe_result, solved) == 16);
 
 extern "C" void albf_dense_probe(std::int64_t n, std::int64_t m, std::int64_t source,
-                                 const albf::Edge *edges, albf_probe_result *out);
+                                 const mikan::Edge *edges, albf_probe_result *out);

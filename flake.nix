@@ -1,5 +1,5 @@
 {
-  description = "Almost-linear Bellman-Ford: pinned helpers for the proof toolchain and the paper";
+  description = "Mikan: pinned helpers for the proof toolchain and the paper";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 

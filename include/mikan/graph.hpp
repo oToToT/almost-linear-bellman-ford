@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace albf {
+namespace mikan {
 
 using Vertex = std::size_t;
 using EdgeId = std::size_t;
@@ -182,4 +182,4 @@ private:
     mutable bool indexed_ = true;
 };
 
-}  // namespace albf
+}  // namespace mikan

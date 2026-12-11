@@ -17,7 +17,7 @@ struct albf_sparse_result {
   std::uint64_t *vertices;
   std::int64_t *distances;
 };
-void albf_sparse(const albf::Edge *edges, std::int64_t m, std::uint64_t n, std::uint64_t source,
+void albf_sparse(const mikan::Edge *edges, std::int64_t m, std::uint64_t n, std::uint64_t source,
                  albf_sparse_result *out);
 
 // { i64 status, { i64* labels, i1* reached } }
@@ -26,22 +26,22 @@ struct albf_dense_result {
   std::int64_t *labels;
   bool *reached;
 };
-void albf_dense(const albf::Edge *edges, std::int64_t m, std::uint64_t n, std::uint64_t source,
+void albf_dense(const mikan::Edge *edges, std::int64_t m, std::uint64_t n, std::uint64_t source,
                 albf_dense_result *out);
-void albf_replay_dense(const albf::Edge*, const std::uint64_t*, std::uint64_t m, std::int64_t k,
-                       std::int64_t t, albf::Edge* scratch, std::uint64_t n, std::uint64_t source,
+void albf_replay_dense(const mikan::Edge*, const std::uint64_t*, std::uint64_t m, std::int64_t k,
+                       std::int64_t t, mikan::Edge* scratch, std::uint64_t n, std::uint64_t source,
                        albf_dense_result* out);
-void albf_replay_sparse(const albf::Edge*, const std::uint64_t*, std::uint64_t m, std::int64_t k,
-                        std::int64_t t, albf::Edge* scratch, std::uint64_t n, std::uint64_t source,
+void albf_replay_sparse(const mikan::Edge*, const std::uint64_t*, std::uint64_t m, std::int64_t k,
+                        std::int64_t t, mikan::Edge* scratch, std::uint64_t n, std::uint64_t source,
                         albf_sparse_result* out);
 }
 
-static_assert(sizeof(albf::Edge) == 24 && offsetof(albf::Edge, to) == 8 &&
-              offsetof(albf::Edge, weight) == 16);
+static_assert(sizeof(mikan::Edge) == 24 && offsetof(mikan::Edge, to) == 8 &&
+              offsetof(mikan::Edge, weight) == 16);
 static_assert(sizeof(albf_sparse_result) == 32 && sizeof(albf_dense_result) == 24);
 static_assert(sizeof(bool) == 1 && sizeof(std::size_t) == 8);
 
-namespace albf {
+namespace mikan {
 namespace {
 
 // Status 0 distances, 1 negative cycle; the others are reported as exceptions.
@@ -75,11 +75,11 @@ void run_entry(const DirectedGraph& graph, Vertex source, const std::vector<std:
 
 } // namespace
 
-SparseAlmostLinearResult detail::solve_sparse_with_order(const DirectedGraph& graph, Vertex source,
-                                                       const std::vector<std::uint64_t>& ids) {
+SparseSolverResult detail::solve_sparse_with_order(const DirectedGraph& graph, Vertex source,
+                                                   const std::vector<std::uint64_t>& ids) {
   albf_sparse_result out{};
   run_entry(graph, source, ids, &out, albf_sparse, albf_replay_sparse);
-  SparseAlmostLinearResult result;
+  SparseSolverResult result;
   result.stats.peak_vertices = static_cast<std::size_t>(out.count);
   result.stats.peak_edges = graph.edge_count();
   if (out.status == 0) {
@@ -94,12 +94,12 @@ SparseAlmostLinearResult detail::solve_sparse_with_order(const DirectedGraph& gr
   return result;
 }
 
-AlmostLinearResult detail::solve_dense_with_order(const DirectedGraph& graph, Vertex source,
-                                                const std::vector<std::uint64_t>& ids) {
+SolverResult detail::solve_dense_with_order(const DirectedGraph& graph, Vertex source,
+                                            const std::vector<std::uint64_t>& ids) {
   const auto n = graph.vertex_count();
   albf_dense_result out{};
   run_entry(graph, source, ids, &out, albf_dense, albf_replay_dense);
-  AlmostLinearResult result;
+  SolverResult result;
   result.stats.peak_vertices = n;
   result.stats.peak_edges = graph.edge_count();
   if (out.status == 0) {
@@ -114,12 +114,12 @@ AlmostLinearResult detail::solve_dense_with_order(const DirectedGraph& graph, Ve
   return result;
 }
 
-SparseAlmostLinearResult almost_linear_bellman_ford_sparse(const DirectedGraph &graph, Vertex source) {
+SparseSolverResult shortest_paths_sparse(const DirectedGraph &graph, Vertex source) {
   return detail::solve_sparse_with_order(graph, source, {});
 }
 
-AlmostLinearResult almost_linear_bellman_ford(const DirectedGraph &graph, Vertex source) {
+SolverResult shortest_paths(const DirectedGraph &graph, Vertex source) {
   return detail::solve_dense_with_order(graph, source, {});
 }
 
-} // namespace albf
+} // namespace mikan

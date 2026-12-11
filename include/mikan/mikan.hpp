@@ -1,13 +1,13 @@
 #pragma once
 
-#include "albf/sssp.hpp"
+#include "mikan/sssp.hpp"
 
 #include <cstddef>
 #include <cstdint>
 
-namespace albf {
+namespace mikan {
 
-struct AlmostLinearStats {
+struct SolverStats {
   bool ordered_scan_solved = false;
   std::uint64_t integer_scales = 0;
   std::uint64_t recursion_calls = 0;
@@ -25,44 +25,51 @@ struct AlmostLinearStats {
   unsigned saved_scale_bits = 0;
   // Local shell exhaustion, completed staged outcomes, and abandoned attempts.
   std::uint64_t staged_fallbacks = 0, staged_frontiers = 0, staged_heavy = 0, staged_restarts = 0;
+  // Band splits (Mikan, Sections 6 and 7 of paper/paper.tex) with a light or a heavy outcome, the
+  // merges on the union of the bands and on the whole piece, and the largest
+  // number of rounds either kind of merge used.
+  std::uint64_t band_light = 0, band_heavy = 0, band_inner_merges = 0, band_outer_merges = 0;
+  std::uint64_t band_inner_rounds = 0, band_outer_rounds = 0;
 };
 
-struct AlmostLinearResult {
+struct SolverResult {
   SsspResult sssp;
-  AlmostLinearStats stats;
+  SolverStats stats;
 };
 
-struct SparseAlmostLinearResult {
+struct SparseSolverResult {
   SparseSsspResult sssp;
-  AlmostLinearStats stats;
+  SolverStats stats;
 };
 
 // Both entry points return empty labels for a source-reachable negative cycle.
 // They throw std::out_of_range for an invalid source and std::overflow_error
 // when a finite shortest distance is outside the signed 64-bit range.
 //
-// Built with Clang (CMake option ALBF_VERIFIED), they run LLVM code generated
+// Built with Clang (CMake option MIKAN_VERIFIED), they run LLVM code generated
 // by the Isabelle proofs in proof/, which also bound its running time. That
-// code checks its input itself: graphs with 2^50 or more edges raise
+// code is the baseline algorithm of the paper, with one merge per split, and
+// its names still start with albf. It checks its input itself: graphs with
+// 2^50 or more edges raise
 // std::length_error, as does a dense answer with 2^63 or more vertices. The
-// statistics then record only the sizes. Without ALBF_VERIFIED they run
-// albf::reference.
-[[nodiscard]] AlmostLinearResult
-almost_linear_bellman_ford(const DirectedGraph &graph, Vertex source);
+// statistics then record only the sizes. Without MIKAN_VERIFIED they run
+// mikan::reference.
+[[nodiscard]] SolverResult
+shortest_paths(const DirectedGraph &graph, Vertex source);
 
 // Returns only source-reachable labels, sorted by vertex ID. Storage is
 // independent of the declared vertex count.
-[[nodiscard]] SparseAlmostLinearResult
-almost_linear_bellman_ford_sparse(const DirectedGraph &graph, Vertex source);
+[[nodiscard]] SparseSolverResult
+shortest_paths_sparse(const DirectedGraph &graph, Vertex source);
 
-// The hand-written C++ implementation of the same algorithm, with full
-// statistics. It is the reference in tests and benchmarks; with ALBF_VERIFIED
-// it is in the separate albf_reference library target.
+// The hand-written C++ solver, with full statistics. It runs Mikan. It is the
+// reference in tests and benchmarks; with MIKAN_VERIFIED it is in the separate
+// mikan_reference library target.
 namespace reference {
-[[nodiscard]] AlmostLinearResult
-almost_linear_bellman_ford(const DirectedGraph &graph, Vertex source);
-[[nodiscard]] SparseAlmostLinearResult
-almost_linear_bellman_ford_sparse(const DirectedGraph &graph, Vertex source);
+[[nodiscard]] SolverResult
+shortest_paths(const DirectedGraph &graph, Vertex source);
+[[nodiscard]] SparseSolverResult
+shortest_paths_sparse(const DirectedGraph &graph, Vertex source);
 } // namespace reference
 
-} // namespace albf
+} // namespace mikan

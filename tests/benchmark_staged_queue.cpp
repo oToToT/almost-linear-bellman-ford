@@ -17,7 +17,7 @@
 namespace {
 using Key = std::uint32_t;
 using Entry = std::pair<Key, std::size_t>;
-using RadixQueue = albf::detail::BallRadixQueue;
+using RadixQueue = mikan::detail::BallRadixQueue;
 
 class BinaryQueue {
   std::vector<Entry> keys;

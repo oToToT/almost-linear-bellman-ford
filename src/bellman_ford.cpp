@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-namespace albf {
+namespace mikan {
 namespace {
 
 void add_counter(std::uint64_t &counter, std::size_t amount,
@@ -185,7 +185,7 @@ SsspResult bellman_ford_impl(const DirectedGraph& graph, Vertex source,
 }  // namespace
 
 std::optional<std::vector<DistanceLabel>> detail::alternating_distances(
-    const DirectedGraph& graph, Vertex source, AlmostLinearStats& stats) {
+    const DirectedGraph& graph, Vertex source, SolverStats& stats) {
     if (source >= graph.vertex_count())
         throw std::out_of_range("source vertex is outside the graph");
     // A sparse graph may declare far more vertex IDs than it stores edges.
@@ -230,4 +230,4 @@ SsspResult bellman_ford(const DirectedGraph& graph, Vertex source, BellmanFordSt
     return bellman_ford_impl(graph, source, &stats, schedule, shuffle_seed);
 }
 
-}  // namespace albf
+}  // namespace mikan

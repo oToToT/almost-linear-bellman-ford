@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace albf::detail {
+namespace mikan::detail {
 
 // Monotone integer keys in [0, max_key]. Bucket zero holds the current
 // minimum. Other buckets are ordered by the most significant differing
@@ -107,4 +107,4 @@ private:
   }
 };
 
-} // namespace albf::detail
+} // namespace mikan::detail

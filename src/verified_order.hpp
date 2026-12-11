@@ -1,12 +1,12 @@
 #pragma once
 
-#include "albf/almost_linear.hpp"
+#include "mikan/mikan.hpp"
 
-namespace albf::detail {
+namespace mikan::detail {
 
-AlmostLinearResult solve_dense_with_order(const DirectedGraph& graph, Vertex source,
-                                          const std::vector<std::uint64_t>& ids);
-SparseAlmostLinearResult solve_sparse_with_order(const DirectedGraph& graph, Vertex source,
-                                                 const std::vector<std::uint64_t>& ids);
+SolverResult solve_dense_with_order(const DirectedGraph& graph, Vertex source,
+                                    const std::vector<std::uint64_t>& ids);
+SparseSolverResult solve_sparse_with_order(const DirectedGraph& graph, Vertex source,
+                                           const std::vector<std::uint64_t>& ids);
 
-} // namespace albf::detail
+} // namespace mikan::detail

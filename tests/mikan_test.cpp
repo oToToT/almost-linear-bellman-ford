@@ -1,4 +1,4 @@
-#include "albf/almost_linear.hpp"
+#include "mikan/mikan.hpp"
 #include "ball_radix_queue.hpp"
 #include "solver_internal.hpp"
 #include "three_vertex_inputs.hpp"
@@ -9,21 +9,22 @@
 #include <set>
 #include <stdexcept>
 
-namespace albf::detail {
+namespace mikan::detail {
 void verify_integer_overlap_for_testing();
 void verify_stages_for_testing();
+void verify_band_for_testing();
 void verify_residue_scaling_for_testing();
 }
 
 namespace {
-using namespace albf;
+using namespace mikan;
 
 void check(bool ok, const char *message) {
   if (!ok) throw std::runtime_error(message);
 }
 
-AlmostLinearStats compare(const DirectedGraph &g, Vertex source) {
-  auto result = reference::almost_linear_bellman_ford(g, source);
+SolverStats compare(const DirectedGraph &g, Vertex source) {
+  auto result = reference::shortest_paths(g, source);
   const auto reference = bellman_ford(g, source);
   for (auto schedule : {BellmanFordSchedule::shuffled, BellmanFordSchedule::alternating,
                         BellmanFordSchedule::frontier}) {
@@ -37,7 +38,7 @@ AlmostLinearStats compare(const DirectedGraph &g, Vertex source) {
             "Bellman-Ford schedules disagree on labels");
     }
   }
-  const auto sparse = reference::almost_linear_bellman_ford_sparse(g, source);
+  const auto sparse = reference::shortest_paths_sparse(g, source);
   check(result.sssp.status == reference.status && sparse.sssp.status == reference.status,
         "cycle status differs");
   check(sparse.stats.alternating_passes == result.stats.alternating_passes &&
@@ -65,6 +66,7 @@ AlmostLinearStats compare(const DirectedGraph &g, Vertex source) {
 
 void differential() {
   for_each_three_vertex_input(compare);
+  SolverStats band;
   std::mt19937_64 rng(32451);
   for (int trial = 0; trial < 1200; ++trial) {
     const Vertex n = 2 + rng() % 72, source = rng() % n;
@@ -79,20 +81,29 @@ void differential() {
       const auto e = g.edge(rng() % g.edge_count());
       g.add_edge(e.to, e.from, -e.weight - 1);
     }
-    compare(g, source);
+    const auto stats = compare(g, source);
+    band.band_light += stats.band_light;
+    band.band_heavy += stats.band_heavy;
+    band.band_inner_merges += stats.band_inner_merges;
+    band.band_outer_merges += stats.band_outer_merges;
     const auto oracle = bellman_ford(g, source);
-    const auto staged = detail::staged_sparse(g, source).sssp;
-    check(staged.status == oracle.status, "eager staged cycle status differs");
-    std::size_t i = 0;
-    if (oracle.status == SsspStatus::success)
-      for (Vertex v = 0; v < n; ++v) {
-        if (oracle.distance[v].kind != DistanceKind::finite) continue;
-        check(i < staged.distance.size() && staged.distance[i].vertex == v &&
-              staged.distance[i].distance == oracle.distance[v].value, "eager staged distance differs");
-        ++i;
-      }
-    check(i == staged.distance.size(), "extra labels from eager staged solve");
+    // Each constructor without the FIFO repair of the reference entry.
+    for (auto solver : {detail::staged_sparse, detail::local_sparse, detail::band_sparse}) {
+      const auto other = solver(g, source).sssp;
+      check(other.status == oracle.status, "constructor cycle status differs");
+      std::size_t i = 0;
+      if (oracle.status == SsspStatus::success)
+        for (Vertex v = 0; v < n; ++v) {
+          if (oracle.distance[v].kind != DistanceKind::finite) continue;
+          check(i < other.distance.size() && other.distance[i].vertex == v &&
+                other.distance[i].distance == oracle.distance[v].value, "constructor distance differs");
+          ++i;
+        }
+      check(i == other.distance.size(), "extra labels from a constructor");
+    }
   }
+  check(band.band_light && band.band_heavy && band.band_outer_merges,
+        "random inputs missed a band outcome");
 }
 
 void rounding_and_recursion() {
@@ -104,7 +115,7 @@ void rounding_and_recursion() {
   g.add_edge(n - 1, 0, n - 1);
   const auto dense = compare(g, 0);
   check(dense.alternating_scan_solved && dense.alternating_passes == 3, "expected third-pass certificate");
-  const auto sparse = reference::almost_linear_bellman_ford_sparse(g, 0);
+  const auto sparse = reference::shortest_paths_sparse(g, 0);
   check(sparse.stats.alternating_scan_solved && sparse.stats.integer_scales == 0,
         "sparse entry missed its third-pass certificate");
 
@@ -190,21 +201,21 @@ void bounded_scans() {
         stats.edge_scans == 2 * easy.edge_count(), "unreachable cycle affected certificate");
 
   DirectedGraph trivial(1);
-  auto zero = reference::almost_linear_bellman_ford(trivial, 0);
+  auto zero = reference::shortest_paths(trivial, 0);
   check(zero.stats.alternating_scan_solved && zero.stats.alternating_passes == 1 &&
         zero.sssp.distance[0].value == 0, "empty graph did not certify the source");
   bool invalid_source = false;
-  try { (void)reference::almost_linear_bellman_ford(trivial, 1); }
+  try { (void)reference::shortest_paths(trivial, 1); }
   catch (const std::out_of_range&) { invalid_source = true; }
   check(invalid_source, "invalid source reached the dense scan");
   invalid_source = false;
-  try { (void)reference::almost_linear_bellman_ford_sparse(trivial, 1); }
+  try { (void)reference::shortest_paths_sparse(trivial, 1); }
   catch (const std::out_of_range&) { invalid_source = true; }
   check(invalid_source, "invalid source reached the sparse scan");
 
   DirectedGraph huge(std::numeric_limits<Vertex>::max());
   huge.add_edge(1, 1, -1);
-  const auto cycle = reference::almost_linear_bellman_ford(huge, 1);
+  const auto cycle = reference::shortest_paths(huge, 1);
   check(cycle.sssp.status == SsspStatus::reachable_negative_cycle &&
         cycle.sssp.distance.empty() && cycle.stats.alternating_passes == 0,
         "allocated speculative dense labels for a sparse universe");
@@ -234,7 +245,7 @@ void wide_and_sparse() {
   g.add_edge(1, 2, INT64_MAX);
   g.add_edge(2, 3, 0);
   g.add_edge(3, 0, 1);
-  const auto exact = reference::almost_linear_bellman_ford(g, 0);
+  const auto exact = reference::shortest_paths(g, 0);
   check(exact.stats.alternating_passes == 1 && !exact.stats.alternating_scan_solved,
         "intermediate overflow should abandon the first scan");
   check(exact.sssp.status == SsspStatus::success && exact.stats.integer_scales > 64,
@@ -242,7 +253,7 @@ void wide_and_sparse() {
   check(exact.sssp.distance.at(0).value == 0 && exact.sssp.distance.at(1).value == INT64_MIN &&
         exact.sssp.distance.at(2).value == -1 && exact.sssp.distance.at(3).value == -1,
         "incorrect rounding of full-width distances");
-  const auto recovered = reference::almost_linear_bellman_ford_sparse(g, 0);
+  const auto recovered = reference::shortest_paths_sparse(g, 0);
   check(recovered.sssp.status == SsspStatus::success && recovered.sssp.distance.size() == 4 &&
         recovered.stats.alternating_passes == 1 && !recovered.stats.alternating_scan_solved,
         "sparse scan failed to recover from an overflowing detour");
@@ -251,9 +262,9 @@ void wide_and_sparse() {
           recovered.sssp.distance[v].distance == exact.sssp.distance[v].value,
           "sparse recovery returned the wrong full-width label");
   g.add_edge(3, 0, 0);
-  check(reference::almost_linear_bellman_ford(g, 0).sssp.status == SsspStatus::reachable_negative_cycle,
+  check(reference::shortest_paths(g, 0).sssp.status == SsspStatus::reachable_negative_cycle,
         "missed full-width negative cycle");
-  const auto with_cycle = reference::almost_linear_bellman_ford_sparse(g, 0).sssp;
+  const auto with_cycle = reference::shortest_paths_sparse(g, 0).sssp;
   check(with_cycle.status == SsspStatus::reachable_negative_cycle && with_cycle.distance.empty(),
         "sparse scan overflow hid a reachable negative cycle");
 
@@ -262,11 +273,11 @@ void wide_and_sparse() {
   sparse.add_edge(last, 5, 8);
   sparse.add_edge(last, 5, -7);
   sparse.add_edge(1, 1, INT64_MIN);
-  auto labels = reference::almost_linear_bellman_ford_sparse(sparse, last).sssp.distance;
+  auto labels = reference::shortest_paths_sparse(sparse, last).sssp.distance;
   check(labels.size() == 2 && labels[0].vertex == 5 && labels[0].distance == -7 &&
         labels[1].vertex == last && labels[1].distance == 0, "sparse labels or order");
   sparse.add_edge(5, 1, 0);
-  check(reference::almost_linear_bellman_ford_sparse(sparse, last).sssp.status ==
+  check(reference::shortest_paths_sparse(sparse, last).sssp.status ==
         SsspStatus::reachable_negative_cycle, "missed minimum-weight self-loop");
 
   for (Weight edge : {INT64_MAX, INT64_MIN}) {
@@ -274,11 +285,11 @@ void wide_and_sparse() {
     overflow.add_edge(0, 1, edge);
     overflow.add_edge(1, 2, edge > 0 ? 1 : -1);
     bool rejected = false;
-    try { (void)reference::almost_linear_bellman_ford(overflow, 0); }
+    try { (void)reference::shortest_paths(overflow, 0); }
     catch (const std::overflow_error &) { rejected = true; }
     check(rejected, "unrepresentable output accepted");
     rejected = false;
-    try { (void)reference::almost_linear_bellman_ford_sparse(overflow, 0); }
+    try { (void)reference::shortest_paths_sparse(overflow, 0); }
     catch (const std::overflow_error &) { rejected = true; }
     check(rejected, "unrepresentable sparse output accepted");
   }
@@ -287,9 +298,10 @@ void wide_and_sparse() {
 
 int main() {
   try {
-    albf::detail::verify_integer_overlap_for_testing();
-    albf::detail::verify_stages_for_testing();
-    albf::detail::verify_residue_scaling_for_testing();
+    mikan::detail::verify_integer_overlap_for_testing();
+    mikan::detail::verify_stages_for_testing();
+    mikan::detail::verify_band_for_testing();
+    mikan::detail::verify_residue_scaling_for_testing();
     radix_records();
     baseline_schedules();
     bounded_scans();
