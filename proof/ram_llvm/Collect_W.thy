@@ -1097,7 +1097,7 @@ qed
 context band_ram
 begin
 
-theorem wcollect_spec:
+theorem wcollect_spec_count:
   assumes P: "P \<subseteq> V" and U: "marked ua \<subseteq> P" "marked wa \<subseteq> P" and ua: "length ua = N" and wa: "length wa = N"
     and vU: "vU = G.vol (marked ua)" and vW: "vW = G.vol (marked wa)" and ws: "ws_ok ws" and R0: "wsr RK.K wsm ws"
     and T: "T = G.vol P" and C: "bconst B"
@@ -1109,7 +1109,7 @@ theorem wcollect_spec:
       (ua, wa, vU, vW, wsm, cuts0) \<le> SPECT (emb (\<lambda>(fk, sc, cs, k, ua', wa', wsm').
         tval (rcollect T Ps ua wa vU vW ws) = (rcab fk sc cs k, ua', wa', snd (snd (snd (tval (rcollect T Ps ua wa vU vW ws)))))
         \<and> wsr RK.K wsm' (snd (snd (snd (tval (rcollect T Ps ua wa vU vW ws)))))
-        \<and> k \<le> length cs \<and> length cs \<le> B \<and> (\<forall>q<k. cs ! q \<noteq> None) \<and> (\<forall>q. k \<le> q \<longrightarrow> q < length cs \<longrightarrow> cs ! q = None))
+        \<and> k \<le> length Ps \<and> k \<le> length cs \<and> length cs \<le> B \<and> (\<forall>q<k. cs ! q \<noteq> None) \<and> (\<forall>q. k \<le> q \<longrightarrow> q < length cs \<longrightarrow> cs ! q = None))
       (lift_acost ((ttime (rcollect T Ps ua wa vU vW ws) + 2 * length Ps + 3) *m Kw)))"
 proof -
   let ?rc = "rcollect T Ps ua wa vU vW ws"
@@ -1188,7 +1188,7 @@ proof -
           show ?thesis unfolding xk prod.case
             apply (refine_vcg \<open>-\<close>)
             apply (rule emb_leI)
-            subgoal unfolding prod.case val snd_conv using lay rr(3) by (intro conjI refl) blast+
+            subgoal unfolding prod.case val snd_conv using lay rr(3) le_trans[OF kl ncl] by (intro conjI refl) blast+
             apply (rule order_trans[OF _ lift_acost_mono[OF hn]])
             unfolding lift_acost_propagate lift_acost_cost
             by (simp add: one_enat_def add.assoc)
@@ -1198,6 +1198,22 @@ proof -
     done
 qed
 
+corollary wcollect_spec:
+  assumes P: "P \<subseteq> V" and U: "marked ua \<subseteq> P" "marked wa \<subseteq> P" and ua: "length ua = N" and wa: "length wa = N"
+    and vU: "vU = G.vol (marked ua)" and vW: "vW = G.vol (marked wa)" and ws: "ws_ok ws" and R0: "wsr RK.K wsm ws"
+    and T: "T = G.vol P" and C: "bconst B"
+    and fit: "(B + 8) * (B + 8) * (B + 8) < max_snat LENGTH('l::len2)" "2 ^ r < max_snat LENGTH('l)"
+    and bt: "Tm < length btab" and ml: "length mass = N" and n: "n = N" and np: "np = length Ps"
+    and cuts: "length Ps \<le> length cuts0" "length cuts0 \<le> B" "\<forall>q<length cuts0. cuts0 ! q = None"
+    and tB: "ep ws + ttime (rcollect T Ps ua wa vU vW ws) + length Ps + 2 \<le> B"
+  shows "wcollect TYPE('l) r ltb (st True) (to True) (eid True) (st False) (to False) (eid False) cst mass btab L b D T n Ps np
+      (ua, wa, vU, vW, wsm, cuts0) \<le> SPECT (emb (\<lambda>(fk, sc, cs, k, ua', wa', wsm').
+        tval (rcollect T Ps ua wa vU vW ws) = (rcab fk sc cs k, ua', wa', snd (snd (snd (tval (rcollect T Ps ua wa vU vW ws)))))
+        \<and> wsr RK.K wsm' (snd (snd (snd (tval (rcollect T Ps ua wa vU vW ws)))))
+        \<and> k \<le> length cs \<and> length cs \<le> B \<and> (\<forall>q<k. cs ! q \<noteq> None) \<and> (\<forall>q. k \<le> q \<longrightarrow> q < length cs \<longrightarrow> cs ! q = None))
+      (lift_acost ((ttime (rcollect T Ps ua wa vU vW ws) + 2 * length Ps + 3) *m Kw)))"
+  by (rule order_trans[OF wcollect_spec_count[OF P U ua wa vU vW ws R0 T C fit bt ml n np cuts tB]])
+    (auto simp: le_fun_def emb'_def split_beta)
 
 corollary wcollect_bound:
   assumes P: "P \<subseteq> V" and U: "marked ua \<subseteq> P" "marked wa \<subseteq> P" and ua: "length ua = N" and wa: "length wa = N"
