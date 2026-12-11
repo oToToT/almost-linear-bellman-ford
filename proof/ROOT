@@ -188,7 +188,7 @@ session ALBF_RAM in ram = ALBF_Band +
     Search_Mag Reader_Mag Trial_Mag Collect_Mag Heavy_Mag Merge_Mag Shape_Mag Exec_Mag Band_Mag Scale_Mag Finish_Mag Core_Mag Front_Mag Public_Mag Public_Rate Audit Flat_Steps
 
 session ALBF_RAM_LLVM in ram_llvm = ALBF_RAM +
-  description "The RAM programs refined to Isabelle-LLVM with Time at every word size: a counted program and an LLVM program are related when the LLVM program returns its value within its step count times a fixed cost vector. So far: the loop and list rules, growable arrays, the final Dijkstra pass, the radix queue, the ball search, the search reader, the trial of a center, and the collection over the centers."
+  description "The RAM programs refined to Isabelle-LLVM with Time at every word size: a counted program and an LLVM program are related when the LLVM program returns its value within its step count times a fixed cost vector. So far: the loop and list rules, growable arrays, the final Dijkstra pass, the radix queue, the ball search, the search reader, the trial of a center, the collection over the centers, and the heavy node."
   options [browser_info = false]
   sessions ALBF_Verified
-  theories Sim Sim_Loops Sim_Lists Dyn Heap_W Dijkstra_W Finish_W Radix_W Search_W Reader_W Trial_W Collect_W
+  theories Sim Sim_Loops Sim_Lists Dyn Heap_W Dijkstra_W Finish_W Radix_W Search_W Reader_W Trial_W Collect_W Heavy_W
