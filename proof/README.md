@@ -6,6 +6,22 @@ Time generates the solver's code from the proofs and writes it to
 `generated/albf_entry.ll`. When the library is built with Clang, its public
 functions run that code.
 
+## Public Band solver refinement
+
+The separate ALBF_MIKAN_LLVM session completes the word-RAM development
+in Isabelle-LLVM with Time. In [Mikan_W.thy](mikan_llvm/Mikan_W.thy),
+mikan_public_llvm relates the concrete public machine to the counted
+rpublic program under its explicit word-width bound. The
+mikan_public_credit_bound theorem transfers the counted running-time
+bound to a fixed LLVM credit vector, and mikan_public_observe identifies
+the public result and its tag. The 1024-bit mikan_export_llvm theorem
+covers 64-bit endpoints and signed 64-bit weights, including inputs
+rejected by the endpoint and source checks.
+
+This is a separate Band-path development. Building the proof session
+does not change generated/albf_entry.ll or which entry point the
+existing C++ library uses.
+
 ## What is proved
 
 [`entry/Entry.thy`](entry/Entry.thy) ends with two theorems,
