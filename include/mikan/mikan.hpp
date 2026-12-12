@@ -48,12 +48,10 @@ struct SparseSolverResult {
 //
 // Built with Clang (CMake option MIKAN_VERIFIED), they run LLVM code generated
 // by the Isabelle proofs in proof/, which also bound its running time. That
-// code is the baseline algorithm of the paper, with one merge per split, and
-// its names still start with albf. It checks its input itself: graphs with
-// 2^50 or more edges raise
-// std::length_error, as does a dense answer with 2^63 or more vertices. The
-// statistics then record only the sizes. Without MIKAN_VERIFIED they run
-// mikan::reference.
+// code runs the baseline algorithm of the paper, with one merge per split.
+// Graphs with 2^50 or more edges and dense answers with 2^63 or more vertices
+// raise std::length_error. The statistics record only the sizes.
+// Without MIKAN_VERIFIED both entry points run mikan::reference.
 [[nodiscard]] SolverResult
 shortest_paths(const DirectedGraph &graph, Vertex source);
 

@@ -47,9 +47,11 @@ stores by 2⁶² (n + m + U + 2)⁴
 ([`proof/ram/Public_Mag.thy`](proof/ram/Public_Mag.thy)). Two Standard ML
 checks, run by the build, show that each step is a constant number of word
 operations and that each list can live in one array changed in place. They
-are not Isabelle theorems. A refinement of the RAM programs to LLVM code,
-which will replace them, is in progress in
-[`proof/ram_llvm/`](proof/ram_llvm).
+are not Isabelle theorems. The [public LLVM refinement](proof/mikan_llvm/Mikan_W.thy)
+connects Mikan's step count to LLVM instruction credits. Its
+[standalone export](proof/README.md#export-and-run-the-public-band-solver)
+uses 1024-bit words for 64-bit inputs. The C++ library still links the
+baseline solver.
 
 ## Usage
 
@@ -99,7 +101,11 @@ library runs the hand-written C++ solver and needs only the standard library.
 
 ## What is verified
 
-The theorems `albf_sparse_correct` and `albf_dense_correct` in
+[One Isabelle contract](proof/spec/SSSP_Spec.thy) defines the answer for both
+interfaces. A sparse result lists reachable vertices once in increasing order.
+Looking up a missing vertex gives the same unreachable label as a dense result.
+
+The theorems `mikan_sparse_correct` and `mikan_dense_correct` in
 [`proof/entry/Entry.thy`](proof/entry/Entry.thy) have no premises. For every
 edge array, vertex count and source, the generated function does one of two
 things:
@@ -131,10 +137,6 @@ staged constructors of Appendix C of the paper. It is checked against the
 generated solver and Bellman–Ford. The end-to-end instruction theorem covers
 the generated LLVM solver, which runs the baseline (the proofs call it the
 local algorithm).
-
-The Isabelle sessions, their theorems and the generated code still carry the
-project's earlier prefix `albf`. They will be renamed when the refinement in
-`proof/ram_llvm/` is finished.
 
 ## Speed
 

@@ -3,24 +3,23 @@
 This directory holds Isabelle proofs that the shortest-path solver in the
 `mikan` library is correct and runs in almost-linear time. Isabelle-LLVM with
 Time generates the solver's code from the proofs and writes it to
-`generated/albf_entry.ll`. When the library is built with Clang, its public
+`generated/mikan_entry.ll`. When the library is built with Clang, its public
 functions run that code.
 
 ## Public Band solver refinement
 
-The separate ALBF_MIKAN_LLVM session completes the word-RAM development
+The `Mikan_LLVM` session completes the word-RAM development
 in Isabelle-LLVM with Time. In [Mikan_W.thy](mikan_llvm/Mikan_W.thy),
-mikan_public_llvm relates the concrete public machine to the counted
-rpublic program under its explicit word-width bound. The
-mikan_public_credit_bound theorem transfers the counted running-time
-bound to a fixed LLVM credit vector, and mikan_public_observe identifies
-the public result and its tag. The 1024-bit mikan_export_llvm theorem
+`mikan_public_llvm` relates the concrete public machine to the counted
+`rpublic` program under its explicit word-width bound. The
+`mikan_public_credit_bound` theorem transfers the counted running-time
+bound to a fixed LLVM credit vector, and `mikan_public_observe` identifies
+the public result and its tag. The 1024-bit `mikan_export_llvm` theorem
 covers 64-bit endpoints and signed 64-bit weights, including inputs
 rejected by the endpoint and source checks.
 
-This is a separate Band-path development. Building the proof session
-does not change generated/albf_entry.ll or which entry point the
-existing C++ library uses.
+The standalone export runs Mikan's two-level merge. The C++ library links
+the baseline solver in `generated/mikan_entry.ll`, which merges once per split.
 
 ### Export and run the public Band solver
 
@@ -28,8 +27,7 @@ From the repository root, use the pinned Isabelle and a 64-bit Clang
 toolchain with LLVM IR support. The export can take tens of minutes.
 
 ```sh
-proof/isabelle.sh build -b -j 1 -o threads=6 -d .tools/afp-2022/thys \
-  -d proof/third_party/isabelle_llvm_time/thys -d proof ALBF_MIKAN_LLVM
+proof/build.sh Mikan_LLVM
 bash proof/mikan_llvm/export.sh
 bash proof/mikan_llvm/native/link_cli.sh
 printf '3 2 0\n0 1 -2\n1 2 3\n' | .tools/mikan-llvm/mikan_verified_cli
@@ -54,11 +52,29 @@ unaddressable objects and aborts on allocation failure. The exporter's
 lowering, Clang, the allocator, and the command-line adapter are outside
 the Isabelle theorem, as is the native instruction count.
 
+## One shortest-path contract
+
+[`SSSP_Spec.thy`](spec/SSSP_Spec.thy) imports only `Main`. Its predicate
+`correct_shortest_paths` specifies negative cycles, overflow, and the label
+for each vertex. The C++ entry points use `fits_signed_64_bits` for the
+distance range. In the unbounded solver every integer fits.
+
+Dense results supply the labels directly. For sparse results,
+`correct_sparse_encoding` checks that the vertex IDs are sorted, distinct,
+and in range. It then looks up each vertex in the entries and applies the
+same contract. An absent ID gives `None`. This lookup is a mathematical
+description of the answer. The sparse implementation only stores reachable
+vertices.
+
+```sh
+proof/build.sh Mikan_Spec
+```
+
 ## What is proved
 
 [`entry/Entry.thy`](entry/Entry.thy) ends with two theorems,
-`albf_sparse_correct` and `albf_dense_correct`. Each one is a Hoare triple
-about a generated function, `albf_sparse` or `albf_dense`. Neither theorem has
+`mikan_sparse_correct` and `mikan_dense_correct`. Each one is a Hoare triple
+about a generated function, `mikan_sparse` or `mikan_dense`. Neither theorem has
 a premise, so both hold for every edge array, vertex count and source.
 
 Each function checks its input first. If a check fails, it returns one of
@@ -75,10 +91,10 @@ Otherwise it returns the answer that the contract in
 
 | Status | Answer |
 |---|---|
-| 0 | The distances. `albf_sparse` returns the reachable vertices in increasing order, each with its distance. `albf_dense` returns one label per vertex. |
+| 0 | The distances. `mikan_sparse` returns the reachable vertices in increasing order, each with its distance. `mikan_dense` returns one label per vertex. |
 | 1 | The source reaches a negative cycle. |
 | 2 | Some shortest distance does not fit in a signed 64-bit integer. |
-| 6 | `albf_dense` only: the distances exist, but there are 2^63 vertices or more, too many to return. |
+| 6 | `mikan_dense` only: the distances exist, but there are 2^63 vertices or more, too many to return. |
 
 If the source reaches a negative cycle, the answer is 1 even when a distance
 would also overflow. A failed allocation aborts the process, so it can never
@@ -91,10 +107,10 @@ kind. There are 37 kinds, and allocating n elements costs n. The precondition
 of each theorem hands the function a fixed number of credits of every kind,
 and the run cannot spend more. For m edges and n vertices:
 
-- `albf_sparse` gets `solve_total m + 180m + 200` credits of each kind.
-- `albf_dense` gets `solve_total m + 119m + 24n + 100` credits of each kind.
-- When the input-order passes certify the distances, `albf_sparse` needs only
-  `180m + 200` (`albf_sparse_probe_correct`). This covers every DAG with
+- `mikan_sparse` gets `solve_total m + 180m + 200` credits of each kind.
+- `mikan_dense` gets `solve_total m + 119m + 24n + 100` credits of each kind.
+- When the input-order passes certify the distances, `mikan_sparse` needs only
+  `180m + 200` (`mikan_sparse_probe_correct`). This covers every DAG with
   n ≤ m + 1 in which no edge enters a vertex after an edge that leaves it and
   every walk from the source has a weight that fits in a signed 64-bit
   integer (`ordered_probe_finishes` in
@@ -211,7 +227,7 @@ From the repository root, regenerate the module and run the standalone
 Bellman–Ford comparison with a Standard ML implementation such as Poly/ML.
 
 ```sh
-proof/build.sh ALBF_Residue
+proof/build.sh Mikan_Residue
 poly --script tests/residue_sml.ML
 ```
 
@@ -225,7 +241,7 @@ The staged variant accepts arbitrary integer weights and returns exact signed
 distances. From the repository root, build and check it with
 
 ```sh
-proof/build.sh ALBF_Adaptive
+proof/build.sh Mikan_Adaptive
 poly --script tests/staged_sml.ML
 ```
 
@@ -253,11 +269,11 @@ pass makes at most `q+1` tests and spends at most `20q+14` LLVM credits on `q`
 records.
 
 ```sh
-proof/build.sh ALBF_Band
+proof/build.sh Mikan_Band
 poly --script tests/band_sml.ML
 ```
 
-The session `ALBF_RAM` checks the costs behind these charges on a unit-cost
+The session `Mikan_RAM` checks the costs behind these charges on a unit-cost
 RAM. Its programs live in the `tick` monad of [`ram/Tick`](ram/Tick.thy),
 which pairs a value with a step count and with the largest number that any
 step wrote: an array read or write is one step, and a pass over a list costs
@@ -292,13 +308,13 @@ that read the programs' equations; [`ram/Audit`](ram/Audit.thy) tests them
 on programs that break their rules.
 
 ```sh
-proof/build.sh ALBF_RAM
+proof/build.sh Mikan_RAM
 ```
 
 [Generated band Standard ML](generated/band_sssp.ML)
 
 The optional native `mikan_checked` library passes IDs from the adaptive C++
-solver to `albf_hint_fill` and then to the sparse or dense generated entry.
+solver to `mikan_hint_fill` and then to the sparse or dense generated entry.
 For every sequence of unsigned IDs the resulting walks and distances are
 exactly those of the original graph. The composed triples account for the
 gather, both function calls, the native entry and its output store. A parent-before-child order of
@@ -310,24 +326,25 @@ fit. The standalone C++ computation of the proposal has a separate cost.
 
 | Directory | Session | What it holds |
 |---|---|---|
-| `spec/` | `ALBF_Spec` | The contract, in plain HOL. |
-| `math/` | `ALBF_Math` | The algorithm as HOL functions, with its correctness and cost proofs. |
-| `thys/` | `ALBF_Verified` | The building blocks in LLVM: edge index, DFS, heaps, Dijkstra, ball search, merge and the dense probe. |
-| `solver/` | `ALBF_Solver` | The split of a piece and the recursion, in LLVM. |
-| `top/` | `ALBF_Top` | The scaling loop, the solver on the compact graph with its total cost (`albf_solve_credits`), and the dense output. |
-| `entry/` | `ALBF_Entry` | The input checks, the two entry theorems and the export. |
-| `residue/` | `ALBF_Residue` | Streamed certificates, shortened local corrections, signed heap recovery and the public Standard ML export. |
-| `adaptive/` | `ALBF_Adaptive` | The computed staged plan, recursive budgets and adaptive accounting. |
-| `band/` | `ALBF_Band` | The wide-block search, its matching mass-profile obstruction, the band-cover merge, the tree bound from local incidence charges, the budgets of the band searches, the bill of one correction, and the executable band solver with its public correctness theorem. Sections 6 and 7 of the [paper](../paper/paper.pdf) give the full word-RAM argument for this algorithm, Mikan. |
-| `ram/` | `ALBF_RAM` | Step-counted programs on a unit-cost RAM: the radix queue, the band solver, scaling, Dijkstra and the front end, composed into `rpublic` with its step bound and a bound on every value it stores. |
-| `ram_llvm/` | `ALBF_RAM_LLVM` | The RAM programs refined to LLVM at every word size, within their step counts times a fixed cost vector, to replace the two audits. So far: the loop and list rules, growable arrays whose operations cost a constant on average (`Dyn`), a width-generic heap, the final Dijkstra pass (`tdrun_llvm`), the radix queue (`Radix_W`: creation, push and pop, each within its counted steps), the ball search (`Search_W`: one edge, one step, the loops, and the whole search within a constant times its `O((b + 1)(k + hc))` counted steps, `wsearch_spec`), the search reader (`Reader_W`: the cursor, the block and shell passes, the block choice, and the whole read within a constant times its `116q + 143` counted steps, `wrread_spec`), the trial of a center (`Trial_W`: one attempt of two searches and reads, the doubling loop, and the whole trial within a constant times its counted steps plus one, `wtrial_spec`, `wtrial_bound`), the collection over the centers (`Collect_W`: the recursion as a while loop over a cuts array, the unmarking, the compaction of the kept cuts, and the whole collection within a constant times its counted steps plus twice the number of centers, `wcollect_spec`, `wcollect_bound`), and the heavy node (`Heavy_W`: the piece passes, the grouped picks, the node's child and outer pieces in ownership arrays, and the whole node within a constant times its counted steps, `wheavy_simr`, `wheavy_bound`), and the layout (`Shape_W`: the bucket passes, side-node assembly, and `wshape_simr` for the whole layout within a constant times its counted steps). |
-| `staged/` | `ALBF_Staged` | Accounting and correctness components for the adaptive algorithm. |
-| `generated/` | | The LLVM IR that the build writes. |
-| `graph_library/` | `ALBF_Graph_Library` | The contract compared with the Isabelle Graph Library, in a separate Isabelle2025-2 build. |
+| `spec/` | `Mikan_Spec` | The contract, in plain HOL. |
+| `math/` | `Mikan_Math` | The algorithm as HOL functions, with its correctness and cost proofs. |
+| `thys/` | `Mikan_Verified` | The building blocks in LLVM: edge index, DFS, heaps, Dijkstra, ball search, merge and the dense probe. |
+| `solver/` | `Mikan_Solver` | The split of a piece and the recursion, in LLVM. |
+| `top/` | `Mikan_Top` | The scaling loop, the solver on the compact graph with its total cost (`mikan_solve_credits`), and the dense output. |
+| `entry/` | `Mikan_Entry` | The input checks, the two entry theorems and the export. |
+| `residue/` | `Mikan_Residue` | Streamed certificates, shortened local corrections, signed heap recovery and the public Standard ML export. |
+| `residue_llvm/` | `Mikan_Residue_LLVM` | The final heap, signed recovery, and proposed edge orders. |
+| `adaptive/` | `Mikan_Adaptive` | The computed staged plan, recursive budgets and adaptive accounting. |
+| `band/` | `Mikan_Band` | The wide-block search, its matching mass-profile obstruction, the band-cover merge, the tree bound from local incidence charges, the budgets of the band searches, the bill of one correction, and the executable band solver with its public correctness theorem. Sections 6 and 7 of the [paper](../paper/paper.pdf) give the full word-RAM argument for this algorithm, Mikan. |
+| `ram/` | `Mikan_RAM` | Step-counted programs on a unit-cost RAM: the radix queue, the band solver, scaling, Dijkstra and the front end, composed into `rpublic` with its step bound and a bound on every value it stores. |
+| `ram_llvm/` | `Mikan_RAM_LLVM` | LLVM refinements of the counted RAM operations, from the array and queue operations to the recursive band solver. |
+| `mikan_llvm/` | `Mikan_LLVM` | The public Mikan solver, its LLVM instruction bound, and the word-width proof for 64-bit inputs. |
+| `staged/` | `Mikan_Staged` | Accounting and correctness components for the adaptive algorithm. |
+| `generated/` | | Generated LLVM IR, C headers, and Standard ML solvers. |
+| `graph_library/` | `Mikan_Graph_Library` | The contract compared with the Isabelle Graph Library, in a separate Isabelle2025-2 build. |
 
-Only `generated/albf_entry.ll` goes into the `mikan` library. The other files
-in `generated/` export single building blocks, which
-`tests/verified_test.cpp` tests from C++.
+Only `generated/mikan_entry.ll` goes into the `mikan` library. The other LLVM
+modules expose individual operations for the C++ tests.
 
 ## What you have to trust
 
@@ -348,7 +365,7 @@ in `generated/` export single building blocks, which
 6. The framework's `third_party/isabelle_llvm_time/src/lib_isabelle_llvm.c`,
    which allocates and frees memory. It aborts the process when an allocation
    fails.
-7. For the word-RAM bound of `ALBF_RAM` only: the audits
+7. For the word-RAM bound of `Mikan_RAM` only: the audits
    `ram/Flat_Audit.ML` and `ram/Own_Audit.ML`, which are not Isabelle theorems.
 
 The hand-written C++ solver, `mikan::reference` (the `mikan_reference` target),
@@ -361,10 +378,39 @@ You need macOS on Apple silicon, git, Clang and nix with flakes.
 
 ```sh
 proof/setup.sh     # pinned Isabelle2022, AFP and native helpers in .tools/ (about 2 GB)
-proof/build.sh     # check every session and rewrite generated/
+proof/build.sh     # check all Isabelle2022 sessions in proof/ROOT and refresh generated/
 git diff --exit-code proof/generated
 proof/isabelle.sh jedit   # interactive, with the same settings
 ```
+
+For quick feedback on the contract, run `proof/build.sh Mikan_Spec`.
+`proof/build.sh Mikan_Math` also checks the dense and sparse solvers without
+building the LLVM refinements.
+Set `MIKAN_ISABELLE_JOBS` and `MIKAN_ISABELLE_THREADS` to control parallel
+sessions and threads per session. The defaults are two and four.
+
+To limit a solver build to five minutes, including startup and heap saving,
+use the system `timeout` command through `MIKAN_BUILD_TIMEOUT`.
+
+```sh
+proof/build.sh Mikan_Verified
+time env MIKAN_BUILD_TIMEOUT=300s proof/build.sh Mikan_Solver
+```
+
+The first command prepares the dependencies. The optional time limit covers
+the entire second invocation, including any dependencies that need rebuilding.
+Check that the log says `Building Mikan_Solver`. To repeat the measurement
+without editing a theory, pass `-c Mikan_Solver` to the second command. This
+clears the cached solver and its downstream sessions `Mikan_Top` and
+`Mikan_Entry`, keeping the dependencies cached.
+
+[`sepref_solver`](thys/Solver_Refinement.thy) checks common 64-bit literals
+once and tracks the components of unpacked pairs. At each branch join,
+Sepref works out which arrays to free using only the two branches' resources.
+For the split and recursive potential, [`sepref_nested`](solver/Nested_Refinement.thy)
+also proves nested expressions separately. Isabelle checks the resulting theorem
+against the original goal and returns any outstanding constraints to Sepref.
+These rules are local to the two methods.
 
 Everything goes into the gitignored `.tools/`, except the nix store path for
 veriT. The first build also builds the framework and its AFP dependencies, so
