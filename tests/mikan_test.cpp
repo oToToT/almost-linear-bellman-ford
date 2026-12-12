@@ -13,6 +13,7 @@ namespace mikan::detail {
 void verify_integer_overlap_for_testing();
 void verify_stages_for_testing();
 void verify_band_for_testing();
+void verify_deep_for_testing();
 void verify_residue_scaling_for_testing();
 }
 
@@ -302,6 +303,7 @@ int main() {
     mikan::detail::verify_integer_overlap_for_testing();
     mikan::detail::verify_stages_for_testing();
     mikan::detail::verify_band_for_testing();
+    mikan::detail::verify_deep_for_testing();
     mikan::detail::verify_residue_scaling_for_testing();
     radix_records();
     baseline_schedules();
