@@ -207,6 +207,9 @@ class Scaling {
   // in shells, and the numbers N and H of blocks of 4G shells in the light and
   // in the thin heavy search. The light radii use S = 4GN shells up to d/64.
   std::size_t band_L = 0, band_G = 0, band_N = 0, band_H = 0;
+  // A block may grow by the fraction deficit * G / band_unit of its start
+  // mass, and a shell by half of that per shell. The unit is 12L.
+  std::size_t band_unit = 0;
   Vertices band_mark, band_rank, leaf_mark;
   std::size_t band_epoch = 0, leaf_epoch = 0, merge_rounds = 0;
   static std::size_t renew(Vertices &marks, std::size_t &epoch) {
@@ -654,8 +657,9 @@ class Scaling {
   void band_parameters(std::size_t L, std::size_t G, std::size_t b, std::size_t e) {
     band_L = L;
     band_G = G;
-    band_N = 1 + L / b + (std::size_t{1} << e) + e * (12 * L / G);
-    band_H = (384 * L + G - 1) / G;
+    band_unit = 12 * L;
+    band_N = 1 + L / b + (std::size_t{1} << e) + e * (band_unit / G);
+    band_H = (32 * band_unit + G - 1) / G;
   }
 
   unsigned deficit(std::size_t total, std::size_t part) const {
@@ -687,12 +691,30 @@ class Scaling {
     return cut;
   }
 
+  // In a light block that starts at shell `first`, the first of the 2G middle
+  // shells whose pad and band are both light gives the cut.
+  template <class Radius>
+  Cut middle_cut(const Ball &b, Radius radius, std::size_t first, std::size_t total, Weight w) const {
+    const auto G = band_G, unit = band_unit;
+    Prefix below{b, mass}, core{b, mass}, pad{b, mass}, above{b, mass};
+    for (auto i = first + G; i < first + 3 * G; ++i) {
+      const auto r = radius(i);
+      const auto u = core.at(r), next = pad.at(radius(i + 1));
+      const auto low = below.at(radius(i - G)), high = above.at(radius(i + G));
+      const auto du = deficit(total, u);
+      if (next - u > fraction(u, du, 2 * unit) || high - low > fraction(u, du * G, unit))
+        continue;
+      return cut_at(b, core, pad, r, w);
+    }
+    throw std::logic_error("light block without a band cut");
+  }
+
   // One direction at one center, radii r_i = floor(d i / (64 S)). Blocks of 4G
-  // shells are tested at their ends: heavy, light, or failed. In a light block
-  // the first middle shell whose pad and band are both light gives the cut.
-  // A failed block contains a new record, so the scan is linear in the records.
-  Search band_light(const Ball &b, std::size_t d, std::size_t total, Cut &out) const {
-    const auto G = band_G, L = band_L, S = 4 * band_G * band_N;
+  // shells are tested at their ends: heavy, light, or failed. A failed block
+  // contains a new record, so the scan is linear in the records. The band
+  // reaches G shells to each side of the cut, or less if `thickness` says so.
+  Search band_light(const Ball &b, std::size_t d, std::size_t total, Cut &out, Weight thickness) const {
+    const auto G = band_G, S = 4 * band_G * band_N;
     const auto radius = [&](std::size_t i) {
       return static_cast<Weight>(fraction(d, i, radius_divisor * S));
     };
@@ -703,35 +725,21 @@ class Scaling {
       if (b.incomplete_at <= last) return Search::unfinished;
       const auto z = end.at(last);
       if (z >= (total + 7) / 8) return Search::heavy;
-      if (z - start <= fraction(start, deficit(total, z) * G, 12 * L)) {
-        Prefix below{b, mass}, core{b, mass}, pad{b, mass}, above{b, mass};
-        for (auto i = 4 * G * k + G; i < 4 * G * k + 3 * G; ++i) {
-          const auto r = radius(i);
-          const auto u = core.at(r), next = pad.at(radius(i + 1));
-          const auto low = below.at(radius(i - G)), high = above.at(radius(i + G));
-          const auto du = deficit(total, u);
-          if (next - u > fraction(u, du, 24 * L) || high - low > fraction(u, du * G, 12 * L))
-            continue;
-          out = cut_at(b, core, pad, r, static_cast<Weight>(fraction(d, G, radius_divisor * S)));
-          return Search::light;
-        }
-        throw std::logic_error("light block without a band cut");
+      if (z - start <= fraction(start, deficit(total, z) * G, band_unit)) {
+        const auto w = static_cast<Weight>(fraction(d, G, radius_divisor * S));
+        out = middle_cut(b, radius, 4 * G * k, total, std::min(w, thickness));
+        return Search::light;
       }
       start = z;
     }
     throw std::logic_error("band search exceeded its block count");
   }
 
-  // The thin heavy cut: H disjoint blocks between d/64 and d/32 gain at most
-  // the piece's mass, so one gains at most T/H, and one of its 2G middle shells
-  // at most T/(2GH).
-  Cut band_thin(V center, int side, std::size_t region_id, std::size_t d, std::size_t total) {
-    const auto G = band_G, H = band_H, S = 4 * band_G * band_H;
-    auto b = ball(center, side, region_id, missing,
-                  static_cast<Weight>(d / (radius_divisor / 2)), total);
-    const auto radius = [&](std::size_t i) {
-      return static_cast<Weight>(fraction(d, S + i, radius_divisor * S));
-    };
+  // A thin cut: H disjoint blocks gain at most the piece's mass, so one gains
+  // at most T/H, and one of its 2G middle shells at most T/(2GH).
+  template <class Radius>
+  Cut thin_cut(const Ball &b, Radius radius, Weight w, std::size_t total) const {
+    const auto G = band_G, H = band_H;
     Prefix end{b, mass};
     auto start = end.at(radius(0));
     for (std::size_t k = 0; k < H; ++k) {
@@ -742,13 +750,25 @@ class Scaling {
           const auto r = radius(i);
           const auto u = core.at(r);
           if (pad.at(radius(i + 1)) - u > total / (2 * G * H)) continue;
-          return cut_at(b, core, pad, r, static_cast<Weight>(fraction(d, G, radius_divisor * S)));
+          return cut_at(b, core, pad, r, w);
         }
         throw std::logic_error("thin block without a thin shell");
       }
       start = z;
     }
     throw std::logic_error("missing thin heavy block");
+  }
+
+  // The thin heavy cut of Mikan, between the radii d/64 and d/32.
+  Cut band_thin(V center, int side, std::size_t region_id, std::size_t d, std::size_t total,
+                Weight thickness) {
+    const auto S = 4 * band_G * band_H;
+    const auto b = ball(center, side, region_id, missing,
+                        static_cast<Weight>(d / (radius_divisor / 2)), total);
+    const auto w = static_cast<Weight>(fraction(d, band_G, radius_divisor * S));
+    return thin_cut(b, [&](std::size_t i) {
+      return static_cast<Weight>(fraction(d, S + i, radius_divisor * S));
+    }, std::min(w, thickness), total);
   }
 
   // Padded child i is solved recursively and contains exact leaf i. The outer
@@ -790,11 +810,8 @@ class Scaling {
   }
 
   // Both directions are heavy: thin cuts O and I around the center in the whole
-  // piece. The inward cut is exact only inside O.
-  BandPlan heavy_plan(const Vertices &vs, V center, std::size_t region_id, std::size_t d,
-                      std::size_t total) {
-    auto out = band_thin(center, 0, region_id, d, total);
-    auto in = band_thin(center, 1, region_id, d, total);
+  // piece. The inward cut is exact only inside O. The caller sets the bounds.
+  BandPlan heavy_plan(const Vertices &vs, V center, Cut out, Cut in) {
     reserve_ban_marks();
     const auto core = ++ban_epoch, pad = ++ban_epoch;
     for (V v : out.core) banned[0][v] = core;
@@ -817,16 +834,14 @@ class Scaling {
     plan.bands.push_back(std::move(inward));
     plan.bands.push_back(std::move(out.band));
     plan.order = {{false, 0}, {true, 0}, {false, 1}, {true, 1}, {false, 2}};
-    const auto S = 4 * band_G * band_H;
-    plan.inner_bound = 2 * radius_divisor * S;
-    plan.outer_bound = 2 * radius_divisor * S / band_G;
     return plan;
   }
 
   // The local split of the companion paper with the band search: centers in
   // vertex order outside both sets of removed cores, doubling budgets, out and
   // in alternately, until one side has removed a quarter of the mass.
-  BandPlan band_split(const Vertices &vs, std::size_t d) {
+  BandPlan band_split(const Vertices &vs, std::size_t d,
+                      Weight thickness = std::numeric_limits<Weight>::max()) {
     reserve_ban_marks();
     const auto r = region(vs), total = volume(vs), excluded = ++ban_epoch;
     const auto cap = static_cast<Weight>(d / radius_divisor);
@@ -841,7 +856,7 @@ class Scaling {
           if (heavy[side]) continue;
           auto b = ball(center, side, r, excluded, cap, budget);
           Cut cut;
-          auto result = band_light(b, d, total, cut);
+          auto result = band_light(b, d, total, cut, thickness);
           if (result == Search::heavy) heavy[side] = true;
           if (result != Search::light) continue;
           for (V v : cut.core) banned[side][v] = excluded;
@@ -856,7 +871,13 @@ class Scaling {
         }
         if (heavy[0] && heavy[1]) {
           ++stats.band_heavy;
-          return heavy_plan(vs, center, r, d, total);
+          auto out = band_thin(center, 0, r, d, total, thickness);
+          auto in = band_thin(center, 1, r, d, total, thickness);
+          auto plan = heavy_plan(vs, center, std::move(out), std::move(in));
+          const auto S = 4 * band_G * band_H;
+          plan.inner_bound = 2 * radius_divisor * S;
+          plan.outer_bound = 2 * radius_divisor * S / band_G;
+          return plan;
         }
       }
     }
@@ -908,14 +929,25 @@ class Scaling {
       for (V i = 1; i < bit_lengths.size(); ++i) bit_lengths[i] = 1 + bit_lengths[i / 2];
     }
     auto plan = band_split(vs, d);
+    return reconstruct(vs, plan, d, depth);
+  }
+
+  // The two merges of Mikan on a plan. The padded pieces are solved
+  // recursively, except piece `ready_index`, whose price is already known.
+  Labels reconstruct(const Vertices &vs, BandPlan &plan, std::size_t d, unsigned depth,
+                     std::size_t ready_index = missing, Solved ready = {}) {
     const auto count = plan.padded.size();
     std::vector<Solved> kids(count);
     std::vector<Vertices> sorted(count);
     for (std::size_t i = 0; i < count; ++i) {
       auto &piece = plan.padded[i];
       if (piece.vertices.empty()) continue;
-      auto values = potential(piece.vertices, piece.half ? d / 2 : d, depth + 1);
-      kids[i] = {std::move(piece.vertices), std::move(values)};
+      if (i == ready_index) {
+        kids[i] = std::move(ready);
+      } else {
+        auto values = potential(piece.vertices, piece.half ? d / 2 : d, depth + 1);
+        kids[i] = {std::move(piece.vertices), std::move(values)};
+      }
       sorted[i] = ascending(kids[i].values);
     }
     // Inner merge: the union U of the bands, from the padded children cut down to U.
