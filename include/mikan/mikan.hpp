@@ -30,6 +30,8 @@ struct SolverStats {
   // number of rounds either kind of merge used.
   std::uint64_t band_light = 0, band_heavy = 0, band_inner_merges = 0, band_outer_merges = 0;
   std::uint64_t band_inner_rounds = 0, band_outer_rounds = 0;
+  // Test builds: merges whose bound on the cost of an ascent was checked.
+  std::uint64_t deep_checked_merges = 0;
 };
 
 struct SolverResult {

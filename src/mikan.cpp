@@ -377,7 +377,10 @@ class Scaling {
     throw std::logic_error("light cores cover too little mass");
   }
 
-  Labels merge(const Vertices &vs, const std::vector<Solved> &children, std::size_t bound) {
+  // `ascent` is the caller's lower bound on the positive cost that a walk
+  // pays between two forced ascents. It justifies `bound`. Test builds check it.
+  Labels merge(const Vertices &vs, const std::vector<Solved> &children, std::size_t bound,
+               [[maybe_unused]] Weight ascent = 0) {
     ++stats.ordered_merges;
     const auto r = region(vs);
     std::vector<std::vector<std::pair<V, V>>> copies(vs.size()); // (color, copy)
@@ -399,6 +402,11 @@ class Scaling {
     // descending continuation. Memberships at both endpoints are sorted.
     std::vector<std::vector<Arc>> down(original.size());
     std::vector<Edge> edges;
+#ifdef MIKAN_TESTING
+    // The same arcs with the positive parts of the costs, and `missing` as
+    // the head where a walk of that color is forced to ascend.
+    std::vector<std::vector<Arc>> walk(ascent > 1 ? original.size() : 0);
+#endif
     for (V u = 0; u < vs.size(); ++u) {
       for (auto [w, e] : g.adj[0][vs[u]]) {
         ++stats.edge_scans;
@@ -415,9 +423,40 @@ class Scaling {
             if (length < 0) throw std::logic_error("infeasible child potential");
             down[from].emplace_back(to, length);
           }
+#ifdef MIKAN_TESTING
+          if (ascent > 1)
+            walk[from].emplace_back(eligible ? heads[eligible - 1].second : missing,
+                                    std::max<Weight>(0, cost[e]));
+#endif
         }
       }
     }
+#ifdef MIKAN_TESTING
+    if (ascent > 1) {
+      // A descent starts in the highest color of its first vertex.
+      std::vector<Weight> paid(original.size(), std::numeric_limits<Weight>::max());
+      std::priority_queue<HeapEntry, std::vector<HeapEntry>, std::greater<HeapEntry>> heap;
+      for (const auto &list : copies) {
+        if (list.empty()) throw std::logic_error("a merge does not cover its piece");
+        paid[list.back().second] = 0;
+        heap.emplace(0, list.back().second);
+      }
+      while (!heap.empty()) {
+        const auto [key, from] = heap.top();
+        heap.pop();
+        if (key != paid[from]) continue;
+        for (auto [to, climb] : walk[from]) {
+          if (to == missing) {
+            if (key + climb < ascent) throw std::logic_error("an ascent is cheaper than promised");
+          } else if (key + climb < paid[to]) {
+            paid[to] = key + climb;
+            heap.emplace(paid[to], to);
+          }
+        }
+      }
+      ++stats.deep_checked_merges;
+    }
+#endif
     stats.peak_vertices = std::max(stats.peak_vertices, original.size());
     std::size_t arc_count = 0;
     for (const auto &row : down) arc_count += row.size();
@@ -778,6 +817,9 @@ class Scaling {
     std::vector<Vertices> exact, bands;
     std::vector<std::pair<bool, std::size_t>> order; // (band?, index)
     std::size_t inner_bound = 0, outer_bound = 0;
+    // What an ascent costs at least in the inner and in the outer merge: the
+    // width of a shell plus one, and the width of a band plus one.
+    Weight skin = 0, peel = 0;
   };
 
   BandPlan light_plan(const Vertices &vs, int side, std::size_t excluded, std::vector<Cut> &cuts) {
@@ -864,7 +906,11 @@ class Scaling {
           cuts[side].push_back(std::move(cut));
           if (removed[side] >= (total + 3) / 4) {
             ++stats.band_light;
-            return light_plan(vs, side, excluded, cuts[side]);
+            auto plan = light_plan(vs, side, excluded, cuts[side]);
+            const auto S = radius_divisor * 4 * band_G * band_N;
+            plan.skin = 1 + static_cast<Weight>(fraction(d, 1, S));
+            plan.peel = 1 + std::min(static_cast<Weight>(fraction(d, band_G, S)), thickness);
+            return plan;
           }
           accepted = true;
           break;
@@ -877,6 +923,8 @@ class Scaling {
           const auto S = 4 * band_G * band_H;
           plan.inner_bound = 2 * radius_divisor * S;
           plan.outer_bound = 2 * radius_divisor * S / band_G;
+          plan.skin = 1 + static_cast<Weight>(fraction(d, 1, radius_divisor * S));
+          plan.peel = 1 + std::min(static_cast<Weight>(fraction(d, band_G, radius_divisor * S)), thickness);
           return plan;
         }
       }
@@ -963,7 +1011,7 @@ class Scaling {
         if (!piece.vertices.empty()) pieces.push_back(std::move(piece));
       }
       ++stats.band_inner_merges;
-      const auto inner = merge(region_u, pieces, plan.inner_bound);
+      const auto inner = merge(region_u, pieces, plan.inner_bound, plan.skin);
       stats.band_inner_rounds = std::max<std::uint64_t>(stats.band_inner_rounds, merge_rounds);
       pieces.clear();
       // Rank U by its price once, then hand each band its vertices in that order.
@@ -979,6 +1027,21 @@ class Scaling {
       for (auto [j, v] : members) lists[j].emplace_back(v, inner[up[band_rank[v]]]);
       for (std::size_t j = 0; j < lists.size(); ++j) banded[j] = squeeze(lists[j]);
     }
+#ifdef MIKAN_TESTING
+    {
+      // The exact leaves partition the piece, so the outer merge has one copy
+      // of every vertex besides the bands.
+      const auto all = renew(leaf_mark, leaf_epoch);
+      std::size_t covered = 0;
+      for (const auto &leaf : plan.exact)
+        for (V v : leaf) {
+          if (leaf_mark[v] == all) throw std::logic_error("exact leaves overlap");
+          leaf_mark[v] = all;
+          ++covered;
+        }
+      if (covered != vs.size()) throw std::logic_error("exact leaves miss a vertex");
+    }
+#endif
     // Outer merge: exact leaves and bands in the order of the cut tree.
     for (auto [is_band, i] : plan.order) {
       if (is_band) {
@@ -994,7 +1057,7 @@ class Scaling {
       pieces.push_back(std::move(piece));
     }
     ++stats.band_outer_merges;
-    auto labels = merge(vs, pieces, plan.outer_bound);
+    auto labels = merge(vs, pieces, plan.outer_bound, plan.peel);
     stats.band_outer_rounds = std::max<std::uint64_t>(stats.band_outer_rounds, merge_rounds);
     return labels;
   }
