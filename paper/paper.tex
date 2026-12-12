@@ -1940,7 +1940,7 @@ A machine-checked theorem moves trust; it does not remove it. To believe
 \cref{thm:mikanformal}, a reader has to accept the following.
 \begin{itemize}
 \item \emph{The statement.} The definitions of walk, distance and reachable
-  negative cycle form a single short theory of 146 lines (\cref{fig:spec}).
+  negative cycle form a single theory in plain HOL (\cref{fig:spec}).
   As a guard against an error in these definitions, we proved that they agree
   with the independently developed notions of the Isabelle Graph
   Library~\cite{AbdulazizALR26,IsabelleGraphLibrary} and its verified
@@ -2308,14 +2308,16 @@ small example.
 \subsection{The contract}
 
 The trusted specification is a single theory that imports only Isabelle's
-basic library. \Cref{fig:spec} gives its definitions. A walk is a list of
-edges, and its weight is the sum of their weights. On a well-formed graph with
+basic library. \Cref{fig:spec} gives the contract for signed 64-bit distances.
+A walk is a list of edges, and its weight is the sum of their weights.
+Dense and sparse outputs share this contract. Sparse entries have distinct,
+increasing vertex IDs below $n$. Looking up a missing ID gives $\bot$. On a well-formed graph with
 $s<n$, at most one result satisfies the contract, so the contract determines
 the answer. For a source with an outgoing edge, a separate development proves
 that the contract agrees with the Isabelle Graph
 Library~\cite{AbdulazizALR26,IsabelleGraphLibrary}: the source reaches a
 negative cycle exactly when the library's weight function gives some closed
-vertex list negative weight, and otherwise $\mathit{is\_distance}$ holds
+vertex list negative weight, and otherwise $\mathit{is\_shortest\_distance}$ holds
 exactly for the labels that the library's verified Bellman--Ford computes.
 
 \begin{figure}[t]
@@ -2327,21 +2329,21 @@ exactly for the labels that the library's verified Bellman--Ford computes.
 &\mathit{walk}(E, u, (a,b,x)\cdot p, v) \iff (a,b,x)\in E \wedge a = u \wedge \mathit{walk}(E, b, p, v)\\[2pt]
 &\mathit{reachable}(E,s,v) \iff \exists p.\ \mathit{walk}(E,s,p,v)\\
 &\mathit{rnc}(E,s) \iff \exists v\,c.\ \mathit{reachable}(E,s,v) \wedge \mathit{walk}(E,v,c,v) \wedge \mathit{weight}(c) < 0\\
-&\mathit{is\_distance}(E,s,v,d) \iff (\exists p.\ \mathit{walk}(E,s,p,v) \wedge \mathit{weight}(p)=d)\\
-&\hspace{9.6em} {}\wedge (\forall p.\ \mathit{walk}(E,s,p,v) \to d \le \mathit{weight}(p))\\[4pt]
-&\mathit{sssp\_correct}(n,E,s,r) \iff \textbf{case } r \textbf{ of}\\
+&\mathit{is\_shortest\_distance}(E,s,v,d) \iff (\exists p.\ \mathit{walk}(E,s,p,v) \wedge \mathit{weight}(p)=d)\\
+&\hspace{13em} {}\wedge (\forall p.\ \mathit{walk}(E,s,p,v) \to d \le \mathit{weight}(p))\\[4pt]
+&\mathit{correct\_shortest\_paths}(n,E,s,r) \iff \textbf{case } r \textbf{ of}\\
 &\quad \NegCycle \Rightarrow \mathit{rnc}(E,s)\\
-&\quad \Overflow \Rightarrow \neg\mathit{rnc}(E,s) \wedge \exists v\,d.\ \mathit{is\_distance}(E,s,v,d)\wedge d\notin[-2^{63},2^{63})\\
+&\quad \Overflow \Rightarrow \neg\mathit{rnc}(E,s) \wedge {}\\
+&\qquad \exists v\,d.\ \mathit{is\_shortest\_distance}(E,s,v,d)\wedge d\notin[-2^{63},2^{63})\\
 &\quad \Dist(ds) \Rightarrow \neg\mathit{rnc}(E,s) \wedge |ds| = n \wedge \forall v<n.\ \textbf{case } ds_v \textbf{ of}\\
 &\qquad\qquad \bot \Rightarrow \neg\mathit{reachable}(E,s,v)\\
-&\qquad\quad \mid d \Rightarrow \mathit{is\_distance}(E,s,v,d)\wedge d\in[-2^{63},2^{63})
+&\qquad\quad \mid d \Rightarrow \mathit{is\_shortest\_distance}(E,s,v,d)\wedge d\in[-2^{63},2^{63})
 \end{align*}
 \end{minipage}
 \caption{The contract, in mathematical notation. $\mathit{rnc}$ abbreviates
 ``reachable negative cycle'', and $\bot$ marks an unreachable vertex. The
-result \Overflow{} and the 64-bit range apply to the LLVM code only; for
-Mikan's programs on unbounded integers, the result is never \Overflow{} and
-the range condition is dropped.}
+C++ interface requires signed 64-bit distances. For unbounded integers
+every distance fits, so the result is never \Overflow{}.}
 \label{fig:spec}
 \end{figure}
 
@@ -2353,9 +2355,9 @@ that its answer satisfies the contract (\isa{band\_public\_correct}). The
 third says that the step-counting program returns the same value
 (\isa{rpublic\_spec}). Together with the step bound they give
 \begin{align*}
-&(\exists r.\ \isa{tval}\,(\isa{rpublic}\ n\ A\ s)=\isa{Some}\ r)\iff\isa{word\_input}\ n\ A\ s\\
-&\isa{tval}\,(\isa{rpublic}\ n\ A\ s)=\isa{Some}\ r\implies\isa{word\_result}\ n\ A\ s\ r\\
-&\isa{word\_input}\ n\ A\ s\implies\isa{ttime}\,(\isa{rpublic}\ n\ A\ s)\le\isa{public\_bound}\ n\ |A|\ (\isa{weight\_bound}\ A)
+&(\exists r.\ \isa{tval}\,(\isa{rpublic}\ n\ A\ s)=\isa{Some}\ r)\iff\isa{valid\_unbounded\_input}\ n\ A\ s\\
+&\isa{tval}\,(\isa{rpublic}\ n\ A\ s)=\isa{Some}\ r\implies\isa{correct\_unbounded\_shortest\_paths}\ n\ A\ s\ r\\
+&\isa{valid\_unbounded\_input}\ n\ A\ s\implies\isa{ttime}\,(\isa{rpublic}\ n\ A\ s)\le\isa{public\_bound}\ n\ |A|\ (\isa{weight\_bound}\ A)
 \end{align*}
 (\isa{rpublic\_correct}), where \isa{tval} and \isa{ttime} are the value and
 the step count of a program. The fourth fact bounds \isa{tmag}, the largest
@@ -2373,7 +2375,7 @@ inputs, and the final Dijkstra pass.
 
 \subsection{The baseline in LLVM}
 
-The exported LLVM functions \isa{albf\_sparse} and \isa{albf\_dense} take a
+The exported LLVM functions \isa{mikan\_sparse} and \isa{mikan\_dense} take a
 pointer to an array of edges, the number of edges $m$, the vertex count $n$,
 the source $s$ and a pointer to a cell for the result. They check their input:
 status~3 means that $s\ge n$, status~4 that an endpoint is not below $n$, and
@@ -2383,7 +2385,7 @@ function lists exactly the reachable vertices, in increasing order, each with
 its distance.
 
 The formal statement of \cref{thm:verified} is a Hoare triple of
-Isabelle-LLVM (\isa{albf\_sparse\_correct}, \isa{albf\_dense\_correct}). Its
+Isabelle-LLVM (\isa{mikan\_sparse\_correct}, \isa{mikan\_dense\_correct}). Its
 precondition provides a number of credits of each of the 37 kinds of LLVM
 instruction, and its postcondition states that the input is unchanged and
 that the result has the status described above with an answer that satisfies
@@ -2413,7 +2415,7 @@ next confirms them.
 Let the input be valid with $n\le m+1$. Suppose that no edge is a self-loop,
 that no edge enters a vertex after an edge that leaves it in the input order,
 and that the weight of every walk from the source fits in a signed 64-bit
-word. Then \isa{albf\_sparse} executes at most $180m+200$ instructions of each
+word. Then \isa{mikan\_sparse} executes at most $180m+200$ instructions of each
 kind.
 \end{theorem}
 
@@ -2443,28 +2445,28 @@ counts of \cref{thm:mikanformal}, with the caveat of \cref{sec:trust}.
 \toprule
 Statement & Isabelle facts & Session\\
 \midrule
-\Cref{lem:restricted} & \isa{restricted\_scale} & \isa{ALBF\_Math}\\
-\Cref{lem:recover} & \isa{distance}, \isa{scaling\_result} & \isa{ALBF\_Math}\\
-\Cref{lem:short} & \isa{short\_shortest\_walk} & \isa{ALBF\_Math}\\
-\Cref{lem:segments} & \isa{few\_segments} & \isa{ALBF\_Math}\\
-\Cref{thm:never} & \isa{never\_throws} & \isa{ALBF\_Math}\\
-\Cref{lem:light} & \isa{lsearch\_size\_sensitive}, \isa{shell\_phase} & \isa{ALBF\_Math}\\
-\Cref{lem:lower} & \isa{shell\_mass\_lower\_bound} & \isa{ALBF\_Staged}\\
-\Cref{lem:phi} & \isa{children\_phi}, \isa{child\_shrinks} & \isa{ALBF\_Math}\\
-\Cref{lem:pricing} & \isa{product\_pays\_reconstruction}, \isa{construction\_credit} & \isa{ALBF\_Staged}\\
-\Cref{cor:tree} & \isa{product\_tree\_budget} & \isa{ALBF\_Staged}\\
-Radix queue (\cref{sec:radix}) & \isa{rq\_push\_spec}, \isa{rq\_pop\_spec} & \isa{ALBF\_RAM}\\
+\Cref{lem:restricted} & \isa{restricted\_scale} & \isa{Mikan\_Math}\\
+\Cref{lem:recover} & \isa{distance}, \isa{scaling\_result} & \isa{Mikan\_Math}\\
+\Cref{lem:short} & \isa{short\_shortest\_walk} & \isa{Mikan\_Math}\\
+\Cref{lem:segments} & \isa{few\_segments} & \isa{Mikan\_Math}\\
+\Cref{thm:never} & \isa{never\_throws} & \isa{Mikan\_Math}\\
+\Cref{lem:light} & \isa{lsearch\_size\_sensitive}, \isa{shell\_phase} & \isa{Mikan\_Math}\\
+\Cref{lem:lower} & \isa{shell\_mass\_lower\_bound} & \isa{Mikan\_Staged}\\
+\Cref{lem:phi} & \isa{children\_phi}, \isa{child\_shrinks} & \isa{Mikan\_Math}\\
+\Cref{lem:pricing} & \isa{product\_pays\_reconstruction}, \isa{construction\_credit} & \isa{Mikan\_Staged}\\
+\Cref{cor:tree} & \isa{product\_tree\_budget} & \isa{Mikan\_Staged}\\
+Radix queue (\cref{sec:radix}) & \isa{rq\_push\_spec}, \isa{rq\_pop\_spec} & \isa{Mikan\_RAM}\\
 \midrule
-\Cref{lem:blocks} & \isa{band\_block\_found}, \isa{band\_parameter\_bounds} & \isa{ALBF\_Band}\\
-\Cref{lem:twomerge} & \isa{band\_breaks}, \isa{padded\_refinement\_inside}, \isa{squeeze\_feasible}, \isa{execute\_band\_correct} & \isa{ALBF\_Band}\\
-\Cref{lem:bandcharge} & \isa{light\_bill}, \isa{heavy\_bill}, \isa{band\_scale\_bill} & \isa{ALBF\_Band}\\
-\Cref{prop:staircase} & \isa{band\_window\_obstruction}, \isa{choose\_band\_exhausts} & \isa{ALBF\_Band}\\
-\Cref{thm:mikanformal} & \isa{band\_public\_correct}, \isa{rpublic\_spec}, \isa{rpublic\_correct}, \isa{public\_bound\_explicit}, \isa{rpublic\_mag} & \isa{ALBF\_Band}, \isa{\_RAM}\\
+\Cref{lem:blocks} & \isa{band\_block\_found}, \isa{band\_parameter\_bounds} & \isa{Mikan\_Band}\\
+\Cref{lem:twomerge} & \isa{band\_breaks}, \isa{padded\_refinement\_inside}, \isa{squeeze\_feasible}, \isa{execute\_band\_correct} & \isa{Mikan\_Band}\\
+\Cref{lem:bandcharge} & \isa{light\_bill}, \isa{heavy\_bill}, \isa{band\_scale\_bill} & \isa{Mikan\_Band}\\
+\Cref{prop:staircase} & \isa{band\_window\_obstruction}, \isa{choose\_band\_exhausts} & \isa{Mikan\_Band}\\
+\Cref{thm:mikanformal} & \isa{band\_public\_correct}, \isa{rpublic\_spec}, \isa{rpublic\_correct}, \isa{public\_bound\_explicit}, \isa{rpublic\_mag} & \isa{Mikan\_Band}, \isa{\_RAM}\\
 \midrule
-\Cref{thm:verified} & \isa{albf\_sparse\_correct}, \isa{albf\_dense\_correct} & \isa{ALBF\_Entry}\\
-\Cref{thm:ordered} & \isa{albf\_sparse\_ordered\_correct} & \isa{ALBF\_Entry}\\
-The contract is unique & \isa{sssp\_correct\_unique} & \isa{ALBF\_Spec}\\
-\dots\ and matches a library & \isa{contract\_matches\_library} & \isa{ALBF\_Graph\_Library}\\
+\Cref{thm:verified} & \isa{mikan\_sparse\_correct}, \isa{mikan\_dense\_correct} & \isa{Mikan\_Entry}\\
+\Cref{thm:ordered} & \isa{mikan\_sparse\_ordered\_correct} & \isa{Mikan\_Entry}\\
+The contract is unique & \isa{correct\_shortest\_paths\_unique} & \isa{Mikan\_Spec}\\
+\dots\ and matches a library & \isa{contract\_matches\_library} & \isa{Mikan\_Graph\_Library}\\
 \bottomrule
 \end{tabular}
 \caption{The statements marked \isaok{} and their Isabelle counterparts.}
@@ -2477,17 +2479,17 @@ The contract is unique & \isa{sssp\_correct\_unique} & \isa{ALBF\_Spec}\\
 \toprule
 Session & Theories & Lines & Lemmas & Content\\
 \midrule
-\isa{ALBF\_Spec} & 1 & 146 & 4 & the contract\\
-\isa{ALBF\_Math} & 34 & 15{,}144 & 609 & the framework: correctness and cost\\
-\isa{ALBF\_Verified} to \isa{ALBF\_Entry} & 48 & 21{,}354 & 720 & the baseline refined to LLVM\\
+\isa{Mikan\_Spec} & 1 & 173 & 5 & the contract\\
+\isa{Mikan\_Math} & 34 & 15{,}138 & 609 & the framework: correctness and cost\\
+\isa{Mikan\_Verified} to \isa{Mikan\_Entry} & 50 & 21{,}485 & 727 & the baseline refined to LLVM\\
 \midrule
-\isa{ALBF\_Band} & 14 & 5{,}979 & 224 & Mikan: analysis and functional program\\
-\isa{ALBF\_RAM} & 35 & 19{,}108 & 875 & Mikan: step-counted programs\\
-\isa{ALBF\_RAM\_LLVM} & \multicolumn{3}{c}{in progress} & Mikan: refinement to LLVM\\
+\isa{Mikan\_Band} & 14 & 5{,}854 & 224 & Mikan: analysis and functional program\\
+\isa{Mikan\_RAM} & 35 & 19{,}017 & 873 & Mikan: step-counted programs\\
+\isa{Mikan\_RAM\_LLVM} & \multicolumn{3}{c}{in progress} & Mikan: refinement to LLVM\\
 \midrule
-\isa{ALBF\_Staged}, \isa{ALBF\_Adaptive} & 49 & 7{,}386 & 289 & the staged algorithm\\
-\isa{ALBF\_Residue}, \isa{\_Residue\_LLVM} & 16 & 1{,}951 & 92 & endpoint residues\\
-\isa{ALBF\_Graph\_Library} & 1 & 492 & 37 & the contract against a library\\
+\isa{Mikan\_Staged}, \isa{Mikan\_Adaptive} & 49 & 7{,}466 & 295 & the staged algorithm\\
+\isa{Mikan\_Residue}, \isa{\_Residue\_LLVM} & 16 & 1{,}950 & 92 & endpoint residues\\
+\isa{Mikan\_Graph\_Library} & 1 & 493 & 37 & the contract against a library\\
 \bottomrule
 \end{tabular}
 \caption{The Isabelle development. The column Lemmas counts the \isa{lemma},
