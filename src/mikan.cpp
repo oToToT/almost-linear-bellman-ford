@@ -176,8 +176,9 @@ struct Solved { Vertices vertices; Labels values; };
 using Cover = std::vector<Piece>;
 
 // The constructor of the recursion: the band split of Mikan (Sections 6 and 7 of paper/paper.tex),
-// the short local split with the staged fallback, or the staged split alone.
-enum class Constructor { band, adaptive, staged };
+// the short local split with the staged fallback, the staged split alone, or
+// the experimental deep split, which merges several levels of band cuts at once.
+enum class Constructor { band, adaptive, staged, deep };
 
 // floor(value * numerator / denominator), exact whenever numerator times
 // denominator fits in a word. Both depend only on logarithms of the graph size.
@@ -210,6 +211,13 @@ class Scaling {
   // A block may grow by the fraction deficit * G / band_unit of its start
   // mass, and a shell by half of that per shell. The unit is 12L.
   std::size_t band_unit = 0;
+  // Parameters of the deep split: the residual is divided until its leaves hold
+  // at most the fraction 2^-deep_bits of the mass, and a wide cut around a
+  // stored center tests deep_N blocks. Zero bits select Mikan's split.
+  unsigned deep_bits = 0;
+  // A call below this mass uses Mikan's split: x^4, or 4^deep_bits in tests.
+  std::size_t deep_floor = 0;
+  std::size_t deep_N = 0;
   Vertices band_mark, band_rank, leaf_mark;
   std::size_t band_epoch = 0, leaf_epoch = 0, merge_rounds = 0;
   static std::size_t renew(Vertices &marks, std::size_t &epoch) {
@@ -674,6 +682,7 @@ class Scaling {
     if (n <= 16 || d < 2) throw NegativeCycle{};
     if (constructor == Constructor::staged) return staged(vs, d, depth);
     if (constructor == Constructor::band) return band(vs, d, depth);
+    if (constructor == Constructor::deep) return deep(vs, d, depth);
     return adaptive(vs, d, depth, heavy_shell_factor * log_mass);
   }
 
@@ -1062,6 +1071,196 @@ class Scaling {
     return labels;
   }
 
+  // ---- The deep split (experimental): one pair of merges for several levels of cuts ----
+  //
+  // Mikan pays its long merge for cuts that may gain one bit each. Here a call
+  // divides its piece on one grid of radii until every leaf holds at most the
+  // fraction 2^-deep_bits of the mass, and merges the whole division with one
+  // pair of Mikan's merges. A compact piece above that limit cannot be divided
+  // on the grid. Its center is stored and the call starts again: before the
+  // division, a wide band cut around every stored center removes what its ball
+  // still holds. A center that is heavy at radius 7D in both directions ends
+  // the call with a heavy split between 7D and 8D, where D = d/32.
+
+  // A wide cut in the records of a stored ball that are still present: deep_N
+  // blocks of 4G shells between 6D and 7D. The ball holds at most a quarter of
+  // the mass at 7D and more than the limit at 6D, so a block is light before
+  // the deficits run out. No cut is made when the ball is below the limit.
+  Cut wide_cut(const Ball &b, std::size_t gap, std::size_t total, std::size_t limit) const {
+    const auto G = band_G, S = 4 * band_G * deep_N;
+    const auto radius = [&](std::size_t i) {
+      return static_cast<Weight>(6 * gap + fraction(gap, i, S));
+    };
+    Prefix end{b, mass};
+    auto start = end.at(radius(0));
+    if (start <= limit) return {};
+    for (std::size_t k = 0; k < deep_N; ++k) {
+      const auto z = end.at(radius(4 * G * (k + 1)));
+      if (z - start <= fraction(start, deficit(total, z) * G, band_unit))
+        return middle_cut(b, radius, 4 * G * k, total, static_cast<Weight>(fraction(gap, G, S)));
+      start = z;
+    }
+    throw std::logic_error("wide search exceeded its block count");
+  }
+
+  // Divides a piece of the residual with Mikan's split on the common grid,
+  // down to leaves below the limit. A cut made inside a padded piece counts
+  // only on the exact part of that piece. Appends the padded leaves, their
+  // exact parts and the bands in merge order, or returns the center of a
+  // compact piece above the limit.
+  V divide(Piece piece, Vertices exact, std::size_t grid, Weight thickness, std::size_t limit,
+           unsigned level, BandPlan &flat) {
+    if (piece.vertices.empty()) return missing;
+    if (volume(piece.vertices) <= limit) {
+      flat.order.push_back({false, flat.padded.size()});
+      flat.padded.push_back(std::move(piece));
+      flat.exact.push_back(std::move(exact));
+      return missing;
+    }
+    if (piece.half) return piece.center;
+    stats.deep_levels = std::max<std::uint64_t>(stats.deep_levels, level);
+    // Every level keeps at most 7/8 of the mass, and (8/7)^6 > 2.
+    if (level > 6 * deep_bits + 1) throw std::logic_error("the residual division is too deep");
+    auto plan = band_split(piece.vertices, grid, thickness);
+    for (const auto &child : plan.padded)
+      if (child.half && volume(child.vertices) > limit) return child.center;
+    const auto kept = renew(leaf_mark, leaf_epoch);
+    for (V v : exact) leaf_mark[v] = kept;
+    const auto cut_down = [&](Vertices &part) {
+      part.erase(std::remove_if(part.begin(), part.end(),
+                                [&](V v) { return leaf_mark[v] != kept; }),
+                 part.end());
+    };
+    for (auto &part : plan.exact) cut_down(part);
+    for (auto &part : plan.bands) cut_down(part);
+    for (auto [is_band, i] : plan.order) {
+      if (is_band) {
+        if (!plan.bands[i].empty())
+          stats.deep_band_levels = std::max<std::uint64_t>(stats.deep_band_levels, level);
+        flat.order.push_back({true, flat.bands.size()});
+        flat.bands.push_back(std::move(plan.bands[i]));
+        continue;
+      }
+      const V center = divide(std::move(plan.padded[i]), std::move(plan.exact[i]), grid, thickness,
+                              limit, level + 1, flat);
+      if (center != missing) return center;
+    }
+    return missing;
+  }
+
+  // A walk of positive length below 2d has fewer than 2d/width ascents of
+  // length at least `width` each.
+  static std::size_t rounds(std::size_t d, std::size_t width) { return (2 * d + width - 1) / width; }
+
+  Labels deep(const Vertices &vs, std::size_t d, unsigned depth) {
+    const auto total = volume(vs);
+    if (!deep_bits || total < deep_floor) return band(vs, d, depth);
+    if (!outer_queue) outer_queue.emplace(mass.size());
+    const auto G = band_G, gap = d / (radius_divisor / 2), limit = total >> deep_bits;
+    std::vector<CenterBall> centers;
+    for (;;) {
+      const auto live = region(vs);
+      std::array<std::vector<Cut>, 2> cuts;
+      for (auto it = centers.rbegin(); it != centers.rend(); ++it) {
+        Ball present;
+        for (auto record : it->records.points)
+          if (member[record.second] == live) present.points.push_back(record);
+        auto cut = wide_cut(present, gap, total, limit);
+        if (cut.core.empty()) continue;
+        ++stats.deep_wide_cuts;
+        for (V v : cut.core) member[v] = 0;
+        cuts[it->side].push_back(std::move(cut));
+      }
+      Vertices active;
+      for (V v : vs) if (member[v] == live) active.push_back(v);
+      // Light radii up to D and thin heavy radii between D and 2D, with the
+      // band width of the finer of the two grids.
+      const auto grid = radius_divisor * gap, fine = radius_divisor * 4 * G * std::max(band_N, band_H);
+      const auto thickness = static_cast<Weight>(fraction(grid, G, fine));
+      BandPlan flat;
+      const V center = divide({active}, active, grid, thickness, limit, 1, flat);
+      if (center == missing) {
+        ++stats.deep_frontiers;
+        Solved rest;
+        if (!active.empty()) {
+          flat.skin = 1 + static_cast<Weight>(fraction(grid, 1, fine));
+          flat.peel = 1 + thickness;
+          flat.inner_bound = rounds(d, static_cast<std::size_t>(flat.skin));
+          flat.outer_bound = rounds(d, static_cast<std::size_t>(flat.peel));
+          auto values = reconstruct(active, flat, d, depth);
+          rest = {std::move(active), std::move(values)};
+        }
+        if (cuts[0].empty() && cuts[1].empty()) return std::move(rest.values);
+        // Outward cores in the order of their cuts, the rest, and the inward
+        // cores in reverse order. A band lies between its core and the rest.
+        BandPlan plan;
+        const auto add = [&](Cut &cut, bool outward) {
+          const auto leaf = plan.padded.size(), band = plan.bands.size();
+          if (!cut.band.empty()) ++stats.deep_wide_bands;
+          plan.padded.push_back({std::move(cut.pad)});
+          plan.exact.push_back(std::move(cut.core));
+          plan.bands.push_back(std::move(cut.band));
+          if (outward) plan.order.push_back({false, leaf});
+          plan.order.push_back({true, band});
+          if (!outward) plan.order.push_back({false, leaf});
+        };
+        stats.deep_out_chains += cuts[0].size() > 1;
+        stats.deep_in_chains += cuts[1].size() > 1;
+        for (auto &cut : cuts[0]) add(cut, true);
+        const auto rest_index = rest.vertices.empty() ? missing : plan.padded.size();
+        if (rest_index != missing) {
+          plan.order.push_back({false, rest_index});
+          plan.padded.push_back({rest.vertices});
+          plan.exact.push_back(rest.vertices);
+        }
+        for (auto it = cuts[1].rbegin(); it != cuts[1].rend(); ++it) add(*it, false);
+        const auto S = 4 * G * deep_N;
+        plan.skin = 1 + static_cast<Weight>(fraction(gap, 1, S));
+        plan.peel = 1 + static_cast<Weight>(fraction(gap, G, S));
+        plan.inner_bound = rounds(d, static_cast<std::size_t>(plan.skin));
+        plan.outer_bound = rounds(d, static_cast<std::size_t>(plan.peel));
+        return reconstruct(vs, plan, d, depth, rest_index, std::move(rest));
+      }
+      // A compact piece above the limit. Its center is stored on a side whose
+      // ball of radius 7D holds at most a quarter of the mass.
+      const auto r = region(vs);
+      std::array<Ball, 2> around;
+      bool stored = false;
+      for (int side = 0; side < 2 && !stored; ++side) {
+        around[side] = ball(center, side, r, missing, static_cast<Weight>(8 * gap), total);
+        Prefix inner{around[side], mass};
+        if (inner.at(static_cast<Weight>(7 * gap)) > total / 4) continue;
+        centers.push_back({side, std::move(around[side])});
+        ++stats.deep_restarts;
+        stored = true;
+        // The compact pieces of the stored centers are disjoint and above the limit.
+        if (centers.size() > total / (limit + 1))
+          throw std::logic_error("more stored centers than compact pieces fit");
+      }
+      if (stored) continue;
+      ++stats.deep_heavy;
+      const auto S = 4 * G * band_H;
+      const auto radius = [&](std::size_t i) {
+        return static_cast<Weight>(7 * gap + fraction(gap, i, S));
+      };
+      const auto w = static_cast<Weight>(fraction(gap, G, S));
+      auto out = thin_cut(around[0], radius, w, total);
+      auto in = thin_cut(around[1], radius, w, total);
+      auto plan = heavy_plan(vs, center, std::move(out), std::move(in));
+      plan.skin = 1 + static_cast<Weight>(fraction(gap, 1, S));
+      plan.peel = 1 + w;
+      plan.inner_bound = rounds(d, static_cast<std::size_t>(plan.skin));
+      plan.outer_bound = rounds(d, static_cast<std::size_t>(plan.peel));
+      return reconstruct(vs, plan, d, depth);
+    }
+  }
+
+  void deep_parameters(unsigned bits_gained) {
+    deep_bits = bits_gained;
+    deep_floor = std::size_t{1} << (2 * bits_gained);
+    deep_N = bits_gained + bits(bits_gained) * (band_unit / band_G) + 1;
+  }
+
 public:
   // The cutoff grows with log(graph mass), independently of the word width.
   static unsigned stage_cutoff(std::size_t volume) {
@@ -1070,14 +1269,16 @@ public:
     return quarter ? (1U << (bits(quarter) - 1)) : 1;
   }
 
-  // A nonzero test cutoff forces the staged constructor with that cutoff.
+  // A nonzero test cutoff forces the staged constructor with that cutoff, or
+  // sets the bits of the deep split if that constructor is chosen.
   Scaling(const Graph &graph, SolverStats &statistics, unsigned test_cutoff = 0,
           Constructor chosen = Constructor::band)
       : g(graph), stats(statistics), mass(g.order.size()), member(mass.size()),
         index(mass.size()), seen(mass.size()), banned{Vertices(mass.size()), Vertices(mass.size())},
         cost(g.edges.size()), distance(mass.size()),
         cutoff(test_cutoff ? test_cutoff : std::max(2U, stage_cutoff(mass.size() + 2 * graph.edges.size()))),
-        constructor(test_cutoff ? Constructor::staged : chosen), ball_queue(mass.size() / 8),
+        constructor(test_cutoff && chosen != Constructor::deep ? Constructor::staged : chosen),
+        ball_queue(mass.size() / 8),
         band_mark(mass.size()), band_rank(mass.size()), leaf_mark(mass.size()) {
     for (V i = 0; i < mass.size(); ++i)
       mass[i] = 1 + g.adj[0][i].size() + g.adj[1][i].size();
@@ -1091,6 +1292,13 @@ public:
     while ((std::size_t{1} << (8 * b)) < lg) ++b;
     const std::size_t x = std::size_t{1} << b, x2 = x * x, x4 = x2 * x2;
     band_parameters(x4 * x4, 16 * x2, b, 7 * b);
+    // The deep split pays for its restarts only with t >= 4 bits such that
+    // 2^t t^2 b <= x^2. No graph that fits in a computer reaches b = 6.
+    unsigned t = chosen == Constructor::deep ? test_cutoff : 0;
+    if (chosen == Constructor::deep && !test_cutoff)
+      for (unsigned u = 4; u < 32 && (std::size_t{1} << u) * u * u * b <= x2; u *= 2) t = u;
+    deep_parameters(t);
+    if (!test_cutoff) deep_floor = x4;
   }
 
 #ifdef MIKAN_TESTING
@@ -1478,6 +1686,11 @@ detail::local_sparse(const DirectedGraph &input, Vertex source) {
 SparseSolverResult
 detail::band_sparse(const DirectedGraph &input, Vertex source) {
   return sparse_solver(input, source, 0, false, Constructor::band);
+}
+
+SparseSolverResult
+detail::deep_sparse(const DirectedGraph &input, Vertex source) {
+  return sparse_solver(input, source, 2, false, Constructor::deep);
 }
 
 SolverResult

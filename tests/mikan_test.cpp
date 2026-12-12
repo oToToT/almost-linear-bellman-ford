@@ -88,7 +88,8 @@ void differential() {
     band.band_outer_merges += stats.band_outer_merges;
     const auto oracle = bellman_ford(g, source);
     // Each constructor without the FIFO repair of the reference entry.
-    for (auto solver : {detail::staged_sparse, detail::local_sparse, detail::band_sparse}) {
+    for (auto solver : {detail::staged_sparse, detail::local_sparse, detail::band_sparse,
+                        detail::deep_sparse}) {
       const auto other = solver(g, source).sssp;
       check(other.status == oracle.status, "constructor cycle status differs");
       std::size_t i = 0;
