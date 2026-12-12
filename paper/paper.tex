@@ -2590,6 +2590,425 @@ warm-up runs.}
 \label{tab:stagedtimes}
 \end{table}
 
+\section{A Deeper Split: a Second Factor $\log\log n$}
+\label{app:deep}
+
+Mikan and the staged algorithm of \cref{app:staged} save their factor
+$\log\log n$ in different ways. Mikan makes every merge shorter. The stages
+make one merge pay for many bits of progress. This appendix combines the two
+and gains both factors.
+
+\begin{theorem}[Deep split; a paper proof]
+\label{thm:deep}
+The problem of \cref{thm:band} can be solved deterministically in time
+\[
+  O\Bigl(n+(m+1)\,\frac{\lg^2(2+n)}{\lg^2\lg(4+n)}\,\lg(2+nW)\Bigr)
+\]
+on the same word RAM.
+\end{theorem}
+
+\emph{Status.} Unlike the results of the main text, \cref{thm:deep} has been
+checked neither by machine nor by a second reader. The proof below is a paper
+proof. The end of this appendix says which of its steps are instances of
+machine-checked theorems, which are new, and what a prototype tests. The
+result is asymptotic in the same sense as \cref{sec:bandpractice}, only more
+so: the construction starts at $\lg V>2^{40}$.
+
+\subsection*{The idea}
+
+A call of Mikan cuts until one side has lost a quarter of the mass and then
+merges, at a cost of $O(N)$ rounds on the whole piece. Its children may have a
+credit of only a constant per unit of mass, so one merge buys a constant
+number of bits. Suppose instead that the call went on cutting, inside its
+children and inside theirs, until every piece held at most the fraction
+$2^{-\tau}$ of the mass, and merged only once at the end. Every unit of mass
+would then carry a credit of at least $\tau$, and the same $O(N)$ rounds would
+cost $O(N/\tau)$ per unit of credit. With $\tau=\Theta(\log L)$ and
+$N=O(L/\log L)$, this is $K=O(1/\log^2L)$ in \cref{cor:tree}.
+
+Two things have to be arranged (\cref{fig:deep}). First, one main merge must
+serve cuts made at many levels. The tree-of-cuts argument of
+\cref{lem:twomerge} allows any tree of cuts whose peels have one common
+thickness, so all levels cut on one grid of radii. Second, a piece may refuse
+to be divided on that grid: a heavy cut can leave a middle piece of small
+diameter that still holds more than $M/2^\tau$. Duong meets the same obstacle
+and removes such \emph{compact} pieces by wide cuts in $\tau$ stages of
+different widths~\cite{Duong26}. With the block test, a single wide cut around
+each compact piece is enough.
+
+\begin{figure}[!ht]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,>=Stealth,
+  leaf/.style={draw,fill=black!14,minimum height=6mm,inner sep=1pt,font=\small},
+  peel/.style={draw,fill=Mikan!55,minimum height=6mm,minimum width=3.5mm,inner sep=0pt}]
+\node[leaf,minimum width=15mm] (c1) at (1.0,2.5) {$C_1$};
+\node[peel] (b1) at (1.925,2.5) {};
+\node[leaf,minimum width=75mm] (a) at (5.85,2.5) {$A$, the rest};
+\node[peel] (b2) at (9.775,2.5) {};
+\node[leaf,minimum width=15mm] (c2) at (10.7,2.5) {$C_2$};
+\node[font=\small,above] at (1.0,2.85) {out-ball};
+\node[font=\small,above] at (10.7,2.85) {in-ball};
+\node[font=\small,above] at (5.85,2.85) {the wide main merge on $P$};
+\draw[densely dashed] (2.1,2.2)--(2.15,1.3);
+\draw[densely dashed] (9.6,2.2)--(9.55,1.3);
+\foreach \x in {2.65,3.95,5.25,6.55,7.85,9.05} \node[leaf,minimum width=9.5mm] at (\x,1.0) {};
+\foreach \x/\l in {3.3/2,4.6/3,5.9/1,7.2/3,8.45/2} {
+  \node[peel] at (\x,1.0) {};
+  \node[font=\footnotesize,below] at (\x,0.68) {\l};
+}
+\node[font=\small,anchor=east] at (2.0,1.0) {$\le M/2^\tau$ each};
+\node[font=\small,below] at (5.85,0.25) {the residual main merge on $A$: leaves and peels of cuts made at levels 1, 2, 3};
+\end{tikzpicture}
+\caption{One call of the deep split. Wide cuts around the stored centers
+remove the compact pieces. The rest is divided level after level on one grid,
+until every leaf is small, and the whole division is merged at once. All peels
+of the division have the same thickness, so the merge needs as few rounds as
+Mikan's main merge, and it pays for $\tau$ bits per unit of mass instead of a
+constant.}
+\label{fig:deep}
+\end{figure}
+
+\subsection*{Parameters}
+
+Keep $b$, $x$, $L$, $G$, $N$ and $H$ from \cref{sec:band}. Let $\tau$ be the
+largest power of two with
+\begin{equation}
+\label{eq:deeptau}
+   2^\tau\,\tau^2\,b\;\le\;x^2 .
+\end{equation}
+If no $\tau\ge4$ qualifies, the algorithm is Mikan. This happens exactly for
+$b\le5$, because $256\,b\le4^b$ holds from $b=6$ on. Otherwise
+$H=24x^6\le x^7\le N$ and $b/3<\tau\le2b$: the upper bound is immediate
+from~\eqref{eq:deeptau}, and if $\tau\le b/3$, then $2\tau$ would qualify as
+well. For a call on
+$(P,d)$ of mass $M$ put $D=\lfloor d/32\rfloor$ and
+\[
+   N_1=\tau+(1+\lg\tau)\lfloor12L/G\rfloor+1,\qquad S_1=4GN_1,\qquad S=4GN.
+\]
+A call of mass $M<x^4$ proceeds as in Mikan. Every larger call replaces
+Mikan's split and its two merges by the following construction.
+
+\subsection*{The construction}
+
+The call keeps a list of \emph{stored centers}, empty at first. A stored
+center consists of a vertex, a direction, and its ball of radius $8D$ in
+$G[P]$ in that direction, listed by distance. Its ball of radius $7D$ has mass
+at most $M/4$. The call makes \emph{attempts} until one of them ends it.
+
+\emph{1. Wide cuts.} Let $R\gets P$. For each stored center in turn, let
+$s(\rho)$ be the mass of the vertices of $R$ within distance $\rho$ in its
+list. If $s(6D)\le M/2^\tau$, do nothing. Otherwise run the block test of
+\cref{sec:band} on the radii $\rho_i=6D+\lfloor Di/S_1\rfloor$,
+$0\le i\le S_1$, with the masses $s(\rho_i)$, with deficits
+$\delta(z)=\lfloor\lg(M/z)\rfloor$ relative to the whole call, and without the
+heavy test. In the accepted block choose the cut index $i$
+by~\eqref{eq:bandcut}. The \emph{core} $C$ and the \emph{pad} $K$ are the
+vertices of $R$ within $\rho_i$ and $\rho_{i+1}$, the \emph{peel} $B$ consists
+of the vertices of $R$ at distance in $(\rho_i-w_1,\rho_i+w_1]$ with
+$w_1=\lfloor DG/S_1\rfloor$, and $R\gets R\setminus C$.
+
+\emph{2. Division.} Let $A\gets R$. Divide $A$ by a tree of Mikan's splits. A
+node is a pair $(Q,E)$ of a piece and its \emph{exact part} $E\subseteq Q$,
+and the root is $(A,A)$. A node with $\vol(Q)\le M/2^\tau$ is a \emph{leaf}.
+Any other node splits $Q$ inside $G[Q]$ as in \cref{sec:band}, with $64D$ in
+place of $d$: light cuts have radii $\lfloor Di/S\rfloor\le D$, and heavy cuts
+lie between $D$ and $2D$. Every peel is trimmed to the thickness
+$w=\lfloor D/(4N)\rfloor$ on each side of its cut. The split of a node looks
+only at masses and radii, so it does not matter that its radii come from $64D$
+while $\Phi$ and the children keep the parameter $d$ of the call. If $K$ is a recursive child
+of this split and $A_K$ its segment, then $(K,A_K\cap E)$ is a child node, and
+the \emph{exact peel} of a cut is its peel intersected with $E$. The middle
+piece of a heavy split has parameter $d/2$. If it holds more than $M/2^\tau$,
+it is \emph{compact}, and the division stops with its center~$c$.
+
+\emph{3. A compact piece.} Compute the two balls of radius $8D$ around $c$ in
+$G[P]$. If one of them has mass at most $M/4$ at radius $7D$, store $c$ with
+that direction and ball, and start a new attempt. Otherwise both hold more
+than $M/4$ at radius $7D$, and the call ends with Mikan's heavy split of $P$
+at $c$ and its two merges, with the $H$ blocks placed between the radii $7D$
+and $8D$. The middle piece of this \emph{heavy ending} lies within $8D$ of $c$
+in both directions. Its weak diameter is at most $16D\le d/2$, and it is
+solved with the parameter $d/2$.
+
+\emph{4. Reconstruction.} If the division ends without a compact piece, the
+recursion solves the pads of the wide cuts with parameter $d$ and the leaves
+with their parameters. Four merges follow, each one a call of \proc{Merge}:
+\begin{enumerate}
+\item the \emph{residual peel merge} on the union $U$ of the exact peels, with
+  the leaves intersected with $U$ as pieces, in the order of the tree, for
+  $\lceil2d/t\rceil$ rounds with $t=1+\lfloor D/S\rfloor$;
+\item the \emph{residual main merge} on $A$, with the exact parts of the
+  leaves and the exact peels as pieces, at every cut the inside, the peel and
+  the outside in this order, for $\lceil2d/(w+1)\rceil$ rounds;
+\item the \emph{wide peel merge} on the union $U_1$ of the peels of the wide
+  cuts, with the pads and $A$ intersected with $U_1$ as pieces, in the order
+  of the fourth merge, for $\lceil2d/t_1\rceil$ rounds with
+  $t_1=1+\lfloor D/S_1\rfloor$;
+\item the \emph{wide main merge} on $P$, with the cores, the peels and $A$ as
+  pieces, again inside, peel, outside at every cut, for
+  $\lceil2d/(w_1+1)\rceil$ rounds.
+\end{enumerate}
+The inside of a cut is the low side of its height, as in \cref{lem:twomerge}:
+the core of an out-ball, and everything but the core of an in-ball. So the
+core of an in-ball comes last (\cref{fig:deep}). A leaf or pad uses the
+potential of its recursive call, a peel the potential of the peel merge before
+it, and $A$ the potential that the second merge returned. Ranges are squeezed
+as in \cref{lem:twomerge}, and a merge on an empty set is skipped.
+
+\subsection*{The construction is well defined}
+
+\begin{lemma}[A wide cut exists]
+\label[lemma]{lem:deepwide}
+If $s(6D)>M/2^\tau$, the block test accepts one of the $N_1$ blocks. The core
+has mass $u\le M/4$, and with deficits relative to $M$ its skin has mass at
+most $u\,\delta(u)/(24L)$ and its peel at most $u\,\delta(u)\,G/(12L)$.
+\end{lemma}
+\begin{proof}
+All masses of the search lie above $M/2^\tau$ and are at most $s(7D)\le M/4$.
+A rejected block with start mass $a$ and end mass $z$ has
+$z-a>a\,\delta(z)\,G/(12L)$. Let $h\le\tau/2$ be a power of two. A rejected
+block with $a\ge M/2^{2h}$ and $z<M/2^h$ has $\delta(z)\ge h$, and as in
+\cref{lem:blocks} there are at most $h+\lfloor12L/G\rfloor$ such blocks. Every
+other rejected block has $a<M/2^h\le z$ for one of the $h\ge2$, and there is
+at most one for each $h$. Together fewer than
+$\tau+\lg\tau\,(\lfloor12L/G\rfloor+1)$ blocks are rejected, which is less
+than $N_1$ because $\lg\tau\le\lfloor12L/G\rfloor$. The middle half of the
+accepted block contains a cut with~\eqref{eq:bandcut} as in \cref{sec:band}.
+\end{proof}
+
+\begin{lemma}[Few attempts]
+\label[lemma]{lem:deeprestart}
+The compact pieces found by the attempts of one call are pairwise disjoint.
+Hence a call stores fewer than $2^\tau$ centers and makes at most $2^\tau$
+attempts. A division has at most $6\tau+1$ levels.
+\end{lemma}
+\begin{proof}
+Let $Z$ be the compact piece of a center $c$ stored with its out-ball, and let
+$Z'$ with center $c'$ be found in a later attempt. Every vertex of a compact
+piece is within distance $2D$ of its center in both directions. If $Z$ and
+$Z'$ shared a vertex $v$, every $z\in Z'$ would satisfy
+\[
+  \operatorname{dist}(c,z)\le
+  \operatorname{dist}(c,v)+\operatorname{dist}(v,c')+\operatorname{dist}(c',z)\le6D
+\]
+in $G[P]$. In the later attempt, either the wide cut of $c$ was made, and its
+core took all vertices of $R$ within $6D$ of $c$; or it was skipped, and these
+vertices had mass at most $M/2^\tau$. Both contradict that $Z'$ lies in $A$
+and holds more than $M/2^\tau$. In-balls are symmetric. Disjoint pieces of
+mass above $M/2^\tau$ number fewer than $2^\tau$. For the last claim, a child
+that is not a middle piece has at most $7/8$ of the mass of its node, and
+$(8/7)^6>2$.
+\end{proof}
+
+\begin{lemma}[The four merges]
+\label[lemma]{lem:deepmerge}
+Let the costs be restricted and let the call invariant hold for $(P,d)$. Then
+the four merges return feasible potentials within their round limits, which
+are at most $512GN$, $512N$, $512GN_1$ and $512N_1$. The two merges of the
+heavy ending return within $512GH$ and $512H$ rounds.
+\end{lemma}
+\begin{proof}
+The call invariant passes to subsets, so by \cref{lem:short} shortest walks
+have positive part below $2d$ in each of the four vertex sets.
+
+\emph{The peel merges.} A cut is a padded split of the set it is made in: a
+walk from its core to the outside of its pad crosses a whole shell and pays at
+least $t$, or $t_1$ for a wide cut. For the wide cuts this uses that their
+distances, although measured in $G[P]$, obey the triangle inequality along
+every edge. Padded splits made inside the pieces of earlier padded splits form
+a padded refinement, and so do their intersections with a subset. For a padded
+refinement of width $t$, \proc{Merge} returns within $\lceil2d/t\rceil$
+rounds. This is the theorem behind the residual merge of \cref{app:staged}.
+
+\emph{The main merges.} Take the tree of the division as the tree of cuts and
+the exact parts of the leaves as its leaves. They partition $A$. The height of
+a cut made in a node $(Q,E)$ is defined on the part of $Q$ in which its ball
+was grown. That part contains every vertex below the cut in the tree, because
+exact parts only shrink on the way down, and along an edge between two such
+vertices the height rises by at most the positive part of the cost. The pieces
+of the merge are the leaves and, for every cut, the vertices below it whose
+height is within $w$ of the threshold. This is the situation of
+\cref{lem:twomerge}, whose argument never used that the cuts come from a
+single split: every forced ascent costs more than $w$. The wide cuts are a
+tree in the shape of a path with the leaf $A$, and $A$ has a feasible
+potential by the second merge.
+
+\emph{The heavy ending} is Mikan's heavy split at other radii: a tree of two
+cuts in $G[P]$, with shells of width at least $\lfloor D/(4GH)\rfloor$ and
+peels of thickness $\lfloor D/(4H)\rfloor$, and \cref{lem:twomerge} applies as
+it stands.
+
+\emph{Rounds.} $2d/t\le128S$ and $2d/(w+1)\le128S/G$ as in
+\cref{lem:twomerge}, and likewise with $S_1$ and with $4GH$ in place of $S$.
+\end{proof}
+
+\begin{lemma}[Conservation]
+\label[lemma]{lem:deepphi}
+The recursive children of a call conserve $\Phi$, and each has at most $7/8$
+of the mass or half the parameter. These children are the pads of the wide
+cuts and the leaves of the division, or else the three pieces of the heavy
+ending. So \cref{lem:pricing,cor:tree} apply, and $M\le8C$ for the credit $C$
+of the children.
+\end{lemma}
+\begin{proof}
+The wide cuts are a light cover of $P$ with the remainder $A$: cores are
+disjoint and every skin is light relative to $M$ by \cref{lem:deepwide}. The
+arithmetic of \cref{lem:phi} for a pad does not need the core to be below an
+eighth of the mass, so $\sum\Phi(\vol(K),d)+\Phi(\vol(A),d)\le\Phi(M,d)$. In
+the division every node conserves $\Phi$ by \cref{lem:phi}, with the parameter
+$d$ at every node and $d/2$ at a middle piece, and the sum telescopes down to
+the leaves. A pad has mass at most $\tfrac{25}{24}\cdot\tfrac M4$ and a leaf
+at most $M/2^\tau$. In the heavy ending both cores hold more than $M/4$, so
+the outer pieces hold less than $\tfrac34M$, each skin holds at most
+$M/(384L)$ by the choice of $H$, and the middle piece has half the parameter.
+This is the heavy case of \cref{lem:phi}.
+\end{proof}
+
+With \cref{lem:deepwide,lem:deeprestart,lem:deepmerge,lem:deepphi}, the
+induction of \cref{thm:never} goes through: the deep split returns a feasible
+potential whenever the costs are restricted, and so the algorithm is correct.
+The construction itself uses only masses and non-negative lengths, so it ends
+on every input.
+
+\subsection*{The bill}
+
+Write $C_w$ and $C_r$ for the credits of the wide pads and of the leaves, so
+that $C=C_w+C_r$. Let $r=\vol(A)$, let $D_r$ be the mass of the exact peels of
+the division and $X_r$ the mass of the leaves minus $r$, and let $D_w$ and
+$X_w$ be the mass of the wide peels and of the wide skins.
+
+\begin{lemma}[Small peels at every level]
+\label[lemma]{lem:deepDX}
+$r\le C_r/\tau$, $D_r\le GC_r/(4L)$, $X_r\le C_r/(9L)$,
+$D_w\le GC_w/(6L)$ and $X_w\le C_w/(12L)$.
+\end{lemma}
+\begin{proof}
+A leaf of mass $y\le M/2^\tau$ has credit at least $y\lg(M/y)\ge\tau y$, and
+the leaves cover $A$. This is the first bound, and the only place where the
+depth of the division is used.
+
+For the division, give every child of a node $Q$ of mass $T_Q$ its
+\emph{local} credit $y(\lg(T_Q/y)+\tfrac18\lg(d/e))$, and let $C_Q$ be the sum
+over the children of $Q$. The proof of~\eqref{eq:DX} is local: the peels of
+the split of $Q$ have mass at most $GC_Q/(6L)$, and its skins at most
+$C_Q/(12L)$. Trimming a peel and intersecting it with an exact part only make
+it smaller. By \cref{lem:pricing} at every node, the sum telescopes:
+\[
+  \sum_QC_Q\;\le\;\tfrac{143}{128}\Bigl(F(r,d)-\sum_\ell F(y_\ell,e_\ell)\Bigr),
+\]
+where $\ell$ ranges over the leaves. Since
+$F(y,e)=y\,(\lg y+\tfrac18\lg e+\lg y\lg e/(96L))$ and the leaves have mass at
+least $r$ in total, $F(r,d)$ is at most the sum of
+$y_\ell(\lg r+\tfrac18\lg d+\lg r\lg d/(96L))$. With $\lg d\le3L$ and
+$\lg y_\ell\le L$,
+\[
+  F(r,d)-\sum_\ell F(y_\ell,e_\ell)
+  \;\le\;\sum_\ell y_\ell\Bigl(\tfrac{33}{32}\lg\frac r{y_\ell}
+      +\tfrac{13}{12}\cdot\tfrac18\lg\frac d{e_\ell}\Bigr)
+  \;\le\;\tfrac{13}{12}\,C_r,
+\]
+because $r\le M$. Hence $\sum_QC_Q\le\tfrac54C_r$, which gives the bounds on
+$D_r$ and $X_r$. For the wide cuts, a pad of mass $y$ with core mass
+$u\le M/4$ has credit at least $y\lg(M/y)\ge y\,\delta(u)/2$, and
+\cref{lem:deepwide} gives the last two bounds.
+\end{proof}
+
+\begin{lemma}[The work of a call]
+\label[lemma]{lem:deepcharge}
+Excluding its recursive calls, a call of mass $M\ge x^4$ costs
+$O\bigl(LC/(b\tau)\bigr)$ if it splits, and $O(M)$ if it returns from its
+Bellman--Ford passes.
+\end{lemma}
+\begin{proof}
+\emph{Residual merges.} By \cref{lem:deepmerge,lem:deepDX}, the main merge
+costs
+\[
+  O\bigl(N(r+D_r)\bigr)=O\Bigl(NC_r\Bigl(\frac1\tau+\frac G{4L}\Bigr)\Bigr)
+\]
+and the peel merge
+$O(GN(D_r+X_r))=O(NC_r\,G^2/L)$. Here $G^2/L=256/x^4$, which is far
+below $1/\tau$. With $bN\le87L$ both are $O(LC_r/(b\tau))$.
+
+\emph{Wide merges.} The main merge costs $O(N_1(M+D_w))=O(N_1C)$, and the
+peel merge $O(GN_1(D_w+X_w))=O(N_1C_w\,G^2/L)$. Now
+$N_1=O(\lg\tau\cdot L/G)$, and $b\tau\lg\tau\le16x^2=G$, so both are
+$O(LC/(b\tau))$.
+
+\emph{The heavy ending} costs $O(HC)=O(LC/G)$ by \cref{lem:bandcharge}.
+
+\emph{Construction.} One level of a division consists of pieces of total mass
+$O(M)$ by conservation, and the searches of a split cost $O(TG\sqrt L)$ on a
+piece of mass $T$ by \cref{lem:bandcharge}. With \cref{lem:deeprestart}, one
+attempt costs $O(\tau MG\sqrt L)$ for its division, $O(M\sqrt L)$ for the two
+balls of a new center, and $O(2^\tau(M+N_1+G))$ for reading the lists of the
+stored centers and testing their blocks. Over at most $2^\tau$ attempts this
+is
+\[
+  O\bigl(2^\tau\tau\,MG\sqrt L+4^\tau(M+L)\bigr).
+\]
+By~\eqref{eq:deeptau}, $2^\tau\tau\,G\sqrt L=16\cdot2^\tau\tau\,x^6\le16L/(b\tau)$
+and $4^\tau b\tau\le x^4\le\min(L,M)$. So the construction costs
+$O(ML/(b\tau))$, and $M\le8C$.
+\end{proof}
+
+\begin{proof}[Proof of \cref{thm:deep}]
+For $b\le5$ the algorithm is Mikan and $L\le2^{40}$ is a constant. By the
+proof of \cref{thm:band}, a scaling round then costs $O(V)$ and the total is
+$O(n+(m+1)\lg(2+nW))$, which is within the claim. Let $b\ge6$. The credits of
+all calls of one scaling round sum to $O(VL)$ by \cref{lem:pricing}, so by
+\cref{lem:deepcharge,cor:tree} the calls of mass at least $x^4$ cost
+$O(VL^2/(b\tau))$ together. Consider the calls of mass below $x^4$
+whose parent is larger. No one of them is below another, so their masses sum
+to $O(V)$ by conservation. Such a call has mass $M'<2^{4b}$ and parameter at
+most $4M'$, hence $F=O(M'b)$, and by \cref{lem:bandcharge} and the proof of
+\cref{cor:tree} its whole subtree costs $O(N\cdot M'b)=O(M'L)$. The small
+calls thus cost $O(VL)$. With $\tau>b/3$ and $b=\Theta(\log\log V)$, a scaling
+round costs $O(VL^2/b^2)$, and the rest is as in the proof of
+\cref{thm:band}.
+\end{proof}
+
+\subsection*{Remarks}
+
+\emph{What limits $\tau$.} The restarts are the binding limit. A call may
+repeat its division $2^\tau$ times, and~\eqref{eq:deeptau} is what the
+searches can afford. A single division costs only $O(\tau MG\sqrt L)$, which
+would allow $\tau$ up to about $x/\sqrt b$. So a way to deal with compact
+pieces without dividing again from the start would give a larger $\tau$ and a
+further gain. We do not know one.
+
+\emph{The barrier.} \Cref{prop:staircase} is not contradicted. It bounds the
+number of blocks that one search needs, and the deep split still spends
+$\Theta(L/\log L)$ blocks and merge rounds. It gains because one merge now
+pays for $\Theta(\log L)$ bits.
+
+\emph{Space.} While a call runs, it keeps the balls of its stored centers, up
+to $2^\tau M$ words. This fits the time bound, but it is not linear space.
+
+\emph{What is checked.} Machine-checked are the two merge theorems, for an
+arbitrary tree of cuts with peels of one thickness (\isa{band\_potential})
+and for a padded refinement, also when it is cut down to a subset
+(\isa{padded\_stage\_potential}, \isa{padded\_refinement\_inside}); the
+conservation of $\Phi$ by a single pad with a core of any size
+(\isa{thin\_pad\_potential}) and by a heavy split; \cref{lem:pricing,cor:tree};
+and \cref{lem:blocks,lem:bandcharge} for a single split whose radii and
+parameter come from the same $d$. Not checked are the following: that the
+division yields such a tree and such a refinement; that the facts about a
+single split survive radii taken from $64D$, which holds because they concern
+masses only; the heavy ending at its new radii;
+\cref{lem:deepwide,lem:deeprestart}; the sums in
+\cref{lem:deepphi,lem:deepDX}; the bill of \cref{lem:deepcharge}; and the
+claims about the parameters.
+
+\emph{A prototype.} The reference solver contains the construction as a
+constructor for tests. At real sizes $b=1$ and no $\tau$ qualifies, so the
+tests force $\tau\in\{2,4,8\}$ and coarse grids, on which shells and peels are
+several units wide. In test builds every merge checks, by a search over all
+descents in its copy graph, that no forced ascent is cheaper than its round
+limit assumes. The tests cover wide cuts in both directions, two or more of
+one direction in one call, restarts, the heavy ending and peels more than ten
+levels deep, and whole solves agree with Bellman--Ford. The prototype says
+nothing about speed.
+
 \section{Endpoint Residues}
 \label{app:residue}
 
