@@ -1,6 +1,6 @@
 section \<open>The binary heap\<close>
 theory Heap
-  imports Ordered_Scan "ALBF_Math.Heap_Model"
+  imports Ordered_Scan "Mikan_Math.Heap_Model"
 begin
 
 text \<open>

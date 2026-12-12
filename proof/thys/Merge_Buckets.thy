@@ -1,6 +1,6 @@
 section \<open>Bucket closure on the child copies of a merge\<close>
 theory Merge_Buckets
-  imports Dial_Buckets "ALBF_Math.Merge_Closure_Work"
+  imports Dial_Buckets "Mikan_Math.Merge_Closure_Work"
 begin
 
 context dial

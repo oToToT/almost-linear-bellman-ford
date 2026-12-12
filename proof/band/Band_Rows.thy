@@ -1,6 +1,6 @@
 section \<open>The band correction oracle on word rows\<close>
 theory Band_Rows
-  imports Band_Budget "ALBF_Adaptive.Word_Row_Data"
+  imports Band_Budget "Mikan_Adaptive.Word_Row_Data"
 begin
 
 text \<open>

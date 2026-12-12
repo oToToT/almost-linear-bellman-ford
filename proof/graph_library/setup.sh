@@ -85,9 +85,9 @@ ISABELLE_TMP_PREFIX="\$TMPDIR/isabelle"
 # Java takes user.home and its temp directory from the account, not from HOME
 # and TMPDIR, and registers each JVM under the system temp directory. Keep all
 # of that inside the repository.
-albf_java_options="-Duser.home=\$USER_HOME -Djava.io.tmpdir=\$TMPDIR -XX:-UsePerfData"
-ISABELLE_JAVA_SYSTEM_OPTIONS="\$ISABELLE_JAVA_SYSTEM_OPTIONS \$albf_java_options"
-ISABELLE_TOOL_JAVA_OPTIONS="\$ISABELLE_TOOL_JAVA_OPTIONS \$albf_java_options"
+mikan_java_options="-Duser.home=\$USER_HOME -Djava.io.tmpdir=\$TMPDIR -XX:-UsePerfData"
+ISABELLE_JAVA_SYSTEM_OPTIONS="\$ISABELLE_JAVA_SYSTEM_OPTIONS \$mikan_java_options"
+ISABELLE_TOOL_JAVA_OPTIONS="\$ISABELLE_TOOL_JAVA_OPTIONS \$mikan_java_options"
 EOF
 
 echo "Done. Next: proof/graph_library/build.sh"

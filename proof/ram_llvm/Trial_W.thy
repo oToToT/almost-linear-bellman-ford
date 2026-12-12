@@ -1,6 +1,6 @@
 section \<open>The trial of a center in LLVM\<close>
 theory Trial_W
-  imports Reader_W ALBF_RAM.Trial_Mag
+  imports Reader_W Mikan_RAM.Trial_Mag
 begin
 
 text \<open>The trial of a center, \<open>rtrial\<close> of \<open>Trial_RAM\<close>, refined to LLVM at every word size

@@ -1,6 +1,6 @@
 section \<open>Packing certified probe distances in vertex order\<close>
 theory Sparse_Probe_Output
-  imports "ALBF_Verified.Build_Rows" "ALBF_Verified.Credits" "ALBF_Verified.Sparse_Index" "ALBF_Math.Sparse_Solver"
+  imports "Mikan_Verified.Build_Rows" "Mikan_Verified.Credits" "Mikan_Verified.Sparse_Index" "Mikan_Math.Sparse_Solver"
 begin
 
 definition live_prefix where

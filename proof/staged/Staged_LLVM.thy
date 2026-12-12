@@ -1,6 +1,6 @@
 section \<open>The generated ordered merge at a reconstruction stage\<close>
 theory Staged_LLVM
-  imports Completed_Work Radix_Work "ALBF_Verified.Merge_Region_Work"
+  imports Completed_Work Radix_Work "Mikan_Verified.Merge_Region_Work"
 begin
 
 context merge_graph

@@ -1,6 +1,6 @@
 section \<open>Reading a trace for the block test\<close>
 theory Band_Cursor
-  imports Band_Budget "ALBF_Verified.Shell_Cursor"
+  imports Band_Budget "Mikan_Verified.Shell_Cursor"
 begin
 
 text \<open>A side of a center answers from the distance records of its search (\<open>read_band\<close>). The

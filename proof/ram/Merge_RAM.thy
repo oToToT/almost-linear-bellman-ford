@@ -1,6 +1,6 @@
 section \<open>The merge, step by step\<close>
 theory Merge_RAM
-  imports Tick "ALBF_Math.Merge_Closure_Work"
+  imports Tick "Mikan_Math.Merge_Closure_Work"
 begin
 
 instantiation mresult :: mag begin

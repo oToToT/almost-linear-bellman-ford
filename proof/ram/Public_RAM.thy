@@ -1,6 +1,6 @@
 section \<open>The public band solver on the RAM\<close>
 theory Public_RAM
-  imports Core_RAM Front_RAM "ALBF_Band.Band_Public"
+  imports Core_RAM Front_RAM "Mikan_Band.Band_Public"
 begin
 
 text \<open>

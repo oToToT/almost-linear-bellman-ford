@@ -1,6 +1,6 @@
 section \<open>Band shortest paths from the original unbounded edge list\<close>
 theory Band_Public
-  imports Band_Rows "ALBF_Adaptive.Staged_Public"
+  imports Band_Rows "Mikan_Adaptive.Staged_Public"
 begin
 
 text \<open>The public band solver is the public staged solver with the band correction oracle in

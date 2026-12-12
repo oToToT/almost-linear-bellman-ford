@@ -1,6 +1,6 @@
 section \<open>Executing a two-level band merge with concrete labels\<close>
 theory Band_Execution
-  imports Band_Levels "ALBF_Adaptive.Region_Execution"
+  imports Band_Levels "Mikan_Adaptive.Region_Execution"
 begin
 
 text \<open>

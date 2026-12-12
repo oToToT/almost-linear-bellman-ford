@@ -1,5 +1,5 @@
 section \<open>Interrupted searches at the inherited residual radius\<close>
-theory Budgeted_Trials imports Queue_Traces "ALBF_Math.Ball_Budget" begin
+theory Budgeted_Trials imports Queue_Traces "Mikan_Math.Ball_Budget" begin
 
 context ball_queue
 begin

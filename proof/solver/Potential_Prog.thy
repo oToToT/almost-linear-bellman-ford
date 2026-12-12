@@ -1,6 +1,6 @@
 section \<open>The recursive potential\<close>
 theory Potential_Prog
-  imports Split_Prog ALBF_Verified.Region_Scan ALBF_Verified.Merge_Region_Work
+  imports Split_Prog Mikan_Verified.Region_Scan Mikan_Verified.Merge_Region_Work
 begin
 
 text \<open>

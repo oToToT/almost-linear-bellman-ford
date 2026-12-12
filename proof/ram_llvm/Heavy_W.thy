@@ -1,6 +1,6 @@
 section \<open>The heavy node in LLVM\<close>
 theory Heavy_W
-  imports Collect_W ALBF_RAM.Heavy_Mag
+  imports Collect_W Mikan_RAM.Heavy_Mag
 begin
 
 text \<open>The heavy node of one call, \<open>rheavy\<close> of \<open>Heavy_RAM\<close>, refined to LLVM at every word

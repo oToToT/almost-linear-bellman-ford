@@ -1,5 +1,5 @@
 section \<open>Certifying an edge order supplied by a shortest-path implementation\<close>
-theory Proposed_Order imports "ALBF_Verified.Sparse_Index" "ALBF_Math.Sparse_Solver" begin
+theory Proposed_Order imports "Mikan_Verified.Sparse_Index" "Mikan_Math.Sparse_Solver" begin
 
 text \<open>A proposer can give the input IDs of tight tree edges in discovery
   order. Prefix the original input with those edges. Every original arc is
@@ -283,5 +283,5 @@ lemma replay_then_consume:
   by vcg
 
 declare hint_index_impl_def [llvm_inline]
-export_llvm hint_fill_impl is "albf_hint_fill" file "../generated/albf_hint_fill.ll"
+export_llvm hint_fill_impl is "mikan_hint_fill" file "../generated/mikan_hint_fill.ll"
 end

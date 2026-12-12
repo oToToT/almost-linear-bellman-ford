@@ -171,6 +171,6 @@ qed
 end
 
 declare split_ball_impl_def [llvm_inline]
-export_llvm split_ball_into is "albf_ball" file "../generated/albf_ball.ll"
+export_llvm split_ball_into is "mikan_ball" file "../generated/mikan_ball.ll"
 
 end

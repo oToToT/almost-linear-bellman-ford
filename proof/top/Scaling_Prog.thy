@@ -1,6 +1,6 @@
 section \<open>The scaling loop\<close>
 theory Scaling_Prog
-  imports ALBF_Solver.Potential_Prog "Word_Lib.Word_Lemmas" "ALBF_Math.Scaling_Model"
+  imports Mikan_Solver.Potential_Prog "Word_Lib.Word_Lemmas" "Mikan_Math.Scaling_Model"
 begin
 
 text \<open>

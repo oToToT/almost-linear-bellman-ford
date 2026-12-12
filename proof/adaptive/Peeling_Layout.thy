@@ -1,5 +1,5 @@
 section \<open>Replaying the computed peeling stages in reconstruction order\<close>
-theory Peeling_Layout imports Assembly "ALBF_Staged.Stage_Conservation" begin
+theory Peeling_Layout imports Assembly "Mikan_Staged.Stage_Conservation" begin
 
 fun attach_pads where
   "attach_pads out d inner []=[inner]"

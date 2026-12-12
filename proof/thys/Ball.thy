@@ -1,6 +1,6 @@
 section \<open>The ball search\<close>
 theory Ball
-  imports Dijkstra "ALBF_Math.Split_Model"
+  imports Dijkstra "Mikan_Math.Split_Model"
 begin
 
 text \<open>

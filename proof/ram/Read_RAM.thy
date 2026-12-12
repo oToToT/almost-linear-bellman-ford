@@ -1,6 +1,6 @@
 section \<open>Any budgeted search reads like the queue search\<close>
 theory Read_RAM
-  imports Search_RAM "ALBF_Band.Band_Budget"
+  imports Search_RAM "Mikan_Band.Band_Budget"
 begin
 
 text \<open>The band trial reads each search through \<open>read_band\<close>. The searches of \<open>Band_Budget\<close> run the

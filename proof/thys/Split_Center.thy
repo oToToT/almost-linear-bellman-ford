@@ -1,6 +1,6 @@
 section \<open>The budget loop for one split center\<close>
 theory Split_Center
-  imports Light_Trial Credits "ALBF_Math.Split_Budget"
+  imports Light_Trial Credits "Mikan_Math.Split_Budget"
 begin
 
 text \<open>

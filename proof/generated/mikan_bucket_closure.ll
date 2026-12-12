@@ -8,7 +8,7 @@ declare void @isabelle_llvm_free(i8*)
 declare i8* @isabelle_llvm_calloc(i64, i64)
 
 
-define void @albf_pack_links(i64* %st, i64* %ids, i64* %cs, i64* %offs, { i64, { i64, i64 } }* %phys, i64 %k, i64 %h, { i64*, { i64, i64 }* }* %out) {
+define void @mikan_pack_links(i64* %st, i64* %ids, i64* %cs, i64* %offs, { i64, { i64, i64 } }* %phys, i64 %k, i64 %h, { i64*, { i64, i64 }* }* %out) {
 
   start:
     %b = icmp eq i64 %k, 0
@@ -627,7 +627,7 @@ define void @albf_pack_links(i64* %st, i64* %ids, i64* %cs, i64* %offs, { i64, {
     ret void
 }
 
-define i64* @albf_bucket_closure(i64* %x, { i64, i64 }* %x1, i64 %x2, i64 %x3, i64 %x4, i64* %x5) {
+define i64* @mikan_bucket_closure(i64* %x, { i64, i64 }* %x1, i64 %x2, i64 %x3, i64 %x4, i64* %x5) {
 
   start:
     %x6 = add i64 %x2, %x3
@@ -922,7 +922,7 @@ define i64* @albf_bucket_closure(i64* %x, { i64, i64 }* %x1, i64 %x2, i64 %x3, i
     ret i64* %a1aa3
 }
 
-define void @albf_count_copy_edge(i64* %starts, i64* %ids, i64* %colours, i64* %offs, { i64, { i64, i64 } }* %phys, i64 %i, i64* %cuts, i64* %pos, { i64, i64 }* %links, { i64*, { i64*, { i64, i64 }* } }* %result) {
+define void @mikan_count_copy_edge(i64* %starts, i64* %ids, i64* %colours, i64* %offs, { i64, { i64, i64 } }* %phys, i64 %i, i64* %cuts, i64* %pos, { i64, i64 }* %links, { i64*, { i64*, { i64, i64 }* } }* %result) {
 
   start:
     %x = insertvalue { i64*, { i64, i64 }* } zeroinitializer, i64* %pos, 0
@@ -1121,7 +1121,7 @@ define void @albf_count_copy_edge(i64* %starts, i64* %ids, i64* %colours, i64* %
     ret void
 }
 
-define void @albf_write_copy_edge(i64* %starts, i64* %ids, i64* %colours, i64* %offs, { i64, { i64, i64 } }* %phys, i64 %i, i64* %cuts, i64* %pos, { i64, i64 }* %links, { i64*, { i64*, { i64, i64 }* } }* %result) {
+define void @mikan_write_copy_edge(i64* %starts, i64* %ids, i64* %colours, i64* %offs, { i64, { i64, i64 } }* %phys, i64 %i, i64* %cuts, i64* %pos, { i64, i64 }* %links, { i64*, { i64*, { i64, i64 }* } }* %result) {
 
   start:
     %x = insertvalue { i64*, { i64, i64 }* } zeroinitializer, i64* %pos, 0
@@ -1320,7 +1320,7 @@ define void @albf_write_copy_edge(i64* %starts, i64* %ids, i64* %colours, i64* %
     ret void
 }
 
-define i64* @albf_merge_closure(i64* %stp, { i64, i64 }* %arcptr, i64* %optr, i64* %fp, i64 %k, i64 %m, i64 %nb, i64* %lp) {
+define i64* @mikan_merge_closure(i64* %stp, { i64, i64 }* %arcptr, i64* %optr, i64* %fp, i64 %k, i64 %m, i64 %nb, i64* %lp) {
 
   start:
     %x = insertvalue { i64*, { i64, i64 }* } zeroinitializer, i64* %stp, 0
@@ -1733,7 +1733,7 @@ define i64* @albf_merge_closure(i64* %stp, { i64, i64 }* %arcptr, i64* %optr, i6
     ret i64* %x25
 }
 
-define void @albf_merge_prepared(i64* %stp, { i64, i64 }* %ap, i64* %op, i64* %fp, i64 %k, i64 %a, i64 %nb, { i64, { i64, i64 } }* %ep, i64 %n, i64 %h, i64 %cap, { i64*, i64 }* %out) {
+define void @mikan_merge_prepared(i64* %stp, { i64, i64 }* %ap, i64* %op, i64* %fp, i64 %k, i64 %a, i64 %nb, { i64, { i64, i64 } }* %ep, i64 %n, i64 %h, i64 %cap, { i64*, i64 }* %out) {
 
   start:
     %xa = sub i64 %nb, 1

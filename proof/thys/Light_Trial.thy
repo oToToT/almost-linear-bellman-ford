@@ -135,10 +135,10 @@ end
 declare light_trial_impl_def[llvm_inline] light_search_impl_def[llvm_inline] light_growth_impl_def[llvm_inline]
   shell_cursor_impl_def[llvm_inline] shell_fraction_impl_def[llvm_inline] W64.log2_iter_impl_def[llvm_inline]
 
-export_llvm light_trial_into is \<open>void albf_light_trial(int64_t,int64_t*,int64_t*,int64_t*,int64_t*,int64_t*,int64_t,int64_t,int64_t*,int64_t,int64_t*,int64_t,int64_t,int64_t,int64_t*,int64_t*,int64_t,int64_t,int64_t,albf_light_trial_result*)\<close>
+export_llvm light_trial_into is \<open>void mikan_light_trial(int64_t,int64_t*,int64_t*,int64_t*,int64_t*,int64_t*,int64_t,int64_t,int64_t*,int64_t,int64_t*,int64_t,int64_t,int64_t,int64_t*,int64_t*,int64_t,int64_t,int64_t,mikan_light_trial_result*)\<close>
   defines \<open>typedef struct {int64_t *labels; struct {int64_t *seen; struct {int64_t epoch;
     struct {int64_t *vertices; struct {int64_t count; struct {int64_t code;
-    struct {int64_t core; int64_t pad;} bounds;} decision;} points;} prefix;} ball;} marks;} albf_light_trial_result;\<close>
-  file "../generated/albf_light_trial.ll"
+    struct {int64_t core; int64_t pad;} bounds;} decision;} points;} prefix;} ball;} marks;} mikan_light_trial_result;\<close>
+  file "../generated/mikan_light_trial.ll"
 
 end

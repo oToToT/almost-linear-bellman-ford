@@ -8,7 +8,7 @@ declare void @isabelle_llvm_free(i8*)
 declare i8* @isabelle_llvm_calloc(i64, i64)
 
 
-define void @albf_region_scan(i64* %vs, i64 %n, i64* %ix, i64* %st, i64* %to, i64* %eid, i64* %cst, i64 %d, { i64*, { i64, { i64*, i64 } } }* %out) {
+define void @mikan_region_scan(i64* %vs, i64 %n, i64* %ix, i64* %st, i64* %to, i64* %eid, i64* %cst, i64 %d, { i64*, { i64, { i64*, i64 } } }* %out) {
 
   start:
     %x = insertvalue { i64, i64* } zeroinitializer, i64 0, 0

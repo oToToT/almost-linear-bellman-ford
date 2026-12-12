@@ -1,6 +1,6 @@
 section \<open>The radix queue in LLVM\<close>
 theory Radix_W
-  imports Dyn Finish_W ALBF_RAM.Radix_Keys
+  imports Dyn Finish_W Mikan_RAM.Radix_Keys
 begin
 
 text \<open>The queue of \<open>Radix_RAM\<close> with the keys of \<open>Radix_Keys\<close>, as an LLVM program at every

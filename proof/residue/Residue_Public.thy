@@ -1,5 +1,5 @@
 section \<open>Residue scaling from the input edge list\<close>
-theory Residue_Public imports Residue_Cost Rooted_Rows "ALBF_Math.Public_Solver" begin
+theory Residue_Public imports Residue_Cost Rooted_Rows "Mikan_Math.Public_Solver" begin
 
 definition direct_residue where
   "direct_residue n st to raw =

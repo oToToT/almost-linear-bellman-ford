@@ -3,7 +3,7 @@ theory Dense_Out
   imports Public_Prog
 begin
 
-text \<open>The dense result: \<open>albf_solve\<close> returns the reachable vertices in increasing order with their
+text \<open>The dense result: \<open>mikan_solve\<close> returns the reachable vertices in increasing order with their
   distances; filling two arrays of the declared vertex count from them gives the dense answer of
   the same input.\<close>
 

@@ -1,5 +1,5 @@
 section \<open>Budgeted ball searches with arbitrary ties\<close>
-theory Ball_Queue imports Radix_Encoding "ALBF_Math.Ball_Model" begin
+theory Ball_Queue imports Radix_Encoding "Mikan_Math.Ball_Model" begin
 
 text \<open>The binary heap is an abstract witness for the contents of the
   queue. Before a step, any chosen minimum can be made its root by swapping

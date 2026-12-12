@@ -1,8 +1,8 @@
 section \<open>The public entry: from the input edge list to sorted labels\<close>
 theory Public_Prog
-  imports Solver_Prog "ALBF_Math.Public_Solver" "ALBF_Math.Merge_Incidence" "ALBF_Math.DFS_Work"
-    "ALBF_Verified.Compact_Edges" "ALBF_Verified.DFS_Execute" "ALBF_Verified.DFS_Vertices"
-    "ALBF_Verified.Sparse_Row_Search" "ALBF_Verified.Build_Rows"
+  imports Solver_Prog "Mikan_Math.Public_Solver" "Mikan_Math.Merge_Incidence" "Mikan_Math.DFS_Work"
+    "Mikan_Verified.Compact_Edges" "Mikan_Verified.DFS_Execute" "Mikan_Verified.DFS_Vertices"
+    "Mikan_Verified.Sparse_Row_Search" "Mikan_Verified.Build_Rows"
 begin
 
 subsection \<open>The compact graph of a DFS run\<close>
@@ -1036,7 +1036,7 @@ text \<open>The DFS preparation, the solver after it, and the release of the pre
   answer is stored through \<open>out\<close>: status, number of reachable vertices, their sorted IDs and
   their distances.\<close>
 
-definition [llvm_code]: "albf_solve_impl ep m src \<equiv> doM {
+definition [llvm_code]: "mikan_solve_impl ep m src \<equiv> doM {
     g \<leftarrow> prepare_graph ep m src;
     p \<leftarrow> prod_extract_fst g; a \<leftarrow> prod_extract_snd g;
     kp \<leftarrow> prod_extract_fst p; p \<leftarrow> prod_extract_snd p;
@@ -1050,8 +1050,8 @@ definition [llvm_code]: "albf_solve_impl ep m src \<equiv> doM {
     return r
   }"
 
-definition [llvm_code]: "albf_solve_into ep m src out \<equiv> doM {
-    r \<leftarrow> albf_solve_impl ep m src;
+definition [llvm_code]: "mikan_solve_into ep m src out \<equiv> doM {
+    r \<leftarrow> mikan_solve_impl ep m src;
     ll_store r out
   }"
 
@@ -1069,7 +1069,7 @@ begin
 definition solved_assn where
   "solved_assn r = (EXS x. \<up>(sparse_correct n es source (public_answer x) \<and> public_ok x) \<and>* public_result_assn x r)"
 
-theorem albf_solve_impl_correct:
+theorem mikan_solve_impl_correct:
   assumes run: "dfs = Some ([], seen, ord)" and size: "length es < 2 ^ 50"
   shows "llvm_htriple
     ($lift_acost (fill_index_cost (length es)) \<and>* $unat_sort.introsort_impl_cost (length es) \<and>*
@@ -1077,14 +1077,14 @@ theorem albf_solve_impl_correct:
      $lift_acost counted_cost \<and>* $lift_acost (compact_budget (length es) (length seen)) \<and>*
      $ecredits (public_bound capacity) \<and>* $$ ''call'' 1 \<and>*
      array_assn index_arc_assn es ep \<and>* vid_assn (length es) m \<and>* index_vertex_assn source src)
-    (albf_solve_impl ep m src)
+    (mikan_solve_impl ep m src)
     (\<lambda>r. solved_assn r \<and>* array_assn index_arc_assn es ep \<and>* vid_assn (length es) m \<and>* index_vertex_assn source src)"
 proof -
   have pure: "is_pure index_key_assn" "is_pure index_vertex_assn" "is_pure vid_assn" "is_pure probe_arc_assn"
     by solve_constraint+
   note PR = public_rest_impl_correct[OF dfs_workspace_axioms run _ _ size, folded solved_assn_def]
   show ?thesis
-    unfolding albf_solve_impl_def ll_call_def prod_ops_simp
+    unfolding mikan_solve_impl_def ll_call_def prod_ops_simp
     supply [vcg_rules] = prepare_graph_correct[OF run, unfolded prepared_def graph_arcs_def] PR
       free_pure_array[OF pure(1)] free_pure_array[OF pure(2)] free_pure_array[OF pure(3)] free_pure_array[OF pure(4)]
     apply vcg
@@ -1095,14 +1095,14 @@ proof -
     done
 qed
 
-lemmas albf_solve_into_correct = store_refined_result[OF albf_solve_impl_correct, folded albf_solve_into_def]
+lemmas mikan_solve_into_correct = store_refined_result[OF mikan_solve_impl_correct, folded mikan_solve_into_def]
 
 end
 
 
 subsection \<open>The total cost\<close>
 
-text \<open>The credits of \<open>albf_solve_into\<close>, summed over all LLVM operations: the indexes, sorts, DFS
+text \<open>The credits of \<open>mikan_solve_into\<close>, summed over all LLVM operations: the indexes, sorts, DFS
   and compact edges cost \<open>O(m log m)\<close>, and the rest at most a constant times
   \<open>almost_linear (3 (m + 1))\<close>, where \<open>almost_linear V = V (log V + 2)\<^sup>2\<close>.\<close>
 
@@ -1116,7 +1116,7 @@ definition prep_bound :: "nat \<Rightarrow> nat" where
 context dfs_workspace
 begin
 
-theorem albf_solve_credits:
+theorem mikan_solve_credits:
   assumes run: "dfs = Some ([], seen, ord)"
   shows "Sum_any (the_acost (fill_index_cost (length es))) + project_all (unat_sort.introsort_impl_cost (length es))
     + (Sum_any (the_acost (fill_vertices_cost (length es))) + project_all (unat_sort.introsort_impl_cost capacity))

@@ -1,5 +1,5 @@
 theory Mikan_Export
-  imports ALBF_MIKAN_LLVM.Mikan_W
+  imports Mikan_MIKAN_LLVM.Mikan_W
 begin
 
 declare mikan_word_abi_def[llvm_code]

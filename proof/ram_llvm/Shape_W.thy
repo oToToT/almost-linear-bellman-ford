@@ -1,6 +1,6 @@
 section \<open>Layout of a band on the word machine\<close>
 theory Shape_W
-  imports Heavy_W ALBF_RAM.Shape_Mag
+  imports Heavy_W Mikan_RAM.Shape_Mag
 begin
 
 text \<open>The layout keeps one owned bucket per vertex. It distributes the saved cuts in

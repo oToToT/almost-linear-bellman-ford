@@ -1,5 +1,5 @@
 section \<open>How long the integer shell test can fail\<close>
-theory Shell_Limit imports "ALBF_Math.Shell_Model" begin
+theory Shell_Limit imports "Mikan_Math.Shell_Model" begin
 
 text \<open>A phase starts at mass A, with parent mass T = A times 2^(2h).
   It doubles h times. Each doubling from a to 2a takes r = L/h equal

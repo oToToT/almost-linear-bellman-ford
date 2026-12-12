@@ -1,6 +1,6 @@
 section \<open>The binary heap at any word size\<close>
 theory Heap_W
-  imports Sim_Loops ALBF_Verified.Heap
+  imports Sim_Loops Mikan_Verified.Heap
 begin
 
 text \<open>\<open>Heap\<close> on words of any width \<open>'l\<close>: keys are \<open>'l\<close>-bit integers and positions

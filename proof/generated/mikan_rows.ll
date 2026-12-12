@@ -8,7 +8,7 @@ declare void @isabelle_llvm_free(i8*)
 declare i8* @isabelle_llvm_calloc(i64, i64)
 
 
-define void @albf_rows(i64 %n, i64 %m, i64* %keys, i64* %values, { i64*, { i64*, i64* } }* %out) {
+define void @mikan_rows(i64 %n, i64 %m, i64* %keys, i64* %values, { i64*, { i64*, i64* } }* %out) {
 
   start:
     %b = icmp eq i64 %n, 0
@@ -226,7 +226,7 @@ define void @albf_rows(i64 %n, i64 %m, i64* %keys, i64* %values, { i64*, { i64*,
     ret void
 }
 
-define void @albf_merge_children({ { i64, i64 }, { i64*, i64* } }* %dir, i64* %idx, i64 %n, i64 %m, { i64, { i64, i64 } }* %phys, i64 %h, i64 %bound, { { { i64, i64 }, { i64*, i64* } }*, { i64, { i64*, i64 } } }* %out) {
+define void @mikan_merge_children({ { i64, i64 }, { i64*, i64* } }* %dir, i64* %idx, i64 %n, i64 %m, { i64, { i64, i64 } }* %phys, i64 %h, i64 %bound, { { { i64, i64 }, { i64*, i64* } }*, { i64, { i64*, i64 } } }* %out) {
 
   start:
     %x = insertvalue { { { i64, i64 }, { i64*, i64* } }*, i64 } zeroinitializer, { { i64, i64 }, { i64*, i64* } }* %dir, 0
@@ -2220,7 +2220,7 @@ define void @albf_merge_children({ { i64, i64 }, { i64*, i64* } }* %dir, i64* %i
     ret void
 }
 
-define void @albf_merge_region(i64* %vs, i64 %n, i64* %ix, i64* %st, i64* %to, i64* %eid, i64* %cst, { { i64, i64 }, { i64*, i64* } }* %dir, i64 %m, i64 %bound0, { i64*, { { { i64, i64 }, { i64*, i64* } }*, { i64, { i64*, i64 } } } }* %out) {
+define void @mikan_merge_region(i64* %vs, i64 %n, i64* %ix, i64* %st, i64* %to, i64* %eid, i64* %cst, { { i64, i64 }, { i64*, i64* } }* %dir, i64 %m, i64 %bound0, { i64*, { { { i64, i64 }, { i64*, i64* } }*, { i64, { i64*, i64 } } } }* %out) {
 
   start:
     %x = insertvalue { i64, i64* } zeroinitializer, i64 0, 0
@@ -4526,7 +4526,7 @@ define void @albf_merge_region(i64* %vs, i64 %n, i64* %ix, i64* %st, i64* %to, i
     ret void
 }
 
-define void @albf_compact_adjacency(i64 %n, i64 %m, i64* %ef, i64* %et, { { i64*, { i64*, i64* } }, { i64*, { i64*, i64* } } }* %out) {
+define void @mikan_compact_adjacency(i64 %n, i64 %m, i64* %ef, i64* %et, { { i64*, { i64*, i64* } }, { i64*, { i64*, i64* } } }* %out) {
 
   start:
     %b = icmp eq i64 %n, 0
@@ -4957,7 +4957,7 @@ define void @albf_compact_adjacency(i64 %n, i64 %m, i64* %ef, i64* %et, { { i64*
     ret void
 }
 
-define void @albf_prepare_copies({ { i64, i64 }, { i64*, i64* } }* %directory, i64* %idx, i64 %n, i64 %m, { { { i64, i64 }, { i64*, i64* } }*, { { i64, i64 }, { { i64*, i64* }, { i64*, { i64*, i64* } } } } }* %out) {
+define void @mikan_prepare_copies({ { i64, i64 }, { i64*, i64* } }* %directory, i64* %idx, i64 %n, i64 %m, { { { i64, i64 }, { i64*, i64* } }*, { { i64, i64 }, { { i64*, i64* }, { i64*, { i64*, i64* } } } } }* %out) {
 
   start:
     %x = insertvalue { { { i64, i64 }, { i64*, i64* } }*, i64 } zeroinitializer, { { i64, i64 }, { i64*, i64* } }* %directory, 0

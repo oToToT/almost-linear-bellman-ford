@@ -7,7 +7,7 @@ text \<open>
   This theory is the contract. It imports only \<open>Main\<close>, and every other theory in
   this session is checked by Isabelle against the definitions below. To trust the
   verified solver, a reader must check that these definitions say what the C++ API
-  promises, and nothing else. They mirror \<open>include/albf/almost_linear.hpp\<close>:
+  promises, and nothing else. They mirror \<open>include/mikan/almost_linear.hpp\<close>:
 
   \<^item> The solver reports a reachable negative cycle exactly when one exists.
   \<^item> Otherwise it throws \<open>std::overflow_error\<close> exactly when some finite shortest

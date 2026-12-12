@@ -1,5 +1,5 @@
 section \<open>Compaction for arbitrary signed edge weights\<close>
-theory Word_Compaction imports "ALBF_Math.Solver" begin
+theory Word_Compaction imports "Mikan_Math.Solver" begin
 
 text \<open>DFS uses only endpoints. Its existing termination proof can therefore
   run on exactly the same edge stream with every weight set to zero. Carry

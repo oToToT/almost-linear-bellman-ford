@@ -1,6 +1,6 @@
 section \<open>The search reader in LLVM\<close>
 theory Reader_W
-  imports Search_W ALBF_RAM.Reader_Mag
+  imports Search_W Mikan_RAM.Reader_Mag
 begin
 
 text \<open>The reader of a search, the block and shell tests of \<open>Reader_RAM\<close>, refined to LLVM at

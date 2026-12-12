@@ -8,7 +8,7 @@ declare void @isabelle_llvm_free(i8*)
 declare i8* @isabelle_llvm_calloc(i64, i64)
 
 
-define void @albf_ball(i64 %n, i64* %st, i64* %to, i64* %eid, i64* %cst, i64* %mass, i64 %cap, i64 %e, i64* %mem, i64 %rid, i64* %ban, i64 %ex, i64 %c, i64 %b, i64* %lab, i64* %seen, { i64*, { i64*, { i64, { i64*, { i64*, { i64, { i1, i64 } } } } } } }* %out) {
+define void @mikan_ball(i64 %n, i64* %st, i64* %to, i64* %eid, i64* %cst, i64* %mass, i64 %cap, i64 %e, i64* %mem, i64 %rid, i64* %ban, i64 %ex, i64 %c, i64 %b, i64* %lab, i64* %seen, { i64*, { i64*, { i64, { i64*, { i64*, { i64, { i1, i64 } } } } } } }* %out) {
 
   start:
     %xa = icmp eq i64 %e, 9223372036854775807

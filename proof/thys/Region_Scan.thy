@@ -512,11 +512,11 @@ lemmas (in pot_ctx) region_scan_into_correct =
 
 declare region_scan_impl_def[llvm_inline] preliminary_scan_impl_def[llvm_inline] local_scan_pass_impl_def[llvm_inline]
 
-export_llvm region_scan_into is \<open>void albf_region_scan(int64_t*,int64_t,int64_t*,int64_t*,int64_t*,int64_t*,int64_t*,int64_t,albf_region_scan_result*)\<close>
+export_llvm region_scan_into is \<open>void mikan_region_scan(int64_t*,int64_t,int64_t*,int64_t*,int64_t*,int64_t*,int64_t*,int64_t,mikan_region_scan_result*)\<close>
   defines \<open>
     typedef struct {int64_t *index; struct {int64_t zero_level;
-      struct {int64_t *levels; int64_t status;} answer;} output;} albf_region_scan_result;
-  \<close> file "../generated/albf_region_scan.ll"
+      struct {int64_t *levels; int64_t status;} answer;} output;} mikan_region_scan_result;
+  \<close> file "../generated/mikan_region_scan.ll"
 
 lemma preliminary_credits: "Sum_any(the_acost (preliminary_budget n h)) =
    7*n + scan_limit n*(23*h+11)+19"

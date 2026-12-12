@@ -1,7 +1,7 @@
 section \<open>LLVM refinement of execution\<close>
 
 theory Exec_W
-  imports Merge_W ALBF_RAM.Exec_Mag
+  imports Merge_W Mikan_RAM.Exec_Mag
 begin
 
 text \<open>The execution passes use signed-word arrays and the merge's owned child

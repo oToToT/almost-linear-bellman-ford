@@ -1,5 +1,5 @@
 section \<open>Executable finite balls by deterministic label setting\<close>
-theory Finite_Ball imports "ALBF_Staged.Peel_Padding" begin
+theory Finite_Ball imports "Mikan_Staged.Peel_Padding" begin
 
 text \<open>A record stores one plus the remaining radius. Zero is an
   unreached vertex. Settling the largest record is Dijkstra's minimum-key

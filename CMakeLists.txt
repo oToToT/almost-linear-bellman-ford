@@ -59,7 +59,7 @@ if(MIKAN_VERIFIED)
     # The checked entry points of proof/entry/Entry.thy: the whole verified
     # solver. The public functions call them from src/verified.cpp, which only
     # passes the arrays and copies the results.
-    mikan_compile_ir(mikan_entry_objects albf_entry)
+    mikan_compile_ir(mikan_entry_objects mikan_entry)
     add_library(mikan_verified STATIC ${mikan_entry_objects})
     set_target_properties(mikan_verified PROPERTIES LINKER_LANGUAGE CXX)
     target_link_libraries(mikan_verified PUBLIC mikan_llvm_runtime)
@@ -95,9 +95,9 @@ if(BUILD_TESTING)
 
     if(MIKAN_VERIFIED)
         # The kernels of the solver, exported on their own, with their C headers.
-        mikan_compile_ir(mikan_kernel_objects albf_bits albf_scan albf_dijkstra albf_ball albf_light_trial
-            albf_heavy_shell albf_merge_cursor albf_rows albf_region_scan albf_dense_probe albf_sparse_index
-            albf_bucket_closure)
+        mikan_compile_ir(mikan_kernel_objects mikan_bits mikan_scan mikan_dijkstra mikan_ball mikan_light_trial
+            mikan_heavy_shell mikan_merge_cursor mikan_rows mikan_region_scan mikan_dense_probe mikan_sparse_index
+            mikan_bucket_closure)
         add_library(mikan_kernels STATIC ${mikan_kernel_objects})
         set_target_properties(mikan_kernels PROPERTIES LINKER_LANGUAGE CXX)
         target_link_libraries(mikan_kernels PUBLIC mikan_llvm_runtime)

@@ -1,5 +1,5 @@
 section \<open>Endpoint-residue distances with the staged correction solver\<close>
-theory Staged_SSSP imports Word_Regions "ALBF_Residue.Residue_Scan" begin
+theory Staged_SSSP imports Word_Regions "Mikan_Residue.Residue_Scan" begin
 
 text \<open>The scaling proof records one root per attempted correction. The executable
   result depends only on the price component. The recursive work is computed

@@ -1,6 +1,6 @@
 section \<open>Growable arrays\<close>
 theory Dyn
-  imports ALBF_RAM_LLVM.Sim_Lists
+  imports Mikan_RAM_LLVM.Sim_Lists
 begin
 
 text \<open>A growable array is an array, its length and its capacity, for elements of any pure

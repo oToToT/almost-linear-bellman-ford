@@ -1,6 +1,6 @@
 section \<open>Extraction of the band public solver\<close>
 theory Band_Code
-  imports Band_Public "ALBF_Adaptive.Staged_Code"
+  imports Band_Public "Mikan_Adaptive.Staged_Code"
 begin
 
 text \<open>The band constants below are defined in the assumption-free parameters of the band

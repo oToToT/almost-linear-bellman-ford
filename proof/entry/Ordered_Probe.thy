@@ -1,5 +1,5 @@
 section \<open>Linear time on arcs in topological order\<close>
-theory Ordered_Probe imports "ALBF_Math.Dense_Probe" begin
+theory Ordered_Probe imports "Mikan_Math.Dense_Probe" begin
 
 text \<open>When a tail is visited, all arcs entering it have already
   appeared in the stream. A topological order grouped by tail has this

@@ -1,6 +1,6 @@
 section \<open>The scaling loop of the band solver, step by step\<close>
 theory Scale_RAM
-  imports Band_RAM "ALBF_Band.Band_Cost"
+  imports Band_RAM "Mikan_Band.Band_Cost"
 begin
 
 text \<open>

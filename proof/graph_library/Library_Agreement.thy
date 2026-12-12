@@ -1,6 +1,6 @@
 section \<open>The contract agrees with the Isabelle Graph Library\<close>
 theory Library_Agreement
-  imports ALBF_Spec.SSSP_Spec Graph_Algorithms_Dev.Bellman_Ford
+  imports Mikan_Spec.SSSP_Spec Graph_Algorithms_Dev.Bellman_Ford
 begin
 
 text \<open>

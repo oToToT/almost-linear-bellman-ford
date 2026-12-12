@@ -8,7 +8,7 @@ declare void @isabelle_llvm_free(i8*)
 declare i8* @isabelle_llvm_calloc(i64, i64)
 
 
-define void @albf_dfs_traverse({ i64, { i64, i64 } }* %ep, i128* %keys, i64 %m, i64* %dir, i64 %cap, i64 %src, { i64, { i64*, { i64*, i64* } } }* %out) {
+define void @mikan_dfs_traverse({ i64, { i64, i64 } }* %ep, i128* %keys, i64 %m, i64* %dir, i64 %cap, i64 %src, { i64, { i64*, { i64*, i64* } } }* %out) {
 
   start:
     %b = icmp eq i64 %cap, 0
@@ -604,7 +604,7 @@ define void @albf_dfs_traverse({ i64, { i64, i64 } }* %ep, i128* %keys, i64 %m, 
     ret void
 }
 
-define i64* @albf_dfs_vertices({ i64, { i64, i64 } }* %ep, i64 %mi, i64 %src) {
+define i64* @mikan_dfs_vertices({ i64, { i64, i64 } }* %ep, i64 %mi, i64 %src) {
 
   start:
     %xa = add i64 %mi, 1
@@ -929,7 +929,7 @@ define i64* @albf_dfs_vertices({ i64, { i64, i64 } }* %ep, i64 %mi, i64 %src) {
     ret i64* %x15
 }
 
-define void @albf_prepare_dfs({ i64, { i64, i64 } }* %ep, i64 %m, i64 %src, { i128*, { i64*, { i64, { i64*, { i64*, i64* } } } } }* %out) {
+define void @mikan_prepare_dfs({ i64, { i64, i64 } }* %ep, i64 %m, i64 %src, { i128*, { i64*, { i64, { i64*, { i64*, i64* } } } } }* %out) {
 
   start:
     %b = icmp eq i64 %m, 0
@@ -2163,7 +2163,7 @@ define void @albf_prepare_dfs({ i64, { i64, i64 } }* %ep, i64 %m, i64 %src, { i1
     ret void
 }
 
-define i64 @albf_vertex_slot(i64* %x, i64 %x1, i64 %x2) {
+define i64 @mikan_vertex_slot(i64* %x, i64 %x1, i64 %x2) {
 
   start:
     %x3 = insertvalue { i64, i64 } zeroinitializer, i64 0, 0
@@ -2209,7 +2209,7 @@ define i64 @albf_vertex_slot(i64* %x, i64 %x1, i64 %x2) {
     ret i64 %a11
 }
 
-define i128* @albf_sparse_index({ i64, { i64, i64 } }* %es, i64 %m) {
+define i128* @mikan_sparse_index({ i64, { i64, i64 } }* %es, i64 %m) {
 
   start:
     %b = icmp eq i64 %m, 0
@@ -2529,7 +2529,7 @@ define i128* @albf_sparse_index({ i64, { i64, i64 } }* %es, i64 %m) {
     ret i128* %x15
 }
 
-define void @albf_prepare_graph({ i64, { i64, i64 } }* %ep, i64 %m, i64 %src, { { i128*, { i64*, { i64, { i64*, { i64*, i64* } } } } }, { i64, { i64, { i64, i64 } }* } }* %out) {
+define void @mikan_prepare_graph({ i64, { i64, i64 } }* %ep, i64 %m, i64 %src, { { i128*, { i64*, { i64, { i64*, { i64*, i64* } } } } }, { i64, { i64, { i64, i64 } }* } }* %out) {
 
   start:
     %b = icmp eq i64 %m, 0
@@ -4130,7 +4130,7 @@ define void @albf_prepare_graph({ i64, { i64, i64 } }* %ep, i64 %m, i64 %src, { 
     ret void
 }
 
-define void @albf_sparse_row(i128* %keys, i64 %m, i64 %u, { i64, i64 }* %out) {
+define void @mikan_sparse_row(i128* %keys, i64 %m, i64 %u, { i64, i64 }* %out) {
 
   start:
     %xa = zext i64 %u to i128

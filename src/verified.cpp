@@ -11,34 +11,34 @@
 // functions on the 64-bit host ABI.
 extern "C" {
 // { i64 status, { i64 count, { i64* vertices, i64* distances } } }
-struct albf_sparse_result {
+struct mikan_sparse_result {
   std::int64_t status;
   std::int64_t count;
   std::uint64_t *vertices;
   std::int64_t *distances;
 };
-void albf_sparse(const mikan::Edge *edges, std::int64_t m, std::uint64_t n, std::uint64_t source,
-                 albf_sparse_result *out);
+void mikan_sparse(const mikan::Edge *edges, std::int64_t m, std::uint64_t n, std::uint64_t source,
+                  mikan_sparse_result *out);
 
 // { i64 status, { i64* labels, i1* reached } }
-struct albf_dense_result {
+struct mikan_dense_result {
   std::int64_t status;
   std::int64_t *labels;
   bool *reached;
 };
-void albf_dense(const mikan::Edge *edges, std::int64_t m, std::uint64_t n, std::uint64_t source,
-                albf_dense_result *out);
-void albf_replay_dense(const mikan::Edge*, const std::uint64_t*, std::uint64_t m, std::int64_t k,
-                       std::int64_t t, mikan::Edge* scratch, std::uint64_t n, std::uint64_t source,
-                       albf_dense_result* out);
-void albf_replay_sparse(const mikan::Edge*, const std::uint64_t*, std::uint64_t m, std::int64_t k,
+void mikan_dense(const mikan::Edge *edges, std::int64_t m, std::uint64_t n, std::uint64_t source,
+                 mikan_dense_result *out);
+void mikan_replay_dense(const mikan::Edge*, const std::uint64_t*, std::uint64_t m, std::int64_t k,
                         std::int64_t t, mikan::Edge* scratch, std::uint64_t n, std::uint64_t source,
-                        albf_sparse_result* out);
+                        mikan_dense_result* out);
+void mikan_replay_sparse(const mikan::Edge*, const std::uint64_t*, std::uint64_t m, std::int64_t k,
+                         std::int64_t t, mikan::Edge* scratch, std::uint64_t n, std::uint64_t source,
+                         mikan_sparse_result* out);
 }
 
 static_assert(sizeof(mikan::Edge) == 24 && offsetof(mikan::Edge, to) == 8 &&
               offsetof(mikan::Edge, weight) == 16);
-static_assert(sizeof(albf_sparse_result) == 32 && sizeof(albf_dense_result) == 24);
+static_assert(sizeof(mikan_sparse_result) == 32 && sizeof(mikan_dense_result) == 24);
 static_assert(sizeof(bool) == 1 && sizeof(std::size_t) == 8);
 
 namespace mikan {
@@ -77,8 +77,8 @@ void run_entry(const DirectedGraph& graph, Vertex source, const std::vector<std:
 
 SparseSolverResult detail::solve_sparse_with_order(const DirectedGraph& graph, Vertex source,
                                                    const std::vector<std::uint64_t>& ids) {
-  albf_sparse_result out{};
-  run_entry(graph, source, ids, &out, albf_sparse, albf_replay_sparse);
+  mikan_sparse_result out{};
+  run_entry(graph, source, ids, &out, mikan_sparse, mikan_replay_sparse);
   SparseSolverResult result;
   result.stats.peak_vertices = static_cast<std::size_t>(out.count);
   result.stats.peak_edges = graph.edge_count();
@@ -97,8 +97,8 @@ SparseSolverResult detail::solve_sparse_with_order(const DirectedGraph& graph, V
 SolverResult detail::solve_dense_with_order(const DirectedGraph& graph, Vertex source,
                                             const std::vector<std::uint64_t>& ids) {
   const auto n = graph.vertex_count();
-  albf_dense_result out{};
-  run_entry(graph, source, ids, &out, albf_dense, albf_replay_dense);
+  mikan_dense_result out{};
+  run_entry(graph, source, ids, &out, mikan_dense, mikan_replay_dense);
   SolverResult result;
   result.stats.peak_vertices = n;
   result.stats.peak_edges = graph.edge_count();

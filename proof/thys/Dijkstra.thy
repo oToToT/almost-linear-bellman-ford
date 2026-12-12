@@ -1,6 +1,6 @@
 section \<open>The final Dijkstra\<close>
 theory Dijkstra
-  imports Heap "ALBF_Math.Dijkstra_Model"
+  imports Heap "Mikan_Math.Dijkstra_Model"
 begin
 
 text \<open>
@@ -602,7 +602,7 @@ text \<open>The heap operations are inlined. No C header: the arrays hold 256-bi
 
 declare heap_push_impl_def [llvm_inline] heap_pop_impl_def [llvm_inline]
 
-export_llvm dijkstra_impl file "../generated/albf_dijkstra.ll"
+export_llvm dijkstra_impl file "../generated/mikan_dijkstra.ll"
 
 abbreviation "dijkstra_input n st to sc pr ni sti toi sci pri \<equiv>
     vid_assn n ni ** array_assn vid_assn st sti ** array_assn vid_assn to toi

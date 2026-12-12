@@ -1,6 +1,6 @@
 section \<open>Reading a search for the block test, step by step\<close>
 theory Reader_RAM
-  imports Read_RAM "ALBF_Band.Band_Cursor"
+  imports Read_RAM "Mikan_Band.Band_Cursor"
 begin
 
 instantiation band_choice :: mag begin

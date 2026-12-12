@@ -1,6 +1,6 @@
 section \<open>The collection over the centers in LLVM\<close>
 theory Collect_W
-  imports Trial_W ALBF_RAM.Collect_Mag
+  imports Trial_W Mikan_RAM.Collect_Mag
 begin
 
 text \<open>The collection of cuts over the centers of one call, \<open>rcollect\<close> of \<open>Collect_RAM\<close>,

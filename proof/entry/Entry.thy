@@ -1,6 +1,6 @@
 section \<open>Checked entry points\<close>
 theory Entry
-  imports "ALBF_Top.Solver_Export" Sparse_Probe_Output Ordered_Probe
+  imports "Mikan_Top.Solver_Export" Sparse_Probe_Output Ordered_Probe
 begin
 
 text \<open>The two exported functions take any edge array, vertex count and source. They check the
@@ -265,7 +265,7 @@ qed
 
 subsection \<open>The solver as one step\<close>
 
-text \<open>The credits of \<open>albf_solve_impl\<close> depend on the number of reachable vertices. Every
+text \<open>The credits of \<open>mikan_solve_impl\<close> depend on the number of reachable vertices. Every
   currency of them is bounded by their sum, and the sum by a closed form in the edge count.
 
   The factor \<open>288725124540000\<close> contains \<open>127\<close>, the most scaling rounds there can be
@@ -329,7 +329,7 @@ proof -
     by (simp_all only: sum_credits_add wfR2_cost W sum_credits_single)
   have P: "project_all (unat_sort.introsort_impl_cost k) = Sum_any (the_acost (unat_sort.introsort_cost3 k))" for k
     by (rule project_all_is_Sumany_if_lifted[OF unat_sort.introsort_impl_cost_def])
-  show ?thesis using albf_solve_credits[OF run] unfolding A B P solve_total_def by linarith
+  show ?thesis using mikan_solve_credits[OF run] unfolding A B P solve_total_def by linarith
 qed
 
 lemma solve_cost_le: "dfs = Some ([], seen, ord) \<Longrightarrow> lift_acost solve_cost \<le> ecredits (solve_total (length es))"
@@ -339,7 +339,7 @@ lemma solve_htriple:
   assumes run: "dfs = Some ([], seen, ord)" and size: "length es < 2 ^ 50"
   shows "llvm_htriple ($lift_acost solve_cost ** (index_vertex_assn n ni ** array_assn index_arc_assn es ep
       ** vid_assn (length es) mi ** index_vertex_assn source si))
-    (albf_solve_impl ep mi si)
+    (mikan_solve_impl ep mi si)
     (\<lambda>r. solved_assn r ** (index_vertex_assn n ni ** array_assn index_arc_assn es ep
       ** vid_assn (length es) mi ** index_vertex_assn source si))"
 proof -
@@ -353,7 +353,7 @@ proof -
     by (simp only: sep_conj_assoc)
   show ?thesis
     unfolding split
-    supply [vcg_rules] = albf_solve_impl_correct[OF run size]
+    supply [vcg_rules] = mikan_solve_impl_correct[OF run size]
     by vcg
 qed
 
@@ -371,7 +371,7 @@ definition solve_spec :: "nat \<Rightarrow> arc list \<Rightarrow> nat \<Rightar
 
 text \<open>The solver ignores the vertex count; the refinement mentions it for the specification.\<close>
 
-definition "solve_call (ni::64 word) ep mi si = albf_solve_impl ep mi si"
+definition "solve_call (ni::64 word) ep mi si = mikan_solve_impl ep mi si"
 
 lemma solve_spec_hnr:
   assumes ok: "input_ok n es src"
@@ -794,12 +794,12 @@ lemmas dense_entry_impl_correct =
 
 subsection \<open>The exported functions\<close>
 
-definition [llvm_code]: "albf_sparse_into ep m n src out \<equiv> doM {
+definition [llvm_code]: "mikan_sparse_into ep m n src out \<equiv> doM {
     r \<leftarrow> sparse_entry_impl ep m n src;
     ll_store r out
   }"
 
-definition [llvm_code]: "albf_dense_into ep m n src out \<equiv> doM {
+definition [llvm_code]: "mikan_dense_into ep m n src out \<equiv> doM {
     r \<leftarrow> dense_entry_impl ep m n src;
     ll_store r out
   }"
@@ -811,9 +811,9 @@ text \<open>For every edge array \<open>es\<close> at \<open>ep\<close>, vertex 
   \<open>solve_total\<close> is \<open>O(m log\<^sup>2 m)\<close> by \<open>compact_bound_closed\<close>; the dense entry adds
   \<open>O(n + m)\<close>.\<close>
 
-lemmas sparse_into_correct = store_refined_result[OF sparse_entry_impl_correct, folded albf_sparse_into_def]
-lemmas sparse_run_into_correct = store_refined_result[OF sparse_run_impl_correct, folded albf_sparse_into_def]
-lemmas dense_into_correct = store_refined_result[OF dense_entry_impl_correct, folded albf_dense_into_def]
+lemmas sparse_into_correct = store_refined_result[OF sparse_entry_impl_correct, folded mikan_sparse_into_def]
+lemmas sparse_run_into_correct = store_refined_result[OF sparse_run_impl_correct, folded mikan_sparse_into_def]
+lemmas dense_into_correct = store_refined_result[OF dense_entry_impl_correct, folded mikan_dense_into_def]
 
 lemma vid_bound: "vid_assn k w = (\<up>(k < max_snat 64) ** vid_assn k w)"
 proof -
@@ -832,12 +832,12 @@ proof (rule cons_rule[of _ "\<up>\<Phi> ** P"])
     unfolding htriple_extract_pre_pure using assms(1) by blast
 qed (use assms(2) in auto)
 
-theorem albf_sparse_correct:
+theorem mikan_sparse_correct:
   "llvm_htriple
     ($ecredits (sparse_bound (length es)) ** $$ ''store'' 1 ** \<upharpoonleft>ll_pto old out
       ** array_assn index_arc_assn es ep ** vid_assn (length es) mi
       ** index_vertex_assn n ni ** index_vertex_assn src si)
-    (albf_sparse_into ep mi ni si out)
+    (mikan_sparse_into ep mi ni si out)
     (\<lambda>_. EXS r. (EXS x. \<up>(sparse_entry_post n es src x) ** public_result_assn x r) ** \<upharpoonleft>ll_pto r out
       ** array_assn index_arc_assn es ep ** vid_assn (length es) mi
       ** index_vertex_assn n ni ** index_vertex_assn src si)"
@@ -846,14 +846,14 @@ theorem albf_sparse_correct:
   subgoal by (subst (asm) vid_bound) (simp add: pred_lift_move_merge_simps pred_lift_extract_simps)
   done
 
-theorem albf_sparse_probe_correct:
+theorem mikan_sparse_probe_correct:
   assumes hit: "n \<le> length es + 1" "dense_attempt n es src \<noteq> None"
   shows
   "llvm_htriple
     ($ecredits (180 * length es + 200) ** $$ ''store'' 1 ** \<upharpoonleft>ll_pto old out
       ** array_assn index_arc_assn es ep ** vid_assn (length es) mi
       ** index_vertex_assn n ni ** index_vertex_assn src si)
-    (albf_sparse_into ep mi ni si out)
+    (mikan_sparse_into ep mi ni si out)
     (\<lambda>_. EXS r. (EXS x. \<up>(sparse_entry_post n es src x) ** public_result_assn x r) ** \<upharpoonleft>ll_pto r out
       ** array_assn index_arc_assn es ep ** vid_assn (length es) mi
       ** index_vertex_assn n ni ** index_vertex_assn src si)"
@@ -871,17 +871,17 @@ context ordered_scan_input
 begin
 
 context assumes ordered: "sweep_ordered es" and size: "n\<le>length es+1" begin
-lemmas albf_sparse_ordered_correct = albf_sparse_probe_correct[OF size ordered_probe_finishes[OF ordered size]]
+lemmas mikan_sparse_ordered_correct = mikan_sparse_probe_correct[OF size ordered_probe_finishes[OF ordered size]]
 end
 
 end
 
-theorem albf_dense_correct:
+theorem mikan_dense_correct:
   "llvm_htriple
     ($ecredits (dense_bound n (length es)) ** $$ ''store'' 1 ** \<upharpoonleft>ll_pto old out
       ** array_assn index_arc_assn es ep ** vid_assn (length es) mi
       ** index_vertex_assn n ni ** index_vertex_assn src si)
-    (albf_dense_into ep mi ni si out)
+    (mikan_dense_into ep mi ni si out)
     (\<lambda>_. EXS r. (EXS x. \<up>(dense_entry_post n es src x)
         ** (vid_assn \<times>\<^sub>a light_kbuf \<times>\<^sub>a array_assn bool1_assn) x r) ** \<upharpoonleft>ll_pto r out
       ** array_assn index_arc_assn es ep ** vid_assn (length es) mi

@@ -1,6 +1,6 @@
 section \<open>In-place construction of minimum-weight compact edge rows\<close>
 theory Compact_Edges
-  imports DFS_Prepare "ALBF_Math.Coalesce_Row"
+  imports DFS_Prepare "Mikan_Math.Coalesce_Row"
 begin
 
 definition compact_row_rep where
@@ -544,12 +544,12 @@ end
 declare compact_insert_impl_def[llvm_inline] renamed_edge_impl_def[llvm_inline]
   compact_one_impl_def[llvm_inline] compact_edges_impl_def[llvm_inline] prepare_graph_def[llvm_inline]
 
-export_llvm make_sparse_index is "albf_sparse_index"
-  sparse_row_into is "albf_sparse_row"
-  make_vertices is "albf_dfs_vertices"
-  vertex_slot_impl is "albf_vertex_slot"
-  dfs_into is "albf_dfs_traverse"
-  prepare_dfs_into is "albf_prepare_dfs"
-  prepare_graph_into is "albf_prepare_graph" file "../generated/albf_sparse_index.ll"
+export_llvm make_sparse_index is "mikan_sparse_index"
+  sparse_row_into is "mikan_sparse_row"
+  make_vertices is "mikan_dfs_vertices"
+  vertex_slot_impl is "mikan_vertex_slot"
+  dfs_into is "mikan_dfs_traverse"
+  prepare_dfs_into is "mikan_prepare_dfs"
+  prepare_graph_into is "mikan_prepare_graph" file "../generated/mikan_sparse_index.ll"
 
 end

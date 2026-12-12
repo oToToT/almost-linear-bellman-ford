@@ -1,6 +1,6 @@
-chapter ALBF
+chapter Mikan
 
-session ALBF_Spec in spec = HOL +
+session Mikan_Spec in spec = HOL +
   description "
     The trusted contract: single-source shortest paths with signed 64-bit weights.
     It is checked against plain HOL so a reader can audit it without the framework.
@@ -8,14 +8,14 @@ session ALBF_Spec in spec = HOL +
   theories
     SSSP_Spec
 
-session ALBF_Math in math = HOL +
+session Mikan_Math in math = HOL +
   description "
     Correctness of the dense and sparse algorithms from the input edge list,
     ball-search budgets and cost aggregation across all scaling rounds.
   "
   sessions
     "HOL-Library"
-    ALBF_Spec
+    Mikan_Spec
   theories
     Recursion_Cost
     Correctness
@@ -52,7 +52,7 @@ session ALBF_Math in math = HOL +
     DFS_Work
     DFS_Frames
 
-session ALBF_Verified in thys = Isabelle_LLVM_Time +
+session Mikan_Verified in thys = Isabelle_LLVM_Time +
   description "
     Implementations refined down to LLVM with Isabelle-LLVM with Time. Each export
     comes with a Hoare triple over the LLVM semantics whose precondition pays for
@@ -60,8 +60,8 @@ session ALBF_Verified in thys = Isabelle_LLVM_Time +
   "
   options [browser_info = false]
   sessions
-    ALBF_Spec
-    ALBF_Math
+    Mikan_Spec
+    Mikan_Math
   theories
     Bit_Length
     NREST_Loops
@@ -101,29 +101,29 @@ session ALBF_Verified in thys = Isabelle_LLVM_Time +
     DFS_Prepare
     Compact_Edges
 
-session ALBF_Solver in solver = ALBF_Verified +
+session Mikan_Solver in solver = Mikan_Verified +
   description "
     The whole solver refined to LLVM: the split of a piece, the recursive potential, the
     scaling loop and the final Dijkstra, with their costs in time credits.
   "
   options [browser_info = false, timeout = 30000]
   sessions
-    ALBF_Spec
-    ALBF_Math
+    Mikan_Spec
+    Mikan_Math
   theories
     Split_Prog
     Potential_Prog
 
-session ALBF_Top in top = ALBF_Solver +
+session Mikan_Top in top = Mikan_Solver +
   description "
     The scaling loop, the solver on the compact graph, the public entry with its
     almost-linear bound, the dense output, and the inlining setup for the export.
   "
   options [browser_info = false, timeout = 30000]
   sessions
-    ALBF_Spec
-    ALBF_Math
-    ALBF_Verified
+    Mikan_Spec
+    Mikan_Math
+    Mikan_Verified
   theories
     Scaling_Prog
     Solver_Prog
@@ -131,69 +131,69 @@ session ALBF_Top in top = ALBF_Solver +
     Dense_Out
     Solver_Export
 
-session ALBF_Entry in entry = ALBF_Top +
+session Mikan_Entry in entry = Mikan_Top +
   description "
     The checked entry points: input validation, the dense probe and fill around the solver,
     and their LLVM export.
   "
   options [browser_info = false, timeout = 30000]
   sessions
-    ALBF_Spec
-    ALBF_Math
-    ALBF_Verified
-    ALBF_Residue_LLVM
+    Mikan_Spec
+    Mikan_Math
+    Mikan_Verified
+    Mikan_Residue_LLVM
   theories
     Hinted_Entry
 
-session ALBF_Staged in staged = ALBF_Verified +
+session Mikan_Staged in staged = Mikan_Verified +
   description "
     Width-sensitive reconstruction with the generated merge, and the budget
     for ball searches and restarts in a staged decomposition.
   "
   options [browser_info = false]
-  sessions ALBF_Math
+  sessions Mikan_Math
   theories Shell_Limit Staged_Merge Ordered_Cuts Peeling Peel_Padding Stage_Radii Residual Radix_Search Ball_Queue Staged_LLVM
 
-session ALBF_Residue in residue = ALBF_Math +
+session Mikan_Residue in residue = Mikan_Math +
   description "Streamed dyadic certificates, concrete shortened corrections and signed heap recovery from public edge lists."
-  sessions ALBF_Spec "HOL-Library"
+  sessions Mikan_Spec "HOL-Library"
   theories Residue_Code
-  export_files (in "../generated") [2] "ALBF_Residue.Residue_Code:code/residue_sssp.ML"
+  export_files (in "../generated") [2] "Mikan_Residue.Residue_Code:code/residue_sssp.ML"
 
-session ALBF_Residue_LLVM in residue_llvm = ALBF_Verified +
+session Mikan_Residue_LLVM in residue_llvm = Mikan_Verified +
   description "The generated final heap and masked signed recovery for certified endpoint residues."
   options [browser_info = false]
-  sessions ALBF_Residue ALBF_Math ALBF_Spec
+  sessions Mikan_Residue Mikan_Math Mikan_Spec
   theories Residue_Recovery Proposed_Order
 
-session ALBF_Adaptive in adaptive = ALBF_Staged +
+session Mikan_Adaptive in adaptive = Mikan_Staged +
   description "Public unbounded staged SSSP, reconstruction from computed restarts and aggregate stage charges."
   options [browser_info = false]
-  sessions ALBF_Math ALBF_Residue
+  sessions Mikan_Math Mikan_Residue
   theories Staged_Code
-  export_files (in "../generated") [2] "ALBF_Adaptive.Staged_Code:code/staged_sssp.ML"
+  export_files (in "../generated") [2] "Mikan_Adaptive.Staged_Code:code/staged_sssp.ML"
 
-session ALBF_Band in band = ALBF_Adaptive +
+session Mikan_Band in band = Mikan_Adaptive +
   description "Band splits, budgeted band searches, two-level merging, the bill of one scale and the public band SSSP solver."
   options [browser_info = false]
-  sessions ALBF_Math ALBF_Staged
+  sessions Mikan_Math Mikan_Staged
   theories Band_Merge_Work Band_Split Band_Budget Band_Cursor Band_Rows Band_Bill Band_Public Band_Cost Band_Code
-  export_files (in "../generated") [2] "ALBF_Band.Band_Code:code/band_sssp.ML"
+  export_files (in "../generated") [2] "Mikan_Band.Band_Code:code/band_sssp.ML"
 
-session ALBF_RAM in ram = ALBF_Band +
+session Mikan_RAM in ram = Mikan_Band +
   description "Step-counted implementations over a unit-cost RAM: the band solver from the raw edge list, with its composed step bound, a polynomial bound on every value it stores, and audits that its steps are flat and its lists used in place."
   options [browser_info = false]
-  sessions ALBF_Math ALBF_Staged "HOL-Data_Structures"
+  sessions Mikan_Math Mikan_Staged "HOL-Data_Structures"
   theories Tick Radix_RAM Radix_Keys Search_RAM Read_RAM Reader_RAM Trial_RAM Collect_RAM Heavy_RAM Shape_RAM Merge_RAM Exec_RAM Band_RAM Scale_RAM Finish_RAM Core_RAM Front_RAM Public_RAM
     Search_Mag Reader_Mag Trial_Mag Collect_Mag Heavy_Mag Merge_Mag Shape_Mag Exec_Mag Band_Mag Scale_Mag Finish_Mag Core_Mag Front_Mag Public_Mag Public_Rate Audit Flat_Steps
 
-session ALBF_RAM_LLVM in ram_llvm = ALBF_RAM +
+session Mikan_RAM_LLVM in ram_llvm = Mikan_RAM +
   description "The RAM programs refined to Isabelle-LLVM with Time at every word size: a counted program and an LLVM program are related when the LLVM program returns its value within its step count times a fixed cost vector. So far: the loop and list rules, growable arrays, the final Dijkstra pass, the radix queue, the ball search, the search reader, the trial of a center, the collection over the centers, the heavy node, the Shape layout, the Merge pass, the Exec trial, restriction, and combine passes, and the recursive Band solver."
   options [browser_info = false]
-  sessions ALBF_Verified
+  sessions Mikan_Verified
   theories Sim Sim_Loops Sim_Lists Dyn Heap_W Dijkstra_W Finish_W Radix_W Search_W Reader_W Trial_W Collect_W Heavy_W Shape_W Merge_W Exec_W Band_W
 
-session ALBF_MIKAN_LLVM in mikan_llvm = ALBF_RAM_LLVM +
+session Mikan_MIKAN_LLVM in mikan_llvm = Mikan_RAM_LLVM +
   description "The concrete public Band solver refined end to end to Isabelle-LLVM with Time, including a 1024-bit instance for 64-bit inputs."
   options [browser_info = false]
   theories Mikan_W Mikan_Alloc_Width

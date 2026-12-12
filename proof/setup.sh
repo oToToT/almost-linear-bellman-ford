@@ -103,9 +103,9 @@ ISABELLE_TMP_PREFIX="\$TMPDIR/isabelle"
 # and TMPDIR, and registers each JVM under the system temp directory. Keep all
 # of that inside the repository. Scala tools such as build read only the
 # TOOL options; other Java programs read only the SYSTEM options.
-albf_java_options="-Duser.home=\$USER_HOME -Djava.io.tmpdir=\$TMPDIR -XX:-UsePerfData"
-ISABELLE_JAVA_SYSTEM_OPTIONS="\$ISABELLE_JAVA_SYSTEM_OPTIONS \$albf_java_options"
-ISABELLE_TOOL_JAVA_OPTIONS="\$ISABELLE_TOOL_JAVA_OPTIONS \$albf_java_options"
+mikan_java_options="-Duser.home=\$USER_HOME -Djava.io.tmpdir=\$TMPDIR -XX:-UsePerfData"
+ISABELLE_JAVA_SYSTEM_OPTIONS="\$ISABELLE_JAVA_SYSTEM_OPTIONS \$mikan_java_options"
+ISABELLE_TOOL_JAVA_OPTIONS="\$ISABELLE_TOOL_JAVA_OPTIONS \$mikan_java_options"
 EOF
 
 echo "==> Check"

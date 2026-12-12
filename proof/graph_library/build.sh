@@ -7,8 +7,8 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 tools="$root/.tools"
 isabelle="$tools/Isabelle2025-2.app/bin/isabelle"
-jobs=${ALBF_ISABELLE_JOBS:-2}
-threads=${ALBF_ISABELLE_THREADS:-4}
+jobs=${Mikan_ISABELLE_JOBS:-2}
+threads=${Mikan_ISABELLE_THREADS:-4}
 
 if [ ! -x "$isabelle" ]; then
   echo "Isabelle2025-2 is not installed. Run proof/graph_library/setup.sh first." >&2
@@ -22,4 +22,4 @@ exec "$isabelle" build -b -v -j "$jobs" -o threads="$threads" \
   -d "$tools/afp-2025-2/thys" \
   -d "$tools/graph-library" \
   -d "$root/proof/graph_library" \
-  ALBF_Graph_Library
+  Mikan_Graph_Library

@@ -1,6 +1,6 @@
 section \<open>The final Dijkstra at any word size\<close>
 theory Dijkstra_W
-  imports Heap_W ALBF_Verified.Dijkstra ALBF_RAM.Finish_Mag
+  imports Heap_W Mikan_Verified.Dijkstra Mikan_RAM.Finish_Mag
 begin
 
 text \<open>\<open>Dijkstra\<close> on \<open>'l\<close>-bit words. The arithmetic is safe when the reduced lengths and the

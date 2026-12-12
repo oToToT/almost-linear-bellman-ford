@@ -1,6 +1,6 @@
 section \<open>The bill of the band solver over its scaling loop\<close>
 theory Band_Cost
-  imports Band_Bill Band_Public "ALBF_Adaptive.Staged_Cost"
+  imports Band_Bill Band_Public "Mikan_Adaptive.Staged_Cost"
 begin
 
 text \<open>The public band solver runs the shared scaling loop with the band oracle. Each correction

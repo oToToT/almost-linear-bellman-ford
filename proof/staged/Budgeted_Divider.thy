@@ -1,5 +1,5 @@
 section \<open>Using budgeted CSR trials in the residual divider\<close>
-theory Budgeted_Divider imports Center_Doubling Residual_Price "ALBF_Math.Split_Budget" begin
+theory Budgeted_Divider imports Center_Doubling Residual_Price "Mikan_Math.Split_Budget" begin
 
 fun decode_trial where
   "decode_trial ps Heavy=Large_Ball"

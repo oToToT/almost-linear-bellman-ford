@@ -1,7 +1,7 @@
 section \<open>LLVM refinement of the Band recursion\<close>
 
 theory Band_W
-  imports Exec_W ALBF_RAM.Band_Mag ALBF_Verified.Credits
+  imports Exec_W Mikan_RAM.Band_Mag Mikan_Verified.Credits
 begin
 
 subsection \<open>Marking the free outer targets\<close>

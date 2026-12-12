@@ -1,5 +1,5 @@
 section \<open>Linear scanning of stored records at a peeling stage\<close>
-theory Peel_Cursor imports Restart_Driver "ALBF_Verified.Shell_Cursor" begin
+theory Peel_Cursor imports Restart_Driver "Mikan_Verified.Shell_Cursor" begin
 
 text \<open>One failed thin-shell test must consume at least one new record.
   Thus even if L greatly exceeds the size of the current piece, at most

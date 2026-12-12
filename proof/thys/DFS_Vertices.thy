@@ -1,6 +1,6 @@
 section \<open>Compact workspace addresses for DFS on original vertex IDs\<close>
 theory DFS_Vertices
-  imports Sparse_Row_Search "ALBF_Math.DFS_Frames"
+  imports Sparse_Row_Search "Mikan_Math.DFS_Frames"
 begin
 
 abbreviation "arc_head e \<equiv> fst (snd e)"

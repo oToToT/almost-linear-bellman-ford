@@ -1,6 +1,6 @@
 section \<open>Shell tests on blocks\<close>
 theory Band_Search
-  imports "ALBF_Math.Shell_Model"
+  imports "Mikan_Math.Shell_Model"
 begin
 
 text \<open>

@@ -8,7 +8,7 @@ declare void @isabelle_llvm_free(i8*)
 declare i8* @isabelle_llvm_calloc(i64, i64)
 
 
-define void @albf_light_trial(i64 %n, i64* %st, i64* %to, i64* %eid, i64* %cst, i64* %mass, i64 %d, i64 %e, i64* %mem, i64 %rid, i64* %ban, i64 %ex, i64 %c, i64 %b, i64* %lab, i64* %seen, i64 %S, i64 %L, i64 %T, { i64*, { i64*, { i64, { i64*, { i64, { i64, { i64, i64 } } } } } } }* %out) {
+define void @mikan_light_trial(i64 %n, i64* %st, i64* %to, i64* %eid, i64* %cst, i64* %mass, i64 %d, i64 %e, i64* %mem, i64 %rid, i64* %ban, i64 %ex, i64 %c, i64 %b, i64* %lab, i64* %seen, i64 %S, i64 %L, i64 %T, { i64*, { i64*, { i64, { i64*, { i64, { i64, { i64, i64 } } } } } } }* %out) {
 
   start:
     %xa = udiv i64 %d, 64

@@ -18,38 +18,38 @@
 #include "verified_index_abi.hpp"
 
 extern "C" {
-#include "albf_bits.h"
-#include "albf_bucket_closure.h"
-#include "albf_heavy_shell.h"
-#include "albf_light_trial.h"
-#include "albf_merge_cursor.h"
-#include "albf_region_scan.h"
-#include "albf_rows.h"
+#include "mikan_bits.h"
+#include "mikan_bucket_closure.h"
+#include "mikan_heavy_shell.h"
+#include "mikan_light_trial.h"
+#include "mikan_merge_cursor.h"
+#include "mikan_region_scan.h"
+#include "mikan_rows.h"
 
 // thys/Ordered_Scan.thy exports this without a header: its result holds a
 // 128-bit array. LLVM returns { i128*, i1 }, which matches this struct.
-struct albf_scan_result {
+struct mikan_scan_result {
   __int128 *labels;
   bool ok;
 };
-albf_scan_result Ordered_Scan_scan_impl(int64_t n, int64_t *st, int64_t *to, int64_t *w,
+mikan_scan_result Ordered_Scan_scan_impl(int64_t n, int64_t *st, int64_t *to, int64_t *w,
                                          int64_t *order);
 
 // An LLVM i256 in memory: 32 bytes, least significant limb first.
-struct alignas(16) albf_i256 {
+struct alignas(16) mikan_i256 {
   std::uint64_t limb[4];
 };
 
 // thys/Dijkstra.thy, also without a header: LLVM returns { i256*, i1* }.
-struct albf_dijkstra_result {
-  albf_i256 *labels;
+struct mikan_dijkstra_result {
+  mikan_i256 *labels;
   bool *reached;
 };
-albf_dijkstra_result Dijkstra_dijkstra_impl(int64_t n, int64_t *st, int64_t *to, albf_i256 *sc,
-                                            albf_i256 *pr);
+mikan_dijkstra_result Dijkstra_dijkstra_impl(int64_t n, int64_t *st, int64_t *to, mikan_i256 *sc,
+                                            mikan_i256 *pr);
 
 // Split_Ball.split_ball_into stores the result in caller-owned memory.
-struct albf_ball_result {
+struct mikan_ball_result {
   int64_t *labels;
   int64_t *seen;
   int64_t epoch;
@@ -59,10 +59,10 @@ struct albf_ball_result {
   bool stopped;
   int64_t stopping_key;
 };
-void albf_ball(int64_t n, int64_t *st, int64_t *to, int64_t *eid, int64_t *cost, int64_t *mass,
+void mikan_ball(int64_t n, int64_t *st, int64_t *to, int64_t *eid, int64_t *cost, int64_t *mass,
                int64_t cap, int64_t epoch, int64_t *member, int64_t region, int64_t *banned,
                int64_t excluded, int64_t center, int64_t budget, int64_t *labels, int64_t *seen,
-               albf_ball_result *out);
+               mikan_ball_result *out);
 }
 
 namespace {
@@ -75,8 +75,8 @@ void test_dense_probe() {
   using Labels = std::vector<std::optional<int64_t>>;
   const auto run = [](int64_t n, int64_t source, const std::vector<mikan::Edge> &edges,
                       const std::optional<Labels> &expected) {
-    albf_probe_result r{};
-    albf_dense_probe(n, edges.size(), source, edges.data(), &r);
+    mikan_probe_result r{};
+    mikan_dense_probe(n, edges.size(), source, edges.data(), &r);
     check(r.solved == expected.has_value(), "dense probe acceptance differs");
     if (expected) {
       check(expected->size() == static_cast<std::size_t>(n), "dense probe fixture length differs");
@@ -111,10 +111,10 @@ void test_sparse_index() {
     std::vector<mikan::Edge> edges;
     for (std::size_t i = 0; i < count; ++i)
       edges.push_back({vertices[random() % vertices.size()], random(), static_cast<int64_t>(i)});
-    auto *index = albf_sparse_index(edges.data(), count);
+    auto *index = mikan_sparse_index(edges.data(), count);
     const auto check_row = [&](uint64_t vertex) {
-      albf_row_range range{};
-      albf_sparse_row(index, count, vertex, &range);
+      mikan_row_range range{};
+      mikan_sparse_row(index, count, vertex, &range);
       int64_t before = 0;
       std::vector<std::size_t> expected;
       for (std::size_t i = 0; i < count; ++i) {
@@ -149,11 +149,11 @@ void test_dfs_vertices() {
         expected.push_back(head);
       }
       std::sort(expected.begin(), expected.end());
-      auto *directory = albf_dfs_vertices(edges.data(), count, source);
+      auto *directory = mikan_dfs_vertices(edges.data(), count, source);
       check(std::equal(expected.begin(), expected.end(), directory), "DFS vertex directory differs");
       const auto check_slot = [&](uint64_t vertex) {
         const auto slot = std::lower_bound(expected.begin(), expected.end(), vertex) - expected.begin();
-        check(albf_vertex_slot(directory, expected.size(), vertex) == slot, "DFS vertex slot differs");
+        check(mikan_vertex_slot(directory, expected.size(), vertex) == slot, "DFS vertex slot differs");
       };
       for (auto vertex : expected) check_slot(vertex);
       check_slot(1);
@@ -166,10 +166,10 @@ void test_dfs_vertices() {
 void check_traversal(const std::vector<mikan::Edge>& edges, uint64_t source,
                      const std::vector<uint64_t>& discovery, const std::vector<uint64_t>& finish) {
   const auto m = static_cast<int64_t>(edges.size());
-  albf_prepared_graph graph{};
-  albf_prepare_graph(edges.data(), m, source, &graph);
-  albf_prepared_dfs standalone{};
-  albf_prepare_dfs(edges.data(), m, source, &standalone);
+  mikan_prepared_graph graph{};
+  mikan_prepare_graph(edges.data(), m, source, &graph);
+  mikan_prepared_dfs standalone{};
+  mikan_prepare_dfs(edges.data(), m, source, &standalone);
   std::vector<IndexKey> keys;
   for (std::size_t i = 0; i < edges.size(); ++i)
     keys.push_back((IndexKey{edges[i].from} << 64) + i);
@@ -261,7 +261,7 @@ unsigned bits(std::uint64_t x) {
 
 void test_bits() {
   const auto agree = [](std::uint64_t x) {
-    check(albf_bits(x) == bits(x), "albf_bits disagrees with bits");
+    check(mikan_bits(x) == bits(x), "mikan_bits disagrees with bits");
   };
   agree(0);
   agree(UINT64_MAX);
@@ -356,21 +356,21 @@ void test_scan() {
   check(passed > 100, "too few accepted scans to be a meaningful test");
 }
 
-// Two's complement arithmetic on albf_i256, as Wide in src/mikan.cpp.
-albf_i256 i256(int64_t x) {
+// Two's complement arithmetic on mikan_i256, as Wide in src/mikan.cpp.
+mikan_i256 i256(int64_t x) {
   const std::uint64_t fill = x < 0 ? UINT64_MAX : 0;
   return {{static_cast<std::uint64_t>(x), fill, fill, fill}};
 }
-bool operator==(const albf_i256 &a, const albf_i256 &b) {
+bool operator==(const mikan_i256 &a, const mikan_i256 &b) {
   return std::equal(a.limb, a.limb + 4, b.limb);
 }
-bool operator<(const albf_i256 &a, const albf_i256 &b) {
+bool operator<(const mikan_i256 &a, const mikan_i256 &b) {
   const bool na = a.limb[3] >> 63, nb = b.limb[3] >> 63;
   if (na != nb) return na;
   return std::lexicographical_compare(std::rbegin(a.limb), std::rend(a.limb), std::rbegin(b.limb),
                                       std::rend(b.limb));
 }
-albf_i256 operator+(albf_i256 a, const albf_i256 &b) {
+mikan_i256 operator+(mikan_i256 a, const mikan_i256 &b) {
   std::uint64_t carry = 0;
   for (int i = 0; i < 4; ++i) {
     const auto sum = a.limb[i] + b.limb[i];
@@ -380,14 +380,14 @@ albf_i256 operator+(albf_i256 a, const albf_i256 &b) {
   }
   return a;
 }
-albf_i256 operator-(const albf_i256 &a, albf_i256 b) {
+mikan_i256 operator-(const mikan_i256 &a, mikan_i256 b) {
   for (auto &word : b.limb) word = ~word;
   return a + b + i256(1);
 }
 
 // A non-negative value below 2^bits.
-albf_i256 random_bits(std::mt19937_64 &random, unsigned bits) {
-  albf_i256 x{};
+mikan_i256 random_bits(std::mt19937_64 &random, unsigned bits) {
+  mikan_i256 x{};
   for (unsigned i = 0; i < 4; ++i) {
     const unsigned low = 64 * i;
     if (bits > low) x.limb[i] = bits - low >= 64 ? random() : random() & ((UINT64_C(1) << (bits - low)) - 1);
@@ -398,16 +398,16 @@ albf_i256 random_bits(std::mt19937_64 &random, unsigned bits) {
 // The final Dijkstra of src/mikan.cpp (lines 518-539) on the reduced lengths
 // sc[e] + 2 + pr[u] - pr[v], which Dijkstra_Model.dpre requires to be non-negative.
 struct DijkstraResult {
-  std::vector<albf_i256> labels;
+  std::vector<mikan_i256> labels;
   std::vector<bool> reached;
 };
 
 DijkstraResult dijkstra_reference(const std::vector<int64_t> &st, const std::vector<int64_t> &to,
-                                  const std::vector<albf_i256> &sc,
-                                  const std::vector<albf_i256> &pr) {
+                                  const std::vector<mikan_i256> &sc,
+                                  const std::vector<mikan_i256> &pr) {
   const std::size_t n = st.size() - 1;
-  DijkstraResult r{std::vector<albf_i256>(n, i256(0)), std::vector<bool>(n)};
-  using Entry = std::pair<albf_i256, std::size_t>;
+  DijkstraResult r{std::vector<mikan_i256>(n, i256(0)), std::vector<bool>(n)};
+  using Entry = std::pair<mikan_i256, std::size_t>;
   const auto later = [](const Entry &a, const Entry &b) { return b.first < a.first; };
   std::priority_queue<Entry, std::vector<Entry>, decltype(later)> heap(later);
   r.reached[0] = true;
@@ -418,7 +418,7 @@ DijkstraResult dijkstra_reference(const std::vector<int64_t> &st, const std::vec
     if (!(key == r.labels[u])) continue;
     for (auto e = st[u]; e < st[u + 1]; ++e) {
       const auto v = static_cast<std::size_t>(to[e]);
-      const albf_i256 next = key + (sc[e] + i256(2) + pr[u] - pr[v]);
+      const mikan_i256 next = key + (sc[e] + i256(2) + pr[u] - pr[v]);
       if (!r.reached[v] || next < r.labels[v]) {
         r.reached[v] = true;
         r.labels[v] = next;
@@ -437,8 +437,8 @@ void test_dijkstra() {
     const bool huge = round % 2 == 0;
     // Prices share one large offset; their differences stay small enough that
     // some scaled weight within 2^128 makes every reduced length non-negative.
-    const albf_i256 base = huge ? random_bits(random, 249) - random_bits(random, 249) : i256(0);
-    std::vector<albf_i256> pr(n), sc;
+    const mikan_i256 base = huge ? random_bits(random, 249) - random_bits(random, 249) : i256(0);
+    std::vector<mikan_i256> pr(n), sc;
     for (auto &p : pr)
       p = base + (huge ? random_bits(random, 100) : i256(static_cast<int64_t>(random() % 50)));
     std::vector<int64_t> st{0}, to;
@@ -447,7 +447,7 @@ void test_dijkstra() {
       for (std::uint64_t k = 0; k < degree; ++k) {
         const auto v = random() % n;
         to.push_back(static_cast<int64_t>(v));
-        const albf_i256 low = pr[v] - pr[u] - i256(2);
+        const mikan_i256 low = pr[v] - pr[u] - i256(2);
         sc.push_back(low + (huge ? random_bits(random, 120) : i256(static_cast<int64_t>(random() % 4))));
       }
       st.push_back(static_cast<int64_t>(to.size()));
@@ -469,7 +469,7 @@ void test_dijkstra() {
 }
 
 void check_rows(int64_t n, const std::vector<int64_t>& keys, const std::vector<int64_t>& values,
-                albf_row_result result) {
+                mikan_row_result result) {
   std::vector<int64_t> expected_ids(keys.size());
   std::iota(expected_ids.begin(), expected_ids.end(), 0);
   std::stable_sort(expected_ids.begin(), expected_ids.end(), [&](int64_t a, int64_t b) {
@@ -485,13 +485,13 @@ void check_rows(int64_t n, const std::vector<int64_t>& keys, const std::vector<i
   }
 }
 
-void free_rows(albf_row_result result) {
+void free_rows(mikan_row_result result) {
   std::free(result.offsets);
   std::free(result.entries.ids);
   std::free(result.entries.values);
 }
 
-void free_copy_result(albf_copy_result result) {
+void free_copy_result(mikan_copy_result result) {
   std::free(result.output.data.copies.parents);
   std::free(result.output.data.copies.offsets);
   free_rows(result.output.data.rows);
@@ -499,23 +499,23 @@ void free_copy_result(albf_copy_result result) {
 
 struct PackedLinks {
   std::vector<int64_t> starts;
-  std::vector<albf_bucket_arc> arcs;
+  std::vector<mikan_bucket_arc> arcs;
 };
 
-albf_owned_region_edge* owned_region_edges(const std::vector<albf_physical_arc>& edges) {
+mikan_owned_region_edge* owned_region_edges(const std::vector<mikan_physical_arc>& edges) {
   if (edges.empty()) return nullptr;
-  auto *owned = static_cast<albf_owned_region_edge*>(std::malloc(edges.size() * sizeof(albf_owned_region_edge)));
+  auto *owned = static_cast<mikan_owned_region_edge*>(std::malloc(edges.size() * sizeof(mikan_owned_region_edge)));
   check(owned != nullptr, "region edge allocation failed");
   for (size_t i = 0; i < edges.size(); ++i)
     owned[i] = {edges[i].tail, {edges[i].edge.head, edges[i].edge.cost_plus_two}};
   return owned;
 }
 
-PackedLinks check_copy_edges(const albf_copy_result& prepared, std::vector<albf_physical_arc>& edges) {
+PackedLinks check_copy_edges(const mikan_copy_result& prepared, std::vector<mikan_physical_arc>& edges) {
   const auto& rows = prepared.output.data.rows;
   const auto k = prepared.output.sizes.count;
   auto *offsets = prepared.output.data.copies.offsets;
-  std::vector<std::vector<albf_bucket_arc>> expected(k);
+  std::vector<std::vector<mikan_bucket_arc>> expected(k);
   for (const auto& edge : edges) {
     const auto u = edge.tail, v = edge.edge.head;
     for (auto p = rows.offsets[u]; p < rows.offsets[u + 1]; ++p) {
@@ -530,16 +530,16 @@ PackedLinks check_copy_edges(const albf_copy_result& prepared, std::vector<albf_
   }
 
   std::vector<int64_t> cuts(k), positions(k);
-  auto pass = [&](auto kernel, albf_bucket_arc *links) {
+  auto pass = [&](auto kernel, mikan_bucket_arc *links) {
     for (size_t i = 0; i < edges.size(); ++i) {
-      albf_link_buffers out{};
+      mikan_link_buffers out{};
       kernel(rows.offsets, rows.entries.ids, rows.entries.values, offsets, edges.data(), i,
              cuts.data(), positions.data(), links, &out);
       check(out.cuts == cuts.data() && out.buffers.positions == positions.data() &&
             out.buffers.links == links, "copy edge buffer ownership changed");
     }
   };
-  pass(albf_count_copy_edge, nullptr);
+  pass(mikan_count_copy_edge, nullptr);
   PackedLinks graph;
   graph.starts.push_back(0);
   for (int64_t c = 0; c < k; ++c) {
@@ -548,9 +548,9 @@ PackedLinks check_copy_edges(const albf_copy_result& prepared, std::vector<albf_
     positions[c] = graph.starts[c];
   }
   graph.arcs.resize(graph.starts.back());
-  pass(albf_write_copy_edge, graph.arcs.data());
-  albf_packed_links packed{};
-  albf_pack_links(rows.offsets, rows.entries.ids, rows.entries.values, offsets, edges.data(),
+  pass(mikan_write_copy_edge, graph.arcs.data());
+  mikan_packed_links packed{};
+  mikan_pack_links(rows.offsets, rows.entries.ids, rows.entries.values, offsets, edges.data(),
                   k, edges.size(), &packed);
   check(std::equal(graph.starts.begin(), graph.starts.end(), packed.starts), "packed copy row offsets differ");
   for (int64_t c = 0; c < k; ++c) {
@@ -578,7 +578,7 @@ void test_child_copies() {
     }
     const int64_t m = n < 2 ? 0 : 1 + rng() % 18;
     std::vector<std::vector<int64_t>> child_vertices(m), levels(m);
-    std::vector<albf_solved_child> children;
+    std::vector<mikan_solved_child> children;
     std::vector<int64_t> parents, colours, offsets;
     int64_t shift = 0;
     for (int64_t j = 0; j < m; ++j) {
@@ -597,8 +597,8 @@ void test_child_copies() {
       children.push_back({{len, zero}, {child_vertices[j].data(), levels[j].data()}});
     }
     const auto original_children = children;
-    albf_copy_result result{};
-    albf_prepare_copies(children.data(), index.data(), n, m, &result);
+    mikan_copy_result result{};
+    mikan_prepare_copies(children.data(), index.data(), n, m, &result);
     check(result.children == children.data(), "child directory pointer changed");
     for (int64_t j = 0; j < m; ++j) {
       const auto& before = original_children[j];
@@ -613,7 +613,7 @@ void test_child_copies() {
     check(std::equal(parents.begin(), parents.end(), out.data.copies.parents) &&
           std::equal(offsets.begin(), offsets.end(), out.data.copies.offsets), "wrong parent or copy offset");
     check_rows(n, parents, colours, out.data.rows);
-    std::vector<albf_physical_arc> edges;
+    std::vector<mikan_physical_arc> edges;
     for (int64_t u = 0; u < n; ++u) {
       edges.push_back({u, {u, INT64_MAX}});
       for (int64_t v = 0; v < n; ++v) {
@@ -621,8 +621,8 @@ void test_child_copies() {
       }
     }
     check_copy_edges(result, edges);
-    albf_child_merge_result merged{};
-    albf_merge_children(children.data(), index.data(), n, m, owned_region_edges(edges),
+    mikan_child_merge_result merged{};
+    mikan_merge_children(children.data(), index.data(), n, m, owned_region_edges(edges),
                         edges.size(), n, &merged);
     check(merged.children == children.data() && merged.output.answer.success &&
           merged.output.zero_level == out.sizes.buckets - 1, "wrong combined positive merge status");
@@ -636,8 +636,8 @@ void test_child_copies() {
 void test_heavy_shell() {
   auto compare = [](std::vector<int64_t> keys, std::vector<int64_t> vertices, std::vector<int64_t> mass,
                     int64_t q, int64_t d, int64_t h, int64_t total) {
-    albf_heavy_shell_result result{};
-    albf_heavy_shell(keys.data(), vertices.data(), mass.data(), q, d, h, total, &result);
+    mikan_heavy_shell_result result{};
+    mikan_heavy_shell(keys.data(), vertices.data(), mass.data(), q, d, h, total, &result);
     const auto end = keys.begin() + q;
     auto core = std::upper_bound(keys.begin(), end, d / 64) - keys.begin();
     for (int64_t j = 1; j <= h; ++j) {
@@ -716,8 +716,8 @@ void test_region_scan() {
         if (status == 2 && (n <= 16 || d < 2)) status = 0;
         auto expected_index = workspace;
         for (int64_t u = 0; u < n; ++u) expected_index[vertices[u]] = u;
-        albf_region_scan_result result{};
-        albf_region_scan(vertices.data(), n, workspace.data(), starts.data(), heads.data(), ids.data(),
+        mikan_region_scan_result result{};
+        mikan_region_scan(vertices.data(), n, workspace.data(), starts.data(), heads.data(), ids.data(),
                          costs.data(), d, &result);
         check(result.index == workspace.data() && workspace == expected_index, "wrong preliminary scan index");
         check(result.output.zero_level == 2 * n && result.output.answer.status == status, "wrong preliminary scan decision");
@@ -739,9 +739,9 @@ void test_region_merge() {
   int64_t starts[]{0, 1, 3, 3, 5, 8}, heads[]{0, 0, 3, 2, 3, 2, 1, 3};
   int64_t ids[]{6, 1, 7, 0, 2, 5, 4, 3}, costs[]{-2, -2, 0, INT64_MAX - 2, -1, -2, -1, -1};
   int64_t left[]{4, 1}, right[]{1, 3}, left_levels[]{8, 7}, right_levels[]{13, 12};
-  albf_solved_child children[]{{{2, 8}, {left, left_levels}}, {{2, 13}, {right, right_levels}}};
-  albf_region_merge_result result{};
-  albf_merge_region(vertices, 3, index, starts, heads, ids, costs, children, 2, 2, &result);
+  mikan_solved_child children[]{{{2, 8}, {left, left_levels}}, {{2, 13}, {right, right_levels}}};
+  mikan_region_merge_result result{};
+  mikan_merge_region(vertices, 3, index, starts, heads, ids, costs, children, 2, 2, &result);
   const int64_t expected_index[]{1, 1, INT64_MAX, 2, 0}, expected_levels[]{18, 17, 16};
   check(result.index == index && std::equal(index, index + 5, expected_index), "wrong region index");
   check(result.merge.children == children && result.merge.output.zero_level == 18 &&
@@ -751,10 +751,10 @@ void test_region_merge() {
   std::free(result.merge.output.answer.levels);
 
   int64_t one[]{0};
-  albf_merge_region(one, 1, index, starts, heads, ids, costs, nullptr, 0, 0, &result);
+  mikan_merge_region(one, 1, index, starts, heads, ids, costs, nullptr, 0, 0, &result);
   check(index[0] == 0 && !result.merge.output.answer.success, "region missed a negative self-loop");
   std::free(result.merge.output.answer.levels);
-  albf_merge_region(nullptr, 0, index, starts, heads, ids, costs, nullptr, 0, 0, &result);
+  mikan_merge_region(nullptr, 0, index, starts, heads, ids, costs, nullptr, 0, 0, &result);
   check(result.index == index && result.merge.output.answer.success && result.merge.output.zero_level == 0,
         "wrong empty region result");
   std::free(result.merge.output.answer.levels);
@@ -770,8 +770,8 @@ void test_row_builders() {
         sources[i] = i % 3 == 0 ? 0 : rng() % n;
         targets[i] = i % 5 == 0 ? sources[i] : rng() % n;
       }
-      albf_adjacency_result graph{};
-      albf_compact_adjacency(n, m, sources.data(), targets.data(), &graph);
+      mikan_adjacency_result graph{};
+      mikan_compact_adjacency(n, m, sources.data(), targets.data(), &graph);
       check_rows(n, sources, targets, graph.forward);
       check_rows(n, targets, sources, graph.reverse);
       free_rows(graph.forward);
@@ -781,11 +781,11 @@ void test_row_builders() {
 
   // Colours arrive in child order. Pack them and pass the returned slices directly to merge.
   std::vector<int64_t> vertices = {1, 2, 2, 1, 2, 1}, colours = {0, 0, 1, 2, 2, 3};
-  albf_row_result copies{};
-  albf_rows(4, vertices.size(), vertices.data(), colours.data(), &copies);
+  mikan_row_result copies{};
+  mikan_rows(4, vertices.size(), vertices.data(), colours.data(), &copies);
   check_rows(4, vertices, colours, copies);
   std::vector<int64_t> cuts(vertices.size());
-  albf_merge_cursor(copies.entries.values, copies.offsets[1], copies.offsets[2],
+  mikan_merge_cursor(copies.entries.values, copies.offsets[1], copies.offsets[2],
                     copies.offsets[2], copies.offsets[3], cuts.data());
   std::vector<int64_t> expected_targets = {1, 4, 4};
   for (size_t i = 0; i < expected_targets.size(); ++i) {
@@ -795,10 +795,10 @@ void test_row_builders() {
   free_rows(copies);
 }
 
-void check_bucket_closure(std::vector<std::vector<albf_bucket_arc>> rows, int64_t buckets,
+void check_bucket_closure(std::vector<std::vector<mikan_bucket_arc>> rows, int64_t buckets,
                           std::vector<int64_t> initial) {
   std::vector<int64_t> offsets{0};
-  std::vector<albf_bucket_arc> arcs;
+  std::vector<mikan_bucket_arc> arcs;
   for (const auto& row : rows) {
     arcs.insert(arcs.end(), row.begin(), row.end());
     offsets.push_back(static_cast<int64_t>(arcs.size()));
@@ -821,7 +821,7 @@ void check_bucket_closure(std::vector<std::vector<albf_bucket_arc>> rows, int64_
   }
   auto *levels = static_cast<int64_t*>(std::calloc(initial.size(), sizeof(int64_t)));
   std::copy(initial.begin(), initial.end(), levels);
-  auto *answer = albf_bucket_closure(offsets.data(), arcs.data(), initial.size(), arcs.size(), buckets, levels);
+  auto *answer = mikan_bucket_closure(offsets.data(), arcs.data(), initial.size(), arcs.size(), buckets, levels);
   check(std::equal(expected.begin(), expected.end(), answer), "Bucket closure differs from multi-source Dijkstra");
   std::free(answer);
 
@@ -835,7 +835,7 @@ void check_bucket_closure(std::vector<std::vector<albf_bucket_arc>> rows, int64_
       shifts[i] = buckets - 1 - initial[i];
       projected[original[i]] = std::min(projected[original[i]], expected[i] + shifts[i]);
     }
-    auto *out = albf_merge_closure(offsets.data(), arcs.data(), original.data(), shifts.data(),
+    auto *out = mikan_merge_closure(offsets.data(), arcs.data(), original.data(), shifts.data(),
                                    initial.size(), arcs.size(), buckets, labels);
     check(std::equal(projected.begin(), projected.end(), out), "Merge closure differs from projected shortest keys");
     std::free(out);
@@ -853,7 +853,7 @@ void test_bucket_closure() {
   for (size_t sample = 0; sample < 100; ++sample) {
     const size_t n = 1 + rng() % 60;
     const int64_t buckets = 1 + rng() % 95;
-    std::vector<std::vector<albf_bucket_arc>> rows(n);
+    std::vector<std::vector<mikan_bucket_arc>> rows(n);
     std::vector<int64_t> levels(n);
     for (size_t v = 0; v < n; ++v) {
       levels[v] = static_cast<int64_t>(rng() % buckets);
@@ -867,21 +867,21 @@ void test_bucket_closure() {
   // Two child copies of each parent, with different offsets. Relative to
   // low = -20, parent labels 0 and -1 start at levels 20 and 19.
   int64_t offsets[]{0, 1, 2, 3, 4}, original[]{0, 1, 0, 1}, shifts[]{2, 1, 5, 3};
-  albf_bucket_arc cycle[]{{1, 0}, {2, 1}, {3, 0}, {0, 0}};
+  mikan_bucket_arc cycle[]{{1, 0}, {2, 1}, {3, 0}, {0, 0}};
   auto *labels = static_cast<int64_t*>(std::malloc(2 * sizeof(int64_t)));
   labels[0] = 20;
   labels[1] = 19;
-  auto *result = albf_merge_closure(offsets, cycle, original, shifts, 4, 4, 21, labels);
+  auto *result = mikan_merge_closure(offsets, cycle, original, shifts, 4, 4, 21, labels);
   check(result[0] == 17 && result[1] == 16, "Merge closure projected the wrong parent labels");
   std::free(result);
 }
 
-void check_prepared_merge(int64_t n, const std::vector<albf_physical_arc>& input,
+void check_prepared_merge(int64_t n, const std::vector<mikan_physical_arc>& input,
                           int64_t cap, bool expect_exhaustion = false) {
   // Each child is a singleton. An edge enters the copy graph when its
   // destination colour is at most its source colour.
   std::vector<int64_t> original(n), shifts(n), starts{0};
-  std::vector<albf_bucket_arc> copies;
+  std::vector<mikan_bucket_arc> copies;
   auto physical = input;
   for (int64_t u = 0; u < n; ++u) {
     original[u] = u;
@@ -909,8 +909,8 @@ void check_prepared_merge(int64_t n, const std::vector<albf_physical_arc>& input
     cycle = pass + 1 == n;
   }
   const int64_t low = -6 * n;
-  albf_merge_result result{};
-  albf_merge_prepared(starts.data(), copies.data(), original.data(), shifts.data(), n,
+  mikan_merge_result result{};
+  mikan_merge_prepared(starts.data(), copies.data(), original.data(), shifts.data(), n,
                       copies.size(), 1 - low, physical.data(), n, physical.size(), cap, &result);
   check(result.success == !(cycle || expect_exhaustion), "wrong prepared merge decision");
   if (result.success) {
@@ -933,31 +933,31 @@ void test_prepared_merge() {
   // Children [0,1] and [1,2] each have potentials [0,-1]. The shared
   // parent has different offsets in its two copies.
   int64_t index[]{0, 1, 2}, left[]{0, 1}, right[]{1, 2}, left_levels[]{8, 7}, right_levels[]{13, 12};
-  albf_solved_child children[]{{{2, 8}, {left, left_levels}}, {{2, 13}, {right, right_levels}}};
-  albf_copy_result result{};
-  albf_prepare_copies(children, index, 3, 2, &result);
-  std::vector<albf_physical_arc> chain{{0, {1, 1}}, {1, {2, 1}}};
+  mikan_solved_child children[]{{{2, 8}, {left, left_levels}}, {{2, 13}, {right, right_levels}}};
+  mikan_copy_result result{};
+  mikan_prepare_copies(children, index, 3, 2, &result);
+  std::vector<mikan_physical_arc> chain{{0, {1, 1}}, {1, {2, 1}}};
   auto links = check_copy_edges(result, chain);
-  albf_merge_result overlap{};
+  mikan_merge_result overlap{};
   auto& data = result.output.data.copies;
-  albf_merge_prepared(links.starts.data(), links.arcs.data(), data.parents, data.offsets,
+  mikan_merge_prepared(links.starts.data(), links.arcs.data(), data.parents, data.offsets,
                       result.output.sizes.count, links.arcs.size(), result.output.sizes.buckets,
                       chain.data(), 3, chain.size(), 2, &overlap);
   check(overlap.success && overlap.levels[0] == 18 && overlap.levels[1] == 17 && overlap.levels[2] == 16,
         "wrong labels after merging overlapping children");
-  albf_child_merge_result combined{};
-  albf_merge_children(children, index, 3, 2, owned_region_edges(chain), chain.size(), 2, &combined);
+  mikan_child_merge_result combined{};
+  mikan_merge_children(children, index, 3, 2, owned_region_edges(chain), chain.size(), 2, &combined);
   check(combined.children == children && combined.output.zero_level == 18 &&
         combined.output.answer.success && std::equal(overlap.levels, overlap.levels + 3, combined.output.answer.levels),
         "combined child merge disagrees with prepared merge");
   check(children[0].buffers.levels == left_levels && children[1].buffers.levels == right_levels &&
         left_levels[1] == 7 && right_levels[1] == 12, "combined merge changed child storage");
   int64_t child_ids[]{0, 1, 2}, outer_index[]{0, 1, 2, 3};
-  albf_solved_child solved{{3, combined.output.zero_level}, {child_ids, combined.output.answer.levels}};
+  mikan_solved_child solved{{3, combined.output.zero_level}, {child_ids, combined.output.answer.levels}};
   auto extended = chain;
   extended.push_back({2, {3, 1}});
-  albf_child_merge_result outer{};
-  albf_merge_children(&solved, outer_index, 4, 1, owned_region_edges(extended), extended.size(), 3, &outer);
+  mikan_child_merge_result outer{};
+  mikan_merge_children(&solved, outer_index, 4, 1, owned_region_edges(extended), extended.size(), 3, &outer);
   check(outer.children == &solved && outer.output.answer.success, "parent could not consume solved child");
   for (int64_t u = 0; u < 4; ++u)
     check(outer.output.answer.levels[u] == outer.output.zero_level - u, "wrong nested parent potential");
@@ -965,10 +965,10 @@ void test_prepared_merge() {
   std::free(combined.output.answer.levels);
   // Empty child directories exercise both empty copy passes. The negative
   // self-loop keeps changing in the physical sweep, which exhausts the bound.
-  albf_merge_children(nullptr, index, 1, 0, owned_region_edges({{0, {0, 1}}}), 1, 0, &combined);
+  mikan_merge_children(nullptr, index, 1, 0, owned_region_edges({{0, {0, 1}}}), 1, 0, &combined);
   check(!combined.output.answer.success, "combined merge failed to detect negative self-loop");
   std::free(combined.output.answer.levels);
-  albf_merge_children(nullptr, nullptr, 0, 0, nullptr, 0, 0, &combined);
+  mikan_merge_children(nullptr, nullptr, 0, 0, nullptr, 0, 0, &combined);
   check(combined.children == nullptr && combined.output.zero_level == 0 && combined.output.answer.success,
         "wrong empty child merge");
   std::free(combined.output.answer.levels);
@@ -977,7 +977,7 @@ void test_prepared_merge() {
   std::mt19937_64 rng(3914);
   for (int i = 0; i < 100; ++i) {
     const int64_t n = 2 + rng() % 12;
-    std::vector<albf_physical_arc> edges;
+    std::vector<mikan_physical_arc> edges;
     for (int64_t u = 0; u < n; ++u) {
       for (int64_t v = 0; v < n; ++v) {
         if (u != v && rng() % 5 == 0)
@@ -998,7 +998,7 @@ void test_merge_cursor() {
           auto *out = static_cast<int64_t *>(std::malloc(colours.size() * sizeof(int64_t)));
           check(out != nullptr, "cursor test allocation failed");
           std::fill_n(out, colours.size(), 99);
-          out = albf_merge_cursor(colours.data(), sa, se, da, de, out);
+          out = mikan_merge_cursor(colours.data(), sa, se, da, de, out);
           for (int64_t i = 0; i < static_cast<int64_t>(colours.size()); ++i) {
             int64_t expected = 99;
             if (sa <= i && i < se) {
@@ -1079,8 +1079,8 @@ void test_light_trial() {
           previous = count;
           previous_mass = volume;
         }
-        albf_light_trial_result result{};
-        albf_light_trial(n, st.data(), to.data(), eid.data(), cost.data(), mass.data(), diameter,
+        mikan_light_trial_result result{};
+        mikan_light_trial(n, st.data(), to.data(), eid.data(), cost.data(), mass.data(), diameter,
                          epoch, member.data(), 8, banned.data(), 7, 0, budget, labels, seen,
                          shells, log_mass, total, &result);
         epoch = epoch == INT64_MAX ? 1 : epoch + 1;
@@ -1135,8 +1135,8 @@ void test_ball() {
     const int64_t old_epoch = rollover ? INT64_MAX : 76;
     const int64_t epoch = rollover ? 1 : 77;
     std::fill_n(seen, 7, rollover ? 1 : 76);
-    albf_ball_result got{};
-    albf_ball(7, st, to, eid, cost, mass, 10, old_epoch, member, 8, banned, 7, 0, budget,
+    mikan_ball_result got{};
+    mikan_ball(7, st, to, eid, cost, mass, 10, old_epoch, member, 8, banned, 7, 0, budget,
               labels, seen, &got);
     check(got.epoch == epoch, "ball epoch differs");
     int64_t count = 0, remaining = budget;

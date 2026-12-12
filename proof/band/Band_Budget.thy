@@ -1,6 +1,6 @@
 section \<open>Budgeted band searches\<close>
 theory Band_Budget
-  imports Band_Split "ALBF_Staged.Budgeted_Divider"
+  imports Band_Split "Mikan_Staged.Budgeted_Divider"
 begin
 
 text \<open>

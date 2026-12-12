@@ -1,5 +1,5 @@
 section \<open>Signed CSR correction instances on growing words\<close>
-theory Word_Row_Data imports Computed_Recursion "ALBF_Residue.Adaptive_Heap" begin
+theory Word_Row_Data imports Computed_Recursion "Mikan_Residue.Adaptive_Heap" begin
 
 definition stage_index where "stage_index L=bits((bits L-1) div 4)-2"
 

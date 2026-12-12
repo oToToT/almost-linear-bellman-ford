@@ -41,6 +41,6 @@ declare gather64_impl_def[llvm_inline] gatherw_impl_def[llvm_inline] Solver_Prog
   compact_impl_def[llvm_inline]
 
 declare split_records_impl_def[llvm_inline] order_impl_def[llvm_inline] sparse_out_impl_def[llvm_inline]
-  albf_solve_impl_def[llvm_inline]
+  mikan_solve_impl_def[llvm_inline]
 
 end

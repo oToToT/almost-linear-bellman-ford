@@ -1,6 +1,6 @@
 section \<open>The band split on settled traces\<close>
 theory Band_Split
-  imports Band_Execution Band_Block_Bound "ALBF_Staged.Queue_Traces"
+  imports Band_Execution Band_Block_Bound "Mikan_Staged.Queue_Traces"
 begin
 
 text \<open>

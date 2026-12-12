@@ -1,5 +1,5 @@
 section \<open>Executing an ordered reconstruction at multiple widths\<close>
-theory Assembly imports "ALBF_Staged.Staged_Merge" "ALBF_Math.Potential_Model" begin
+theory Assembly imports "Mikan_Staged.Staged_Merge" "Mikan_Math.Potential_Model" begin
 
 context merge_graph
 begin

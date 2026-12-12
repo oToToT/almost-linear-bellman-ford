@@ -1,6 +1,6 @@
 section \<open>Synchronous physical edges of a merge round\<close>
 theory Merge_Rounds
-  imports Merge_Buckets "ALBF_Math.Merge_Valid" "ALBF_Math.Merge_Incidence"
+  imports Merge_Buckets "Mikan_Math.Merge_Valid" "Mikan_Math.Merge_Incidence"
 begin
 
 text \<open>Physical merge costs are at least minus two. Store each cost plus two

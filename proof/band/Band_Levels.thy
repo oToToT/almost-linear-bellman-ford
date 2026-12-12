@@ -1,6 +1,6 @@
 section \<open>Two levels of merging\<close>
 theory Band_Levels
-  imports Band_Cover "ALBF_Staged.Staged_Merge"
+  imports Band_Cover "Mikan_Staged.Staged_Merge"
 begin
 
 text \<open>

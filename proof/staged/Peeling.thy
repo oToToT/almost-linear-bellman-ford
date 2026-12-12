@@ -1,5 +1,5 @@
 section \<open>Integer peeling around stored centers\<close>
-theory Peeling imports Staged_Merge "ALBF_Math.Shell_Model" begin
+theory Peeling imports Staged_Merge "Mikan_Math.Shell_Model" begin
 
 text \<open>A stage uses t bits of mass deficit. Its test ball has
   mass at least M/2^t. The first small shell then occurs within 100L

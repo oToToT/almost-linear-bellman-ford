@@ -1,5 +1,5 @@
 section \<open>Number of radii tested by the light-shell search\<close>
-theory Light_Trials imports "ALBF_Math.Shell_Model" begin
+theory Light_Trials imports "Mikan_Math.Shell_Model" begin
 
 context shells
 begin

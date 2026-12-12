@@ -1,5 +1,5 @@
 section \<open>Certificate from the native single pass over compact arcs\<close>
-theory Residue_Scan imports Dyadic_Certificate "ALBF_Spec.SSSP_Spec" begin
+theory Residue_Scan imports Dyadic_Certificate "Mikan_Spec.SSSP_Spec" begin
 
 text \<open>Fix a representative the first time its vertex occurs. A new head
   inherits the tail's walk sum. Both endpoints are fixed before the next

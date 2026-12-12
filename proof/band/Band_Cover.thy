@@ -1,6 +1,6 @@
 section \<open>Covers with bands around a tree of cuts\<close>
 theory Band_Cover
-  imports "ALBF_Math.Merge_Valid"
+  imports "Mikan_Math.Merge_Valid"
 begin
 
 text \<open>

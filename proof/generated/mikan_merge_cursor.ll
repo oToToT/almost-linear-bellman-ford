@@ -7,7 +7,7 @@ target triple = "x86_64-pc-linux-gnu"
 
 
 
-define i64* @albf_merge_cursor(i64* %x, i64 %x1, i64 %x2, i64 %x3, i64 %x4, i64* %x5) {
+define i64* @mikan_merge_cursor(i64* %x, i64 %x1, i64 %x2, i64 %x3, i64 %x4, i64* %x5) {
 
   start:
     %x6 = insertvalue { i64, i64* } zeroinitializer, i64 %x3, 0

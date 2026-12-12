@@ -1,6 +1,6 @@
 section \<open>The trial and the label restrictions of one call, step by step\<close>
 theory Exec_RAM
-  imports Shape_RAM Merge_RAM "ALBF_Adaptive.Region_Trial" "ALBF_Band.Band_Execution"
+  imports Shape_RAM Merge_RAM "Mikan_Adaptive.Region_Trial" "Mikan_Band.Band_Execution"
 begin
 
 instantiation potential_ops.gres :: mag begin

@@ -1,6 +1,6 @@
 section \<open>Array-backed stacks for Dial's multi-source closure\<close>
 theory Dial_Buckets
-  imports Build_Rows "ALBF_Math.Dial_Model"
+  imports Build_Rows "Mikan_Math.Dial_Model"
 begin
 
 type_synonym bucket_arena = "nat \<times> nat list \<times> (nat \<times> nat) list"

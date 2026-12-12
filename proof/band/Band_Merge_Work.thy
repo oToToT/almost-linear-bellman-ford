@@ -1,6 +1,6 @@
 section \<open>Volume and work of the two merges\<close>
 theory Band_Merge_Work
-  imports Band_Block_Bound Band_Levels "ALBF_Adaptive.Adaptive_Driver"
+  imports Band_Block_Bound Band_Levels "Mikan_Adaptive.Adaptive_Driver"
 begin
 
 text \<open>The next radius can coincide with the previous one. The first

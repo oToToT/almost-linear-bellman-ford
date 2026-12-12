@@ -1,5 +1,5 @@
 theory Scan_Model
-  imports "ALBF_Spec.SSSP_Spec"
+  imports "Mikan_Spec.SSSP_Spec"
 begin
 
 text \<open>

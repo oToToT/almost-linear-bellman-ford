@@ -1,6 +1,6 @@
 section \<open>Dense probe at the public input contract\<close>
 theory Public_Dense_Probe
-  imports Dense_Probe_LLVM "ALBF_Math.Dense_Probe"
+  imports Dense_Probe_LLVM "Mikan_Math.Dense_Probe"
 begin
 
 context input_graph

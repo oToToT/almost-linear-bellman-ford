@@ -1,5 +1,5 @@
 theory Mikan_W
-  imports ALBF_RAM_LLVM.Exec_W ALBF_RAM.Public_RAM ALBF_RAM.Public_Mag ALBF_Math.Stable_Rows ALBF_RAM.Scale_RAM ALBF_RAM.Scale_Mag ALBF_RAM_LLVM.Band_W
+  imports Mikan_RAM_LLVM.Exec_W Mikan_RAM.Public_RAM Mikan_RAM.Public_Mag Mikan_Math.Stable_Rows Mikan_RAM.Scale_RAM Mikan_RAM.Scale_Mag Mikan_RAM_LLVM.Band_W
 begin
 
 (* Source: FrontWork/Public_Input.thy *)

@@ -1,5 +1,5 @@
 section \<open>Signed residue answers from the generated final heap\<close>
-theory Residue_Finish imports Residue_Word "ALBF_Verified.Dijkstra" "ALBF_Residue.Residue_Cost" begin
+theory Residue_Finish imports Residue_Word "Mikan_Verified.Dijkstra" "Mikan_Residue.Residue_Cost" begin
 
 unbundle bit_operations_syntax
 

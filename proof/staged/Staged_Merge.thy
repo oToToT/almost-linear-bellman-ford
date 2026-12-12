@@ -1,6 +1,6 @@
 section \<open>Reconstruction with a separate width for each stage\<close>
 theory Staged_Merge
-  imports "ALBF_Math.Merge_Valid" "ALBF_Math.Recursion_Cost"
+  imports "Mikan_Math.Merge_Valid" "Mikan_Math.Recursion_Cost"
 begin
 
 subsection \<open>Composing directed padded splits\<close>

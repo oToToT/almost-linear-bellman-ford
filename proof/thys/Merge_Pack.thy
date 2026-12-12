@@ -524,18 +524,18 @@ lemmas (in merge_graph) merge_children_into_correct =
 
 declare pack_links_impl_def[llvm_inline] merge_children_impl_def[llvm_inline]
 
-export_llvm dial_pass_impl is \<open>int64_t* albf_bucket_closure(int64_t*,albf_bucket_arc*,int64_t,int64_t,int64_t,int64_t*)\<close>
-  merge_closure_call is \<open>int64_t* albf_merge_closure(int64_t*,albf_bucket_arc*,int64_t*,int64_t*,int64_t,int64_t,int64_t,int64_t*)\<close>
-  merge_prepared_into is \<open>void albf_merge_prepared(int64_t*,albf_bucket_arc*,int64_t*,int64_t*,int64_t,int64_t,int64_t,albf_physical_arc*,int64_t,int64_t,int64_t,albf_merge_result*)\<close>
-  count_edge_into is \<open>void albf_count_copy_edge(int64_t*,int64_t*,int64_t*,int64_t*,albf_physical_arc*,int64_t,int64_t*,int64_t*,albf_bucket_arc*,albf_link_buffers*)\<close>
-  write_edge_into is \<open>void albf_write_copy_edge(int64_t*,int64_t*,int64_t*,int64_t*,albf_physical_arc*,int64_t,int64_t*,int64_t*,albf_bucket_arc*,albf_link_buffers*)\<close>
-  pack_links_into is \<open>void albf_pack_links(int64_t*,int64_t*,int64_t*,int64_t*,albf_physical_arc*,int64_t,int64_t,albf_packed_links*)\<close>
+export_llvm dial_pass_impl is \<open>int64_t* mikan_bucket_closure(int64_t*,mikan_bucket_arc*,int64_t,int64_t,int64_t,int64_t*)\<close>
+  merge_closure_call is \<open>int64_t* mikan_merge_closure(int64_t*,mikan_bucket_arc*,int64_t*,int64_t*,int64_t,int64_t,int64_t,int64_t*)\<close>
+  merge_prepared_into is \<open>void mikan_merge_prepared(int64_t*,mikan_bucket_arc*,int64_t*,int64_t*,int64_t,int64_t,int64_t,mikan_physical_arc*,int64_t,int64_t,int64_t,mikan_merge_result*)\<close>
+  count_edge_into is \<open>void mikan_count_copy_edge(int64_t*,int64_t*,int64_t*,int64_t*,mikan_physical_arc*,int64_t,int64_t*,int64_t*,mikan_bucket_arc*,mikan_link_buffers*)\<close>
+  write_edge_into is \<open>void mikan_write_copy_edge(int64_t*,int64_t*,int64_t*,int64_t*,mikan_physical_arc*,int64_t,int64_t*,int64_t*,mikan_bucket_arc*,mikan_link_buffers*)\<close>
+  pack_links_into is \<open>void mikan_pack_links(int64_t*,int64_t*,int64_t*,int64_t*,mikan_physical_arc*,int64_t,int64_t,mikan_packed_links*)\<close>
   defines \<open>
-    typedef struct {int64_t vertex; int64_t length;} albf_bucket_arc;
-    typedef struct {int64_t tail; struct {int64_t head; int64_t cost_plus_two;} edge;} albf_physical_arc;
-    typedef struct {int64_t *cuts; struct {int64_t *positions; albf_bucket_arc *links;} buffers;} albf_link_buffers;
-    typedef struct {int64_t *levels; int64_t success;} albf_merge_result;
-    typedef struct {int64_t *starts; albf_bucket_arc *links;} albf_packed_links;
-  \<close> file "../generated/albf_bucket_closure.ll"
+    typedef struct {int64_t vertex; int64_t length;} mikan_bucket_arc;
+    typedef struct {int64_t tail; struct {int64_t head; int64_t cost_plus_two;} edge;} mikan_physical_arc;
+    typedef struct {int64_t *cuts; struct {int64_t *positions; mikan_bucket_arc *links;} buffers;} mikan_link_buffers;
+    typedef struct {int64_t *levels; int64_t success;} mikan_merge_result;
+    typedef struct {int64_t *starts; mikan_bucket_arc *links;} mikan_packed_links;
+  \<close> file "../generated/mikan_bucket_closure.ll"
 
 end

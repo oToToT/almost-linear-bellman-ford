@@ -7,7 +7,7 @@ target triple = "x86_64-pc-linux-gnu"
 declare i8* @isabelle_llvm_calloc(i64, i64)
 
 
-define void @albf_dense_probe(i64 %n, i64 %m, i64 %s, { i64, { i64, i64 } }* %es, { i64*, { i1*, i1 } }* %out) {
+define void @mikan_dense_probe(i64 %n, i64 %m, i64 %s, { i64, { i64, i64 } }* %es, { i64*, { i1*, i1 } }* %out) {
 
   start:
     %xa = sub i64 %n, 1

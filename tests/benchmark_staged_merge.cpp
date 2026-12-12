@@ -12,7 +12,7 @@
 #include <vector>
 
 extern "C" {
-#include "albf_rows.h"
+#include "mikan_rows.h"
 }
 
 namespace {
@@ -86,14 +86,14 @@ void measure(I blocks, I density, bool cyclic) {
       if (!changed) break;
     }
     if (changed) throw std::runtime_error("negative cycle inside fixture leaf");
-    return albf_solved_child{{hi - lo, zero}, {vertices.data() + lo, levels.data() + lo}};
+    return mikan_solved_child{{hi - lo, zero}, {vertices.data() + lo, levels.data() + lo}};
   };
-  auto merge = [&](I lo, I hi, std::vector<albf_solved_child>& children, I padding) {
-    albf_region_merge_result out{};
+  auto merge = [&](I lo, I hi, std::vector<mikan_solved_child>& children, I padding) {
+    mikan_region_merge_result out{};
     // Both stages inherit the root distance scale.
     constexpr I d = 4 * n;
     const I cap = (2 * d + padding - 1) / padding - 1;
-    albf_merge_region(vertices.data() + lo, hi - lo, index.data(), starts.data(), heads.data(),
+    mikan_merge_region(vertices.data() + lo, hi - lo, index.data(), starts.data(), heads.data(),
                       ids.data(), costs.data(), children.data(), static_cast<I>(children.size()),
                       cap, &out);
     Result result{out.merge.output.zero_level, {out.merge.output.answer.levels, &std::free}};
@@ -103,14 +103,14 @@ void measure(I blocks, I density, bool cyclic) {
   auto reconstruct = [&](bool staged) {
     const I root_width = staged ? 64 : 1;
     const auto root_cuts = cuts(0, n, root_width);
-    std::vector<albf_solved_child> root;
+    std::vector<mikan_solved_child> root;
     std::vector<Result> buffers;
     for (std::size_t j = 1; j < root_cuts.size(); ++j) {
       const I lo = root_cuts[j - 1], hi = root_cuts[j];
       if (staged) {
         const auto fine = cuts(lo, hi, 1);
         if (fine.size() > 2) {
-          std::vector<albf_solved_child> inner;
+          std::vector<mikan_solved_child> inner;
           for (std::size_t k = 1; k < fine.size(); ++k)
             inner.push_back(solve_leaf(fine[k - 1], fine[k]));
           buffers.push_back(merge(lo, hi, inner, 1));

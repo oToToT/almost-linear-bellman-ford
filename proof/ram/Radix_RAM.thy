@@ -1,6 +1,6 @@
 section \<open>A radix queue that counts its steps\<close>
 theory Radix_RAM
-  imports Tick "ALBF_Staged.Radix_Work" "ALBF_Staged.Radix_Encoding"
+  imports Tick "Mikan_Staged.Radix_Work" "Mikan_Staged.Radix_Encoding"
     "HOL-Data_Structures.Leftist_Heap" "HOL-Library.Discrete"
 begin
 

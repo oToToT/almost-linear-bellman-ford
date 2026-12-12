@@ -1,6 +1,6 @@
 section \<open>Construction of stable sparse rows on 64-bit arrays\<close>
 theory Build_Rows
-  imports Merge_Cursor "ALBF_Math.Stable_Rows"
+  imports Merge_Cursor "Mikan_Math.Stable_Rows"
 begin
 
 definition row_count_body where

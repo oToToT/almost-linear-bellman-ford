@@ -1,5 +1,5 @@
 section \<open>Computing the largest usable dyadic modulus\<close>
-theory Dyadic_Certificate imports "ALBF_Math.Recursion_Cost" begin
+theory Dyadic_Certificate imports "Mikan_Math.Recursion_Cost" begin
 
 text \<open>One test compares the retained low bits of two path sums. Its
   arithmetic specification is divisibility of their difference. The second

@@ -1,6 +1,6 @@
 section \<open>The band solver of one scale, step by step\<close>
 theory Band_RAM
-  imports Exec_RAM "ALBF_Band.Band_Bill"
+  imports Exec_RAM "Mikan_Band.Band_Bill"
 begin
 
 text \<open>

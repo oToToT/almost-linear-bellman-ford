@@ -1,5 +1,5 @@
 section \<open>Charging an unsuccessful short-shell attempt\<close>
-theory Adaptive_Work imports "ALBF_Staged.Completed_Work" "ALBF_Residue.Word_Scaling" begin
+theory Adaptive_Work imports "Mikan_Staged.Completed_Work" "Mikan_Residue.Word_Scaling" begin
 
 text \<open>The same accounting covers a local success, an ambient heavy
   split after restarts, and a peeling frontier. The fixed per-mass toll

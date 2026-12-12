@@ -1,7 +1,7 @@
 section \<open>LLVM refinement of merge\<close>
 
 theory Merge_W
-  imports Shape_W ALBF_RAM.Merge_Mag
+  imports Shape_W Mikan_RAM.Merge_Mag
 begin
 
 text \<open>The counted merge is refined in three parts: constructing the copy and edge

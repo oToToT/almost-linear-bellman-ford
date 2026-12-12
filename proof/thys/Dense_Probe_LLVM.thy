@@ -148,6 +148,6 @@ lemmas (in probe_arrays) dense_probe_into_exact =
   store_refined_result[OF dense_probe_impl_exact, folded dense_probe_into_def]
 
 declare probe_sweep_impl_def [llvm_inline] dense_probe_impl_def [llvm_inline]
-export_llvm dense_probe_into is "albf_dense_probe" file "../generated/albf_dense_probe.ll"
+export_llvm dense_probe_into is "mikan_dense_probe" file "../generated/mikan_dense_probe.ll"
 
 end

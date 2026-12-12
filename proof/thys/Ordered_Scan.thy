@@ -1,6 +1,6 @@
 section \<open>The DFS-order certificate scan\<close>
 theory Ordered_Scan
-  imports NREST_Loops "ALBF_Math.Scan_Model"
+  imports NREST_Loops "Mikan_Math.Scan_Model"
 begin
 
 text \<open>
@@ -607,7 +607,7 @@ sepref_def scan_impl is "uncurry4 scan_prog"
 
 text \<open>No C header: the result holds a 128-bit array, which the header generator cannot declare.\<close>
 
-export_llvm scan_impl file "../generated/albf_scan.ll"
+export_llvm scan_impl file "../generated/mikan_scan.ll"
 
 subsection \<open>Correctness and cost of the generated LLVM\<close>
 

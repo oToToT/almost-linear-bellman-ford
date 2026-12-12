@@ -1,5 +1,5 @@
 theory Mikan_Alloc_Width
-  imports ALBF_RAM_LLVM.Band_W
+  imports Mikan_RAM_LLVM.Band_W
 begin
 
 text \<open>The native target takes 64-bit allocation counts. A wide count

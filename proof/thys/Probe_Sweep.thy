@@ -1,6 +1,6 @@
 section \<open>Checked signed edge sweeps on the public edge list\<close>
 theory Probe_Sweep
-  imports Build_Rows "ALBF_Math.Probe_Sweep_Model"
+  imports Build_Rows "Mikan_Math.Probe_Sweep_Model"
 begin
 
 abbreviation "probe_key_assn \<equiv> sint_assn' TYPE(64)"

@@ -8,7 +8,7 @@ declare void @isabelle_llvm_free(i8*)
 declare i8* @isabelle_llvm_calloc(i64, i64)
 
 
-define void @albf_dense({ i64, { i64, i64 } }* %ep, i64 %m, i64 %n, i64 %src, { i64, { i64*, i1* } }* %out) {
+define void @mikan_dense({ i64, { i64, i64 } }* %ep, i64 %m, i64 %n, i64 %src, { i64, { i64*, i1* } }* %out) {
 
   start:
     %xa = icmp ule i64 %n, 18446744073709551615
@@ -783,7 +783,7 @@ define void @albf_dense({ i64, { i64, i64 } }* %ep, i64 %m, i64 %n, i64 %src, { 
     %tmpcb = insertvalue { i64, { i64, i64 } } %xo2, { i64, i64 } %tmpaaa, 1
     %xp4 = insertvalue { i128*, { i64, { i64, i64 } } } zeroinitializer, i128* %p2, 0
     %tmpda = insertvalue { i128*, { i64, { i64, i64 } } } %xp4, { i64, { i64, i64 } } %tmpcb, 1
-    %xna4 = call i128* @Hinted_Entry_albf_dense_into_f_076836274 ({ i128*, { i64, { i64, i64 } } } %tmpda)
+    %xna4 = call i128* @Hinted_Entry_mikan_dense_into_f_076836274 ({ i128*, { i64, { i64, i64 } } } %tmpda)
     %xoa4 = sub i64 %m, 0
     %xpa3 = icmp sle i64 %xoa4, 16
     br i1 %xpa3, label %theog, label %elsfg
@@ -1102,7 +1102,7 @@ define void @albf_dense({ i64, { i64, i64 } }* %ep, i64 %m, i64 %n, i64 %src, { 
     %tmpgb = insertvalue { i64, { i64, i64 } } %xw7, { i64, i64 } %tmpaaa1, 1
     %xx6 = insertvalue { i64*, { i64, { i64, i64 } } } zeroinitializer, i64* %vs, 0
     %tmpha4 = insertvalue { i64*, { i64, { i64, i64 } } } %xx6, { i64, { i64, i64 } } %tmpgb, 1
-    %xva9 = call i64* @Hinted_Entry_albf_dense_into_f_176838550 ({ i64*, { i64, { i64, i64 } } } %tmpha4)
+    %xva9 = call i64* @Hinted_Entry_mikan_dense_into_f_176838550 ({ i64*, { i64, { i64, i64 } } } %tmpha4)
     %xwa8 = sub i64 %len, 0
     %xxa10 = icmp sle i64 %xwa8, 16
     br i1 %xxa10, label %theol, label %elsfl
@@ -2714,7 +2714,7 @@ define void @albf_dense({ i64, { i64, i64 } }* %ep, i64 %m, i64 %n, i64 %src, { 
     ret void
 }
 
-define void @albf_sparse({ i64, { i64, i64 } }* %ep, i64 %m, i64 %n, i64 %src, { i64, { i64, { i64*, i64* } } }* %out) {
+define void @mikan_sparse({ i64, { i64, i64 } }* %ep, i64 %m, i64 %n, i64 %src, { i64, { i64, { i64*, i64* } } }* %out) {
 
   start:
     %xa = icmp ule i64 %n, 18446744073709551615
@@ -3618,7 +3618,7 @@ define void @albf_sparse({ i64, { i64, i64 } }* %ep, i64 %m, i64 %n, i64 %src, {
     %tmpcb = insertvalue { i64, { i64, i64 } } %xp2, { i64, i64 } %tmpaaa, 1
     %xq8 = insertvalue { i128*, { i64, { i64, i64 } } } zeroinitializer, i128* %p3, 0
     %tmpda1 = insertvalue { i128*, { i64, { i64, i64 } } } %xq8, { i64, { i64, i64 } } %tmpcb, 1
-    %xoa6 = call i128* @Hinted_Entry_albf_sparse_into_f_058338648 ({ i128*, { i64, { i64, i64 } } } %tmpda1)
+    %xoa6 = call i128* @Hinted_Entry_mikan_sparse_into_f_058338648 ({ i128*, { i64, { i64, i64 } } } %tmpda1)
     %xpa7 = sub i64 %m, 0
     %xqa2 = icmp sle i64 %xpa7, 16
     br i1 %xqa2, label %theok, label %elsfk
@@ -3937,7 +3937,7 @@ define void @albf_sparse({ i64, { i64, i64 } }* %ep, i64 %m, i64 %n, i64 %src, {
     %tmpgb = insertvalue { i64, { i64, i64 } } %xx7, { i64, i64 } %tmpaaa1, 1
     %xy6 = insertvalue { i64*, { i64, { i64, i64 } } } zeroinitializer, i64* %vs, 0
     %tmpha4 = insertvalue { i64*, { i64, { i64, i64 } } } %xy6, { i64, { i64, i64 } } %tmpgb, 1
-    %xwa9 = call i64* @Hinted_Entry_albf_sparse_into_f_158340924 ({ i64*, { i64, { i64, i64 } } } %tmpha4)
+    %xwa9 = call i64* @Hinted_Entry_mikan_sparse_into_f_158340924 ({ i64*, { i64, { i64, i64 } } } %tmpha4)
     %xxa8 = sub i64 %len, 0
     %xya10 = icmp sle i64 %xxa8, 16
     br i1 %xya10, label %theop, label %elsfp
@@ -5366,19 +5366,19 @@ define void @albf_sparse({ i64, { i64, i64 } }* %ep, i64 %m, i64 %n, i64 %src, {
     ret void
 }
 
-define void @albf_replay_dense({ i64, { i64, i64 } }* %ep, i64* %ip, i64 %m, i64 %k, i64 %t, { i64, { i64, i64 } }* %bp, i64 %n, i64 %s, { i64, { i64*, i1* } }* %out) {
+define void @mikan_replay_dense({ i64, { i64, i64 } }* %ep, i64* %ip, i64 %m, i64 %k, i64 %t, { i64, { i64, i64 } }* %bp, i64 %n, i64 %s, { i64, { i64*, i1* } }* %out) {
 
   start:
-    %p = call { i64, { i64, i64 } }* @albf_hint_fill ({ i64, { i64, i64 } }* %ep, i64* %ip, i64 %m, i64 %k, i64 %t, { i64, { i64, i64 } }* %bp)
-    call void @albf_dense ({ i64, { i64, i64 } }* %p, i64 %t, i64 %n, i64 %s, { i64, { i64*, i1* } }* %out)
+    %p = call { i64, { i64, i64 } }* @mikan_hint_fill ({ i64, { i64, i64 } }* %ep, i64* %ip, i64 %m, i64 %k, i64 %t, { i64, { i64, i64 } }* %bp)
+    call void @mikan_dense ({ i64, { i64, i64 } }* %p, i64 %t, i64 %n, i64 %s, { i64, { i64*, i1* } }* %out)
     ret void
 }
 
-define void @albf_replay_sparse({ i64, { i64, i64 } }* %ep, i64* %ip, i64 %m, i64 %k, i64 %t, { i64, { i64, i64 } }* %bp, i64 %n, i64 %s, { i64, { i64, { i64*, i64* } } }* %out) {
+define void @mikan_replay_sparse({ i64, { i64, i64 } }* %ep, i64* %ip, i64 %m, i64 %k, i64 %t, { i64, { i64, i64 } }* %bp, i64 %n, i64 %s, { i64, { i64, { i64*, i64* } } }* %out) {
 
   start:
-    %p = call { i64, { i64, i64 } }* @albf_hint_fill ({ i64, { i64, i64 } }* %ep, i64* %ip, i64 %m, i64 %k, i64 %t, { i64, { i64, i64 } }* %bp)
-    call void @albf_sparse ({ i64, { i64, i64 } }* %p, i64 %t, i64 %n, i64 %s, { i64, { i64, { i64*, i64* } } }* %out)
+    %p = call { i64, { i64, i64 } }* @mikan_hint_fill ({ i64, { i64, i64 } }* %ep, i64* %ip, i64 %m, i64 %k, i64 %t, { i64, { i64, i64 } }* %bp)
+    call void @mikan_sparse ({ i64, { i64, i64 } }* %p, i64 %t, i64 %n, i64 %s, { i64, { i64, { i64*, i64* } } }* %out)
     ret void
 }
 
@@ -16321,7 +16321,7 @@ define { i64*, { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, { i
     ret { i64*, { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } } } } %x22
 }
 
-define { i64, { i64, i64 } }* @albf_hint_fill({ i64, { i64, i64 } }* %x, i64* %x1, i64 %x2, i64 %x3, i64 %x4, { i64, { i64, i64 } }* %x5) {
+define { i64, { i64, i64 } }* @mikan_hint_fill({ i64, { i64, i64 } }* %x, i64* %x1, i64 %x2, i64 %x3, i64 %x4, { i64, { i64, i64 } }* %x5) {
 
   start:
     %x6 = insertvalue { i64, { i64, { i64, i64 } }* } zeroinitializer, i64 0, 0
@@ -19408,7 +19408,7 @@ define { i64*, { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, { i
     ret { i64*, { i64, { i64, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, { i64*, i64 } } } } } } } } } } %x30
 }
 
-define i128* @Hinted_Entry_albf_dense_into_f_076836274({ i128*, { i64, { i64, i64 } } } %x) {
+define i128* @Hinted_Entry_mikan_dense_into_f_076836274({ i128*, { i64, { i64, i64 } } } %x) {
 
   start:
     %a1c = extractvalue { i128*, { i64, { i64, i64 } } } %x, 0
@@ -19680,14 +19680,14 @@ define i128* @Hinted_Entry_albf_dense_into_f_076836274({ i128*, { i64, { i64, i6
     %tmpja = insertvalue { i64, { i64, i64 } } %yo2, { i64, i64 } %tmpia, 1
     %yp = insertvalue { i128*, { i64, { i64, i64 } } } zeroinitializer, i128* %a1ca, 0
     %yq = insertvalue { i128*, { i64, { i64, i64 } } } %yp, { i64, { i64, i64 } } %tmpja, 1
-    %yna = call i128* @Hinted_Entry_albf_dense_into_f_076836274 ({ i128*, { i64, { i64, i64 } } } %yq)
+    %yna = call i128* @Hinted_Entry_mikan_dense_into_f_076836274 ({ i128*, { i64, { i64, i64 } } } %yq)
     %yr = insertvalue { i64, i64 } zeroinitializer, i64 %a1ba, 0
     %tmpkb = insertvalue { i64, i64 } %yr, i64 %yma, 1
     %ys4 = insertvalue { i64, { i64, i64 } } zeroinitializer, i64 %a2c2, 0
     %tmpla = insertvalue { i64, { i64, i64 } } %ys4, { i64, i64 } %tmpkb, 1
     %yt4 = insertvalue { i128*, { i64, { i64, i64 } } } zeroinitializer, i128* %yna, 0
     %x6 = insertvalue { i128*, { i64, { i64, i64 } } } %yt4, { i64, { i64, i64 } } %tmpla, 1
-    %x7 = call i128* @Hinted_Entry_albf_dense_into_f_076836274 ({ i128*, { i64, { i64, i64 } } } %x6)
+    %x7 = call i128* @Hinted_Entry_mikan_dense_into_f_076836274 ({ i128*, { i64, { i64, i64 } } } %x6)
     br label %ctd_ifa
 
   ctd_ifa:
@@ -19702,7 +19702,7 @@ define i128* @Hinted_Entry_albf_dense_into_f_076836274({ i128*, { i64, { i64, i6
     ret i128* %x9
 }
 
-define i64* @Hinted_Entry_albf_dense_into_f_176838550({ i64*, { i64, { i64, i64 } } } %x) {
+define i64* @Hinted_Entry_mikan_dense_into_f_176838550({ i64*, { i64, { i64, i64 } } } %x) {
 
   start:
     %a1d = extractvalue { i64*, { i64, { i64, i64 } } } %x, 0
@@ -19974,14 +19974,14 @@ define i64* @Hinted_Entry_albf_dense_into_f_176838550({ i64*, { i64, { i64, i64 
     %tmpna = insertvalue { i64, { i64, i64 } } %yw2, { i64, i64 } %tmpma, 1
     %yx = insertvalue { i64*, { i64, { i64, i64 } } } zeroinitializer, i64* %a1ca, 0
     %yy = insertvalue { i64*, { i64, { i64, i64 } } } %yx, { i64, { i64, i64 } } %tmpna, 1
-    %yva = call i64* @Hinted_Entry_albf_dense_into_f_176838550 ({ i64*, { i64, { i64, i64 } } } %yy)
+    %yva = call i64* @Hinted_Entry_mikan_dense_into_f_176838550 ({ i64*, { i64, { i64, i64 } } } %yy)
     %yz = insertvalue { i64, i64 } zeroinitializer, i64 %a1ba, 0
     %tmpob = insertvalue { i64, i64 } %yz, i64 %yua, 1
     %za4 = insertvalue { i64, { i64, i64 } } zeroinitializer, i64 %a2c2, 0
     %tmppa = insertvalue { i64, { i64, i64 } } %za4, { i64, i64 } %tmpob, 1
     %zb4 = insertvalue { i64*, { i64, { i64, i64 } } } zeroinitializer, i64* %yva, 0
     %x6 = insertvalue { i64*, { i64, { i64, i64 } } } %zb4, { i64, { i64, i64 } } %tmppa, 1
-    %x7 = call i64* @Hinted_Entry_albf_dense_into_f_176838550 ({ i64*, { i64, { i64, i64 } } } %x6)
+    %x7 = call i64* @Hinted_Entry_mikan_dense_into_f_176838550 ({ i64*, { i64, { i64, i64 } } } %x6)
     br label %ctd_ifa
 
   ctd_ifa:
@@ -20056,7 +20056,7 @@ define i64 @Hinted_Entry_split_prog_impl_f_272149628(i64 %x) {
     ret i64 %x2
 }
 
-define i128* @Hinted_Entry_albf_sparse_into_f_058338648({ i128*, { i64, { i64, i64 } } } %x) {
+define i128* @Hinted_Entry_mikan_sparse_into_f_058338648({ i128*, { i64, { i64, i64 } } } %x) {
 
   start:
     %a1c = extractvalue { i128*, { i64, { i64, i64 } } } %x, 0
@@ -20328,14 +20328,14 @@ define i128* @Hinted_Entry_albf_sparse_into_f_058338648({ i128*, { i64, { i64, i
     %tmpja = insertvalue { i64, { i64, i64 } } %yp2, { i64, i64 } %tmpia, 1
     %yq = insertvalue { i128*, { i64, { i64, i64 } } } zeroinitializer, i128* %a1ca, 0
     %yr = insertvalue { i128*, { i64, { i64, i64 } } } %yq, { i64, { i64, i64 } } %tmpja, 1
-    %yoa = call i128* @Hinted_Entry_albf_sparse_into_f_058338648 ({ i128*, { i64, { i64, i64 } } } %yr)
+    %yoa = call i128* @Hinted_Entry_mikan_sparse_into_f_058338648 ({ i128*, { i64, { i64, i64 } } } %yr)
     %ys = insertvalue { i64, i64 } zeroinitializer, i64 %a1ba, 0
     %tmpkb = insertvalue { i64, i64 } %ys, i64 %yna, 1
     %yt4 = insertvalue { i64, { i64, i64 } } zeroinitializer, i64 %a2c2, 0
     %tmpla = insertvalue { i64, { i64, i64 } } %yt4, { i64, i64 } %tmpkb, 1
     %yu4 = insertvalue { i128*, { i64, { i64, i64 } } } zeroinitializer, i128* %yoa, 0
     %x6 = insertvalue { i128*, { i64, { i64, i64 } } } %yu4, { i64, { i64, i64 } } %tmpla, 1
-    %x7 = call i128* @Hinted_Entry_albf_sparse_into_f_058338648 ({ i128*, { i64, { i64, i64 } } } %x6)
+    %x7 = call i128* @Hinted_Entry_mikan_sparse_into_f_058338648 ({ i128*, { i64, { i64, i64 } } } %x6)
     br label %ctd_ifa
 
   ctd_ifa:
@@ -20350,7 +20350,7 @@ define i128* @Hinted_Entry_albf_sparse_into_f_058338648({ i128*, { i64, { i64, i
     ret i128* %x9
 }
 
-define i64* @Hinted_Entry_albf_sparse_into_f_158340924({ i64*, { i64, { i64, i64 } } } %x) {
+define i64* @Hinted_Entry_mikan_sparse_into_f_158340924({ i64*, { i64, { i64, i64 } } } %x) {
 
   start:
     %a1d = extractvalue { i64*, { i64, { i64, i64 } } } %x, 0
@@ -20622,14 +20622,14 @@ define i64* @Hinted_Entry_albf_sparse_into_f_158340924({ i64*, { i64, { i64, i64
     %tmpna = insertvalue { i64, { i64, i64 } } %yx2, { i64, i64 } %tmpma, 1
     %yy = insertvalue { i64*, { i64, { i64, i64 } } } zeroinitializer, i64* %a1ca, 0
     %yz = insertvalue { i64*, { i64, { i64, i64 } } } %yy, { i64, { i64, i64 } } %tmpna, 1
-    %ywa = call i64* @Hinted_Entry_albf_sparse_into_f_158340924 ({ i64*, { i64, { i64, i64 } } } %yz)
+    %ywa = call i64* @Hinted_Entry_mikan_sparse_into_f_158340924 ({ i64*, { i64, { i64, i64 } } } %yz)
     %za = insertvalue { i64, i64 } zeroinitializer, i64 %a1ba, 0
     %tmpob = insertvalue { i64, i64 } %za, i64 %yva, 1
     %zb4 = insertvalue { i64, { i64, i64 } } zeroinitializer, i64 %a2c2, 0
     %tmppa = insertvalue { i64, { i64, i64 } } %zb4, { i64, i64 } %tmpob, 1
     %zc4 = insertvalue { i64*, { i64, { i64, i64 } } } zeroinitializer, i64* %ywa, 0
     %x6 = insertvalue { i64*, { i64, { i64, i64 } } } %zc4, { i64, { i64, i64 } } %tmppa, 1
-    %x7 = call i64* @Hinted_Entry_albf_sparse_into_f_158340924 ({ i64*, { i64, { i64, i64 } } } %x6)
+    %x7 = call i64* @Hinted_Entry_mikan_sparse_into_f_158340924 ({ i64*, { i64, { i64, i64 } } } %x6)
     br label %ctd_ifa
 
   ctd_ifa:

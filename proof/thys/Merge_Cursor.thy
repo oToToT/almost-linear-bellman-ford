@@ -1,6 +1,6 @@
 section \<open>The ordered copy cursor for merge\<close>
 theory Merge_Cursor
-  imports Dijkstra "ALBF_Math.Merge_Copy_Work"
+  imports Dijkstra "Mikan_Math.Merge_Copy_Work"
 begin
 
 text \<open>The two half-open intervals index source and destination copies in a single
@@ -310,7 +310,7 @@ sepref_def merge_cursor_impl is "uncurry5 merge_cursor"
 lemmas (in merge_graph) merge_cursor_impl_correct =
   llvm_costed_refinement[OF merge_cursor_impl.refine[to_hnr, unfolded APP_def] merge_edge_cursor]
 
-export_llvm merge_cursor_impl is \<open>int64_t* albf_merge_cursor(int64_t*,int64_t,int64_t,int64_t,int64_t,int64_t*)\<close>
-  file "../generated/albf_merge_cursor.ll"
+export_llvm merge_cursor_impl is \<open>int64_t* mikan_merge_cursor(int64_t*,int64_t,int64_t,int64_t,int64_t,int64_t*)\<close>
+  file "../generated/mikan_merge_cursor.ll"
 
 end

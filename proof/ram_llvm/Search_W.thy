@@ -1,6 +1,6 @@
 section \<open>The ball search in LLVM\<close>
 theory Search_W
-  imports Radix_W ALBF_RAM.Search_Mag
+  imports Radix_W Mikan_RAM.Search_Mag
 begin
 
 text \<open>The ball search of \<open>Search_RAM\<close> as an LLVM program at every word size, on the radix

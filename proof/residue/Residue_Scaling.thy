@@ -1,5 +1,5 @@
 section \<open>Endpoint residues reduce the required separation in bit scaling\<close>
-theory Residue_Scaling imports "ALBF_Math.Dijkstra_Model" begin
+theory Residue_Scaling imports "Mikan_Math.Dijkstra_Model" begin
 
 locale residue_graph =
   fixes es :: "arc list" and n :: nat and r p :: "nat \<Rightarrow> int" and a g :: int

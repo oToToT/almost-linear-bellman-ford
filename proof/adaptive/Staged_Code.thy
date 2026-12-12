@@ -1,5 +1,5 @@
 section \<open>Extraction of the staged public solver\<close>
-theory Staged_Code imports Staged_Public Finite_Ball "ALBF_Residue.Residue_Code" begin
+theory Staged_Code imports Staged_Public Finite_Ball "Mikan_Residue.Residue_Code" begin
 
 text \<open>The specializations below unfold the defining equations of the public
   data views. Recursion, finite search and reconstruction use executable HOL

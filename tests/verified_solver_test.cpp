@@ -46,7 +46,7 @@ int main() {
     const std::vector<mikan::Edge> input{{0, 1, -7}, {1, 0, 8}, {0, 1, -4}};
     const std::vector<std::uint64_t> ids{2, 99, std::numeric_limits<std::uint64_t>::max(), 2};
     std::vector<mikan::Edge> out(input.size() + ids.size());
-    auto* filled = albf_hint_fill(input.data(), ids.data(), 3, 4, 7, out.data());
+    auto* filled = mikan_hint_fill(input.data(), ids.data(), 3, 4, 7, out.data());
     check(filled == out.data(), "native prefix buffer address");
     const std::vector<std::size_t> order{2, 0, 0, 2, 0, 1, 2};
     for (std::size_t i = 0; i < order.size(); ++i) {

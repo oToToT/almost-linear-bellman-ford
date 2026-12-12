@@ -7,7 +7,7 @@ target triple = "x86_64-pc-linux-gnu"
 
 
 
-define void @albf_heavy_shell(i64* %keys, i64* %verts, i64* %mass, i64 %q, i64 %d, i64 %h, i64 %T, { i64, { i64, i64 } }* %out) {
+define void @mikan_heavy_shell(i64* %keys, i64* %verts, i64* %mass, i64 %q, i64 %d, i64 %h, i64 %T, { i64, { i64, i64 } }* %out) {
 
   start:
     %x = mul i64 64, %h

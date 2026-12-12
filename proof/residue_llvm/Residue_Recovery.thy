@@ -1,5 +1,5 @@
 section \<open>Discharging the machine premises for every decoded vertex\<close>
-theory Residue_Recovery imports Residue_Storage "ALBF_Residue.Residue_Scan" begin
+theory Residue_Recovery imports Residue_Storage "Mikan_Residue.Residue_Scan" begin
 
 unbundle bit_operations_syntax
 

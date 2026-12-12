@@ -1,6 +1,6 @@
 section \<open>The final Dijkstra pass, step by step\<close>
 theory Finish_RAM
-  imports Tick "ALBF_Math.Compact_Solver"
+  imports Tick "Mikan_Math.Compact_Solver"
 begin
 
 instantiation result :: mag begin

@@ -7,7 +7,7 @@ target triple = "x86_64-pc-linux-gnu"
 
 
 
-define i64 @albf_bits(i64 %x) {
+define i64 @mikan_bits(i64 %x) {
 
   start:
     %x1 = insertvalue { i64, i64 } zeroinitializer, i64 0, 0

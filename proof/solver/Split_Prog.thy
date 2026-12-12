@@ -1,6 +1,6 @@
 section \<open>The split of one piece\<close>
 theory Split_Prog
-  imports ALBF_Verified.Split_Center ALBF_Verified.Split_Arrays ALBF_Verified.Heavy_Search
+  imports Mikan_Verified.Split_Center Mikan_Verified.Split_Arrays Mikan_Verified.Heavy_Search
 begin
 
 text \<open>

@@ -1,5 +1,5 @@
 section \<open>Masked signed recovery in LLVM\<close>
-theory Residue_Word imports "ALBF_Verified.Credits" "Word_Lib.Word_Lemmas" begin
+theory Residue_Word imports "Mikan_Verified.Credits" "Word_Lib.Word_Lemmas" begin
 
 unbundle bit_operations_syntax
 

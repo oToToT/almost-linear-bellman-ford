@@ -1,6 +1,6 @@
 section \<open>From counted programs to NREST\<close>
 theory Sim
-  imports ALBF_RAM.Exec_RAM ALBF_Verified.NREST_Loops
+  imports Mikan_RAM.Exec_RAM Mikan_Verified.NREST_Loops
 begin
 
 text \<open>\<open>sim K p q\<close>: the NREST program \<open>q\<close> returns the value of the counted program \<open>p\<close> and

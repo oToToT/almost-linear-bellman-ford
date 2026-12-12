@@ -1,5 +1,5 @@
 section \<open>Discovery order in the compact input\<close>
-theory Rooted_Rows imports Residue_Scan "ALBF_Math.Solver" begin
+theory Rooted_Rows imports Residue_Scan "Mikan_Math.Solver" begin
 
 definition after_rows where
   "after_rows seen es = (\<lambda>x. seen x \<or> (\<exists>u z. (u,x,z)\<in>set es))"

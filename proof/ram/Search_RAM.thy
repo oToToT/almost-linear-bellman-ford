@@ -1,6 +1,6 @@
 section \<open>A ball search on the radix queue that counts its steps\<close>
 theory Search_RAM
-  imports Radix_Keys "ALBF_Staged.Ball_Queue" "ALBF_Math.Ball_Budget"
+  imports Radix_Keys "Mikan_Staged.Ball_Queue" "Mikan_Math.Ball_Budget"
 begin
 
 text \<open>The search of \<open>Ball_Model\<close> (\<open>bstep\<close>) with the radix queue of \<open>Radix_Keys\<close> in place of the

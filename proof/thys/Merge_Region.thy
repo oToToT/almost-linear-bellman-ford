@@ -1,6 +1,6 @@
 section \<open>Extracting the physical edges of a recursive piece\<close>
 theory Merge_Region
-  imports Merge_Pack "ALBF_Math.Potential_Model"
+  imports Merge_Pack "Mikan_Math.Potential_Model"
 begin
 
 definition region_index_step where
@@ -407,21 +407,21 @@ declare region_arc_step_impl_def[llvm_inline] index_region_impl_def[llvm_inline]
   gather_region_impl_def[llvm_inline] merge_region_impl_def[llvm_inline]
 
 export_llvm
-  build_rows_into is \<open>void albf_rows(int64_t,int64_t,int64_t*,int64_t*,albf_row_result*)\<close>
-  build_adjacency_into is \<open>void albf_compact_adjacency(int64_t,int64_t,int64_t*,int64_t*,albf_adjacency_result*)\<close>
-  prepare_copies_into is \<open>void albf_prepare_copies(albf_solved_child*,int64_t*,int64_t,int64_t,albf_copy_result*)\<close>
-  merge_children_into is \<open>void albf_merge_children(albf_solved_child*,int64_t*,int64_t,int64_t,albf_owned_region_edge*,int64_t,int64_t,albf_child_merge_result*)\<close>
-  merge_region_into is \<open>void albf_merge_region(int64_t*,int64_t,int64_t*,int64_t*,int64_t*,int64_t*,int64_t*,albf_solved_child*,int64_t,int64_t,albf_region_merge_result*)\<close>
+  build_rows_into is \<open>void mikan_rows(int64_t,int64_t,int64_t*,int64_t*,mikan_row_result*)\<close>
+  build_adjacency_into is \<open>void mikan_compact_adjacency(int64_t,int64_t,int64_t*,int64_t*,mikan_adjacency_result*)\<close>
+  prepare_copies_into is \<open>void mikan_prepare_copies(mikan_solved_child*,int64_t*,int64_t,int64_t,mikan_copy_result*)\<close>
+  merge_children_into is \<open>void mikan_merge_children(mikan_solved_child*,int64_t*,int64_t,int64_t,mikan_owned_region_edge*,int64_t,int64_t,mikan_child_merge_result*)\<close>
+  merge_region_into is \<open>void mikan_merge_region(int64_t*,int64_t,int64_t*,int64_t*,int64_t*,int64_t*,int64_t*,mikan_solved_child*,int64_t,int64_t,mikan_region_merge_result*)\<close>
   defines \<open>
-    typedef struct {int64_t *offsets; struct {int64_t *ids; int64_t *values;} entries;} albf_row_result;
-    typedef struct {albf_row_result forward; albf_row_result reverse;} albf_adjacency_result;
+    typedef struct {int64_t *offsets; struct {int64_t *ids; int64_t *values;} entries;} mikan_row_result;
+    typedef struct {mikan_row_result forward; mikan_row_result reverse;} mikan_adjacency_result;
     typedef struct {struct {int64_t size; int64_t zero_level;} shape;
-      struct {int64_t *vertices; int64_t *levels;} buffers;} albf_solved_child;
-    typedef struct {albf_solved_child *children; struct {struct {int64_t count; int64_t buckets;} sizes;
-      struct {struct {int64_t *parents; int64_t *offsets;} copies; albf_row_result rows;} data;} output;} albf_copy_result;
-    typedef struct {int64_t tail; struct {int64_t head; int64_t cost_plus_two;} edge;} albf_owned_region_edge;
-    typedef struct {albf_solved_child *children; struct {int64_t zero_level; struct {int64_t *levels; int64_t success;} answer;} output;} albf_child_merge_result;
-    typedef struct {int64_t *index; albf_child_merge_result merge;} albf_region_merge_result;
-  \<close> file "../generated/albf_rows.ll"
+      struct {int64_t *vertices; int64_t *levels;} buffers;} mikan_solved_child;
+    typedef struct {mikan_solved_child *children; struct {struct {int64_t count; int64_t buckets;} sizes;
+      struct {struct {int64_t *parents; int64_t *offsets;} copies; mikan_row_result rows;} data;} output;} mikan_copy_result;
+    typedef struct {int64_t tail; struct {int64_t head; int64_t cost_plus_two;} edge;} mikan_owned_region_edge;
+    typedef struct {mikan_solved_child *children; struct {int64_t zero_level; struct {int64_t *levels; int64_t success;} answer;} output;} mikan_child_merge_result;
+    typedef struct {int64_t *index; mikan_child_merge_result merge;} mikan_region_merge_result;
+  \<close> file "../generated/mikan_rows.ll"
 
 end

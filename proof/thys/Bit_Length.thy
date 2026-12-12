@@ -160,8 +160,8 @@ sepref_def bits_impl is bits_loop
   apply (annot_unat_const "TYPE(64)")
   by sepref
 
-export_llvm bits_impl is \<open>uint64_t albf_bits(uint64_t)\<close>
-  file "../generated/albf_bits.ll"
+export_llvm bits_impl is \<open>uint64_t mikan_bits(uint64_t)\<close>
+  file "../generated/mikan_bits.ll"
 
 subsection \<open>Correctness and cost of the generated LLVM\<close>
 

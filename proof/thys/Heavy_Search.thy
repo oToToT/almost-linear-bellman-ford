@@ -201,9 +201,9 @@ lemma (in heavy_points) heavy_search_credits:
 
 declare heavy_search_impl_def[llvm_inline] shell_cursor_impl_def[llvm_inline] shell_fraction_impl_def[llvm_inline]
 
-export_llvm heavy_search_into is \<open>void albf_heavy_shell(int64_t*,int64_t*,int64_t*,int64_t,int64_t,int64_t,int64_t,albf_heavy_shell_result*)\<close>
-  defines \<open>typedef struct {int64_t found; struct {int64_t core; int64_t pad;} counts;} albf_heavy_shell_result;\<close>
-  file "../generated/albf_heavy_shell.ll"
+export_llvm heavy_search_into is \<open>void mikan_heavy_shell(int64_t*,int64_t*,int64_t*,int64_t,int64_t,int64_t,int64_t,mikan_heavy_shell_result*)\<close>
+  defines \<open>typedef struct {int64_t found; struct {int64_t core; int64_t pad;} counts;} mikan_heavy_shell_result;\<close>
+  file "../generated/mikan_heavy_shell.ll"
 
 
 context split_call

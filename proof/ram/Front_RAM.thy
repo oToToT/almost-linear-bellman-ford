@@ -1,6 +1,6 @@
 section \<open>The front end on the RAM: adjacency, depth-first search, compaction, rows\<close>
 theory Front_RAM
-  imports Finish_RAM "ALBF_Adaptive.Staged_Public"
+  imports Finish_RAM "Mikan_Adaptive.Staged_Public"
 begin
 
 instantiation dfs_event :: mag begin

@@ -1,6 +1,6 @@
 section \<open>The solver on the compact graph\<close>
 theory Solver_Prog
-  imports Scaling_Prog ALBF_Verified.Ordered_Scan ALBF_Verified.Dijkstra "ALBF_Math.Compact_Solver"
+  imports Scaling_Prog Mikan_Verified.Ordered_Scan Mikan_Verified.Dijkstra "Mikan_Math.Compact_Solver"
 begin
 
 text \<open>

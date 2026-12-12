@@ -1,5 +1,5 @@
 section \<open>Concrete final heap and original signed answers\<close>
-theory Adaptive_Heap imports Adaptive_SSSP "ALBF_Math.Compact_Solver" begin
+theory Adaptive_Heap imports Adaptive_SSSP "Mikan_Math.Compact_Solver" begin
 
 unbundle bit_operations_syntax
 

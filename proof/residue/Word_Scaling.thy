@@ -1,5 +1,5 @@
 section \<open>Scaling with an input-dependent number of rounds\<close>
-theory Word_Scaling imports "ALBF_Math.Correctness" "ALBF_Math.Recursion_Cost" begin
+theory Word_Scaling imports "Mikan_Math.Correctness" "Mikan_Math.Recursion_Cost" begin
 
 fun run_corrections where
   "run_corrections correct capped 0 p = (Some p, [])"
