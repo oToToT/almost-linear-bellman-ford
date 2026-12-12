@@ -95,9 +95,9 @@ proof -
   have Q: "wfor TYPE('l) 0 m (wpub_input_at TYPE('l) n A) True \<le> SPECT
      (emb (\<lambda>r. r = list_all ?H A) (lift_acost ((6 * m+1) *m ?C)))"
     using S m(1) by (simp add: sum_list_triv mult.commute)
-  have H: "wpub_input TYPE('l) n m s A \<le> SPECT (emb (\<lambda>r. r = word_input n A s)
+  have H: "wpub_input TYPE('l) n m s A \<le> SPECT (emb (\<lambda>r. r = valid_unbounded_input n A s)
       (lift_acost (((6 * m+1) + (1+1)) *m ?C)))"
-    unfolding wpub_input_def word_input_def
+    unfolding wpub_input_def valid_unbounded_input_def
     apply (rule spec_bindK[OF Q], hypsubst)
     apply (rule spec_bindK[OF specc2_K[OF Kpub_input0_parts(2)]], hypsubst)
     by (rule specc2_K[OF Kpub_input0_parts(3)])
@@ -1658,9 +1658,9 @@ section \<open>Adjacency on the successful public-input branch\<close>
 
 
 lemma wpub_input_ends:
-  assumes V: "word_input n A s"
+  assumes V: "valid_unbounded_input n A s"
   shows "s < n" "\<And>a. a \<in> set A \<Longrightarrow> fst a < n \<and> fst (snd a) < n"
-  using V by (auto simp: word_input_def list_all_iff)
+  using V by (auto simp: valid_unbounded_input_def list_all_iff)
 
 definition wpub_buckets :: "'l::len2 itself \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> arc list
       \<Rightarrow> (nat list option list \<times> (nat \<times> int) list option list,ecost) nrest" where
@@ -1688,7 +1688,7 @@ sepref_def wpub_buckets_impl is "uncurry2 (PR_CONST (wpub_buckets TYPE('l::len2)
 lemma wpub_buckets_simr:
   assumes n: "n < max_snat LENGTH('l::len2)"
     and m: "m = length A" "m < max_snat LENGTH('l)" "2 * m+1 < max_snat LENGTH('l)"
-    and V: "word_input n A s"
+    and V: "valid_unbounded_input n A s"
   shows "simr wpub_buckets_rel (2 *m Kpub_bucket) (tpub_buckets n A) (wpub_buckets TYPE('l) n m A)"
 proof -
   let ?U = "tbucket fst (\<lambda>(_,v,_). v) n A"
@@ -1738,7 +1738,7 @@ abbreviation "wpub_adj n A \<equiv> tval (tbucket fst (\<lambda>(_,v,_). v) n A)
 
 lemma wpub_adj_valid:
   fixes A :: "arc list"
-  assumes V: "word_input n A src"
+  assumes V: "valid_unbounded_input n A src"
   shows "wpd_valid (wpub_adj n A)" "length (wpub_adj n A) = n"
     "sum_list (map length (wpub_adj n A)) = length A"
 proof -
@@ -1766,7 +1766,7 @@ qed
 
 lemma wpub_dfs_public_simr:
   fixes A :: "arc list"
-  assumes V: "word_input n A src"
+  assumes V: "valid_unbounded_input n A src"
     and W: "2 * (length A + 2 * n) + 1 < max_snat LENGTH('l::len2)"
   shows "simr (wpub_dfs_result (wpub_adj n A)) Kpd
     (tdfs (wpub_adj n A) n src) (wpub_dfs TYPE('l) n src (map Some (wpub_adj n A)))"
@@ -1898,7 +1898,7 @@ lemma wfR2_Kpub_prep: "wfR2 Kpub_prep"
   by (simp add: wfR2_costmult wfR2_Kpub_bucket wfR2_Kpd wfR2_Kdown_free)
 
 lemma wpub_prepare_simr:
-  assumes V: "word_input n A src" and m: "m = length A"
+  assumes V: "valid_unbounded_input n A src" and m: "m = length A"
     and fit: "2 * (length A + 2 * n) + 1 < max_snat LENGTH('l::len2)"
   shows "simr wpub_prepare_rel Kpub_prep (tpub_prepare n A src)
     (wpub_prepare TYPE('l) n m src A)"
@@ -1982,7 +1982,7 @@ section \<open>Properties of the reachable public prefix\<close>
 
 lemma tpub_prepare_ready:
   fixes A :: "arc list"
-  assumes V: "word_input n A src"
+  assumes V: "valid_unbounded_input n A src"
   obtains ns mk adjw where
     "tval (tpub_prepare n A src) = (ns,mk,adjw)"
     "unbounded_compaction n A src ns"
@@ -2000,7 +2000,7 @@ proof -
   have ends: "fst x < n" "fst (snd x) < n" if "x \<in> set A" for x
     using wpub_input_ends(2)[OF V that] by blast+
   interpret G: input_graph n "erase_weights A" src
-    by unfold_locales (use V in \<open>auto simp: wf_graph_def word_input_def erased_edge list_all_iff in_int64_def int64_min_def int64_max_def\<close>)
+    by (rule erased_input_graph[OF V])
   have adj: "length ?adj = n" "\<And>u. u < n \<Longrightarrow> ?adj ! u = G.heads u"
     by (simp_all add: bucket_length bucket_nth[OF ends(1)] dfs_data.heads_def erase_weights_def filter_map comp_def case_prod_unfold)
   obtain seen ord mk where D: "G.dfs = Some ([],seen,ord)" "G.dfs_inv ([],seen,ord)"
@@ -2140,7 +2140,7 @@ lemmas wpub_condense_llvm =
 
 
 lemma wpub_condense_ready:
-  assumes V: "word_input n A src" and P: "tval (tpub_prepare n A src) = (ns,mk,adj)"
+  assumes V: "valid_unbounded_input n A src" and P: "tval (tpub_prepare n A src) = (ns,mk,adj)"
     and W: "2 * (length A + 2 * n) + 1 < max_snat LENGTH('l::len2)"
   shows "simr (wpub_condense_result ns adj) Kpub_condense (tpub_condense n ns adj)
     (wpub_condense TYPE('l) n ns (map Some adj))"
@@ -2235,7 +2235,7 @@ abbreviation "wpub_result_assn TY \<equiv> snat_assn' TY \<times>\<^sub>a wpub_d
 definition wpub_project :: "wpub_dists \<Rightarrow> nat \<Rightarrow> int option" where
   "wpub_project D i = (if fst D ! i then Some (snd D ! i) else None)"
 
-definition wpub_observe :: "wpub_result \<Rightarrow> result option" where
+definition wpub_observe :: "wpub_result \<Rightarrow> shortest_path_result option" where
   "wpub_observe z = (case z of (tag,ds) \<Rightarrow>
      if tag = 0 then None else if tag = 1 then Some Negative_Cycle else if tag = 2 then Some Overflow
      else Some (Distances (map (wpub_project ds) [0..<length (fst ds)])))"
@@ -2489,7 +2489,7 @@ proof -
     show "wpub_project ds v = (if mk ! v then ?src ! (cid ! v) else None)"
       unfolding E[OF V] using J[OF V] by (cases "mk ! v") (simp_all add: nth_map)
   qed
-  show ?thesis unfolding wpub_observe_def rrestore_def N prod.case result.case by (simp add: A)
+  show ?thesis unfolding wpub_observe_def rrestore_def N prod.case shortest_path_result.case by (simp add: A)
 qed
 
 lemma wpub_drop_dists_ret: "wpub_drop_dists TY x = RETURNT ()"
@@ -6461,7 +6461,7 @@ lemmas wpub_core_init_llvm =
   llvm_costed_refinement[OF wpub_core_init_impl.refine[to_hnr, unfolded APP_def PR_CONST_def]
     wpub_core_init_simr[unfolded simr_def]]
 
-definition tpub_core_finish :: "nat \<Rightarrow> wcore_init_out \<Rightarrow> result tick" where
+definition tpub_core_finish :: "nat \<Rightarrow> wcore_init_out \<Rightarrow> shortest_path_result tick" where
   "tpub_core_finish N x = (case x of ((ef,et,wl,fw,bw,raw),(W,kw,ch,sb,J,r,lt,T),(ms,v,bt,bL,bb)) \<Rightarrow>
      band_scaling_ram.rcore N (\<lambda>out. if out then fst fw else fst bw) (\<lambda>out. if out then fst (snd fw) else fst (snd bw))
        (\<lambda>out. if out then snd (snd fw) else snd (snd bw)) ef et raw r r lt bt wl ms v bL bb ch sb J T)"
@@ -7066,7 +7066,7 @@ proof -
   show ?thesis by (rule simr_mono[OF S wfinish_K0])
 qed
 
-definition wpub_finish_rel :: "nat \<Rightarrow> wpub_result \<Rightarrow> result \<Rightarrow> bool" where
+definition wpub_finish_rel :: "nat \<Rightarrow> wpub_result \<Rightarrow> shortest_path_result \<Rightarrow> bool" where
   "wpub_finish_rel N r v \<longleftrightarrow> wpub_observe r = Some v \<and>
      (fst r=1 \<or> fst r=3) \<and> (fst r=3 \<longrightarrow> length (fst (snd r))=N \<and> length (snd (snd r))=N)"
 
@@ -7091,7 +7091,7 @@ lemma wfinish_bind:
   by (rule simr_bind[OF assms(1)]) (simp only: assms(2))
 
 definition tpub_finish :: "nat \<Rightarrow> nat list \<Rightarrow> nat list \<Rightarrow> int list \<Rightarrow> int list
-    \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> int list option \<Rightarrow> result tick" where
+    \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> int list option \<Rightarrow> shortest_path_result tick" where
   "tpub_finish N st to raw Tl sb sv qo = (case qo of None \<Rightarrow> tret Negative_Cycle
   | Some q \<Rightarrow> do {
       a \<leftarrow> step 1 ((2::int)^sb);
@@ -7287,14 +7287,14 @@ section \<open>The exact counted stages and public word bounds\<close>
 
 
 
-definition tpub_entry_valid :: "nat \<Rightarrow> arc list \<Rightarrow> nat \<Rightarrow> result option tick" where
+definition tpub_entry_valid :: "nat \<Rightarrow> arc list \<Rightarrow> nat \<Rightarrow> shortest_path_result option tick" where
   "tpub_entry_valid n A s = do {
      (ns,mk,adj) \<leftarrow> tpub_prepare n A s;
      (cid,cs) \<leftarrow> tpub_condense n ns adj;
      r \<leftarrow> rcore_answer (fst cs) (length ns);
      trestore n mk cid r }"
 
-definition tpub_entry :: "nat \<Rightarrow> arc list \<Rightarrow> nat \<Rightarrow> result option tick" where
+definition tpub_entry :: "nat \<Rightarrow> arc list \<Rightarrow> nat \<Rightarrow> shortest_path_result option tick" where
   "tpub_entry n A s = do {
      ok \<leftarrow> tinput n A s;
      if ok then tpub_entry_valid n A s else tret None }"
@@ -7355,13 +7355,13 @@ definition wpub_result_layout :: "nat \<Rightarrow> wpub_result \<Rightarrow> bo
   "wpub_result_layout n x \<longleftrightarrow>
      fst x \<le> 3 \<and> (fst x = 3 \<longrightarrow> length (fst (snd x)) = n \<and> length (snd (snd x)) = n)"
 
-definition wpub_entry_rel :: "nat \<Rightarrow> wpub_result \<Rightarrow> result option \<Rightarrow> bool" where
+definition wpub_entry_rel :: "nat \<Rightarrow> wpub_result \<Rightarrow> shortest_path_result option \<Rightarrow> bool" where
   "wpub_entry_rel n x y \<longleftrightarrow> wpub_result_layout n x \<and> wpub_observe x = y"
 
-definition wpub_core_rel :: "nat \<Rightarrow> wpub_result \<Rightarrow> result \<Rightarrow> bool" where
+definition wpub_core_rel :: "nat \<Rightarrow> wpub_result \<Rightarrow> shortest_path_result \<Rightarrow> bool" where
   "wpub_core_rel n x y \<longleftrightarrow> wpub_entry_rel n x (Some y)"
 
-fun wpub_result_tag :: "result option \<Rightarrow> nat" where
+fun wpub_result_tag :: "shortest_path_result option \<Rightarrow> nat" where
   "wpub_result_tag None = 0"
 | "wpub_result_tag (Some Negative_Cycle) = 1"
 | "wpub_result_tag (Some Overflow) = 2"
@@ -9831,7 +9831,7 @@ text \<open>The caller supplies only the full core's refinement on the compact
   succeeds. Tags for cycle and overflow are restored unchanged.\<close>
 
 lemma wpub_entry_valid_spec:
-  assumes V: "word_input n A s" and m: "m = length A"
+  assumes V: "valid_unbounded_input n A s" and m: "m = length A"
     and fit: "2 * (length A + 2 * n) + 1 < max_snat LENGTH('l::len2)" "3 < max_snat LENGTH('l)"
     and H: "\<And>ns. unbounded_compaction n A s ns \<Longrightarrow>
        simr (wpub_core_rel (length ns)) K (rcore_answer (weighted_records A ns) (length ns))
@@ -9912,7 +9912,7 @@ proof -
   let ?I = "tinput n A s"
   let ?B = "tpub_entry_valid n A s"
   let ?T = "tpub_entry n A s"
-  let ?v = "word_input n A s"
+  let ?v = "valid_unbounded_input n A s"
   let ?q = "if ?v then ttime ?B + (n+1) else 2"
   let ?P = "\<lambda>x. wpub_entry_rel n x (tval ?T)"
   have mfit: "m < max_snat LENGTH('l)" using fit(1) unfolding m by presburger
@@ -9976,14 +9976,14 @@ lemma wpub_entry_public_result:
   assumes R: "wpub_entry_rel n x (tval (rpublic n A s))"
   shows "wpub_observe x = band_public n A s"
     "fst x = wpub_result_tag (band_public n A s)"
-    "wpub_observe x = Some r \<Longrightarrow> word_result n A s r"
+    "wpub_observe x = Some r \<Longrightarrow> correct_unbounded_shortest_paths n A s r"
     "fst x = 3 \<Longrightarrow> length (fst (snd x)) = n \<and> length (snd (snd x)) = n"
 proof -
   have obs: "wpub_observe x = tval (rpublic n A s)" using R unfolding wpub_entry_rel_def by blast
   show "wpub_observe x = band_public n A s" unfolding obs by (rule rpublic_spec(1))
   show "fst x = wpub_result_tag (band_public n A s)"
     unfolding rpublic_spec(1)[symmetric] by (rule wpub_entry_rel_tag[OF R])
-  show "wpub_observe x = Some r \<Longrightarrow> word_result n A s r" unfolding obs by (rule rpublic_word_ram(2))
+  show "wpub_observe x = Some r \<Longrightarrow> correct_unbounded_shortest_paths n A s r" unfolding obs by (rule rpublic_word_ram(2))
   show "fst x = 3 \<Longrightarrow> length (fst (snd x)) = n \<and> length (snd (snd x)) = n"
     using R unfolding wpub_entry_rel_def wpub_result_layout_def by blast
 qed
@@ -10153,13 +10153,13 @@ section \<open>Explicit bounds for the compact scaling and finishing budgets\<cl
 context unbounded_compaction
 begin
 
-interpretation S: staged_sssp rN rst rto rid "tails C" "targets C" rW rraw edgeweight rT by (rule band_rows_staged)
+interpretation S: staged_sssp rN rst rto rid "tails C" "targets C" rW rraw edgeweight rT by (rule compact_rows(1))
 
 lemma rcore_compact_scale_locale:
   "band_scaling_ram rN rst rto rid (tails C) (targets C) rW rraw edgeweight rT rr rr rkw (level_table rr (2 ^ rkw))
     (btab_dp (Suc rvol)) rvol (weights C) (word_rows.masses rN rst) rvol (band_levels rvol) (band_bits rvol)
     S.H.G.saved (rH - S.H.G.saved) (bits rW + (rH - S.H.G.saved))"
-proof (intro band_scaling_ram.intro[OF band_rows_staged] nat_keys.intro band_scaling_ram_axioms.intro)
+proof (intro band_scaling_ram.intro[OF compact_rows(1)] nat_keys.intro band_scaling_ram_axioms.intro)
   show "0 < rr" by simp
   show "rkw \<le> rr * rr" using Suc_sqrt_power2_gt[of rkw] by (simp add: power2_eq_square)
   show "rN < 2 ^ rkw" by (rule less_two_power_bits)
@@ -10483,7 +10483,7 @@ proof -
 qed
 
 interpretation S: staged_sssp rN rst rto rid "tails C" "targets C" rW rraw edgeweight rT
-  by (rule band_rows_staged)
+  by (rule compact_rows(1))
 
 interpretation R: band_scaling_ram rN rst rto rid "tails C" "targets C" rW rraw edgeweight rT rr rr rkw "level_table rr (2 ^ rkw)"
     "btab_dp (Suc rvol)" rvol "weights C" "word_rows.masses rN rst" rvol "band_levels rvol" "band_bits rvol"
@@ -12171,7 +12171,7 @@ context unbounded_compaction
 begin
 
 interpretation S: staged_sssp rN rst rto rid "tails C" "targets C" rW rraw edgeweight rT
-  by (rule band_rows_staged)
+  by (rule compact_rows(1))
 
 interpretation R: band_scaling_ram rN rst rto rid "tails C" "targets C" rW rraw edgeweight rT rr rr rkw "level_table rr (2 ^ rkw)"
     "btab_dp (Suc rvol)" rvol "weights C" "word_rows.masses rN rst" rvol "band_levels rvol" "band_bits rvol"
@@ -12426,7 +12426,7 @@ context unbounded_compaction
 begin
 
 interpretation S: staged_sssp rN rst rto rid "tails C" "targets C" rW rraw edgeweight rT
-  by (rule band_rows_staged)
+  by (rule compact_rows(1))
 
 interpretation R: band_scaling_ram rN rst rto rid "tails C" "targets C" rW rraw edgeweight rT rr rr rkw "level_table rr (2 ^ rkw)"
     "btab_dp (Suc rvol)" rvol "weights C" "word_rows.masses rN rst" rvol "band_levels rvol" "band_bits rvol"
@@ -12548,7 +12548,7 @@ lemmas mikan_public_llvm =
     mikan_public_simr[unfolded simr_def]]
 
 lemma mikan_public_credit_bound:
-  assumes I: "word_input n A s"
+  assumes I: "valid_unbounded_input n A s"
   shows "real (Sum_any (the_acost (ttime (rpublic n A s) *m Kmikan)))
     \<le> public_bound n (length A) (weight_bound A) * real (Sum_any (the_acost Kmikan))"
   unfolding sum_credits_mult of_nat_mult
@@ -12558,7 +12558,7 @@ lemma mikan_public_observe:
   assumes P: "wpub_entry_rel n x (tval (rpublic n A s))"
   shows "wpub_observe x = band_public n A s"
     "fst x = wpub_result_tag (band_public n A s)"
-    "wpub_observe x = Some r \<Longrightarrow> word_result n A s r"
+    "wpub_observe x = Some r \<Longrightarrow> correct_unbounded_shortest_paths n A s r"
     "fst x = 3 \<Longrightarrow> length (fst (snd x)) = n \<and> length (snd (snd x)) = n"
   by (rule wpub_entry_public_result[OF P]; assumption)+
 
@@ -12595,18 +12595,18 @@ qed
 
 lemma wpub_mag_int64_input:
   fixes A :: "arc list"
-  assumes I: "word_input n A s" and n: "n \<le> (2::nat)^64"
-    and z: "\<And>u v z. (u,v,z) \<in> set A \<Longrightarrow> in_int64 z"
+  assumes I: "valid_unbounded_input n A s" and n: "n \<le> (2::nat)^64"
+    and z: "\<And>u v z. (u,v,z) \<in> set A \<Longrightarrow> fits_signed_64_bits z"
   shows "mag A \<le> (2::nat)^64"
 proof (unfold mag_list_le, intro ballI)
   fix a assume a: "a \<in> set A"
   obtain u v w where E: "a = (u,v,w)" by (cases a rule: prod_cases3)
   have arc: "(u,v,w) \<in> set A" by (rule a[unfolded E])
-  have U: "u < n" "v < n" using I arc by (auto simp: word_input_def list_all_iff)
+  have U: "u < n" "v < n" using I arc by (auto simp: valid_unbounded_input_def list_all_iff)
   have uv: "u \<le> (2::nat)^64" "v \<le> (2::nat)^64"
     using le_trans[OF less_imp_le[OF U(1)] n] le_trans[OF less_imp_le[OF U(2)] n] by simp_all
   have Z: "\<bar>w\<bar> \<le> (2::int)^63"
-    using z[OF arc] by (simp add: in_int64_def int64_min_def int64_max_def abs_le_iff)
+    using z[OF arc] by (simp add: fits_signed_64_bits_def abs_le_iff)
   have "mag w \<le> (2::nat)^63"
     unfolding mag_simps(2) using nat_mono[OF Z] by simp
   also have "\<dots> \<le> (2::nat)^64" by simp
@@ -12615,9 +12615,9 @@ qed
 
 lemma wpub_wide_1024_of_int64:
   fixes A :: "arc list"
-  assumes I: "word_input n A s"
+  assumes I: "valid_unbounded_input n A s"
     and n: "n \<le> (2::nat)^64" and m: "length A \<le> (2::nat)^64"
-    and z: "\<And>u v z. (u,v,z) \<in> set A \<Longrightarrow> in_int64 z"
+    and z: "\<And>u v z. (u,v,z) \<in> set A \<Longrightarrow> fits_signed_64_bits z"
   shows "wpub_wide TYPE(1024) n A"
   by (rule wpub_wide_1024_of_bounds[OF n m wpub_mag_int64_input[OF I n z]])
 
@@ -12635,13 +12635,13 @@ ML \<open>
 lemma mikan_arc64_mag:
   fixes A :: "arc list"
   assumes W: "\<And>u v w. (u,v,w) \<in> set A \<Longrightarrow>
-      u \<le> (2::nat)^64 \<and> v \<le> 2^64 \<and> in_int64 w"
+      u \<le> (2::nat)^64 \<and> v \<le> 2^64 \<and> fits_signed_64_bits w"
   shows "mag A \<le> (2::nat)^64"
 proof (unfold mag_list_le, intro ballI)
   fix a assume a: "a \<in> set A"
   obtain u v w where E: "a = (u,v,w)" by (cases a rule: prod_cases3)
   have Z: "\<bar>w\<bar> \<le> (2::int)^63"
-    using W[OF a[unfolded E]] by (simp add: in_int64_def int64_min_def int64_max_def abs_le_iff)
+    using W[OF a[unfolded E]] by (simp add: fits_signed_64_bits_def abs_le_iff)
   have "mag w \<le> (2::nat)^63"
     unfolding mag_simps(2) using nat_mono[OF Z] by simp
   also have "\<dots> \<le> (2::nat)^64" by simp
@@ -12651,7 +12651,7 @@ qed
 theorem mikan_public_1024_simr:
   assumes n: "n \<le> (2::nat)^64" and m: "m = length A" "m \<le> (2::nat)^64"
     and W: "\<And>u v w. (u,v,w) \<in> set A \<Longrightarrow>
-      u \<le> (2::nat)^64 \<and> v \<le> 2^64 \<and> in_int64 w"
+      u \<le> (2::nat)^64 \<and> v \<le> 2^64 \<and> fits_signed_64_bits w"
   shows "simr (wpub_entry_rel n) Kmikan (rpublic n A src) (wpub_mikan TYPE(1024) n m src A)"
 proof -
   have A: "length A \<le> (2::nat)^64" using m(2) unfolding m(1) .

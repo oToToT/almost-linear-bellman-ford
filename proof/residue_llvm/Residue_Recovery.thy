@@ -32,16 +32,16 @@ next
 qed
 
 lemma shortest_heap_range:
-  assumes dp: "dpre n st to sc pr" and v: "v<n" and ex: "is_distance (rarcs n st to sc pr) 0 v k"
+  assumes dp: "dpre n st to sc pr" and v: "v<n" and ex: "is_shortest_distance (rarcs n st to sc pr) 0 v k"
   shows "0\<le>k" "k<2^252"
 proof -
   let ?A="rarcs n st to sc pr"
-  obtain p where p: "SSSP_Spec.walk ?A 0 p v" "weight p=k" using ex unfolding is_distance_def by blast
+  obtain p where p: "is_arc_walk ?A 0 p v" "walk_weight p=k" using ex unfolding is_shortest_distance_def by blast
   show "0\<le>k" using walk_nonneg[OF dp p(1)] p(2) by simp
   have n: "0<n" "int n\<le>2^62" using dp by (simp_all add: dpre_def)
   have heads: "\<forall>(a,b,c)\<in>set ?A. b<n" using rarcs_props[OF dp] by auto
-  obtain q where q: "SSSP_Spec.walk ?A 0 q v" "length q<n" using short_walk[OF p(1) n(1) heads] by blast
-  have k: "k\<le>weight q" using ex q(1) unfolding is_distance_def by blast
+  obtain q where q: "is_arc_walk ?A 0 q v" "length q<n" using short_walk[OF p(1) n(1) heads] by blast
+  have k: "k\<le>walk_weight q" using ex q(1) unfolding is_shortest_distance_def by blast
   have l: "int(length q)\<le>2^62" using q(2) n(2) by linarith
   have m: "int(length q)*(2^128+2)\<le>(2::int)^62*(2^128+2)" by (rule mult_right_mono[OF l]) simp
   have prices: "\<bar>pr!0\<bar>\<le>2^250" "\<bar>pr!v\<bar>\<le>2^250" using dp n v unfolding dpre_def by auto
@@ -53,9 +53,9 @@ begin
 
 lemma vertex_recovery:
   assumes got: "fst reduced_run=SPrice pr" and scan: "row_certificate H.G.H H.G.H W=(h,T)"
-    and v: "v<N" and key: "is_distance (rarcs N st0 to0 H.scaled (H.price ((!) pr))) 0 v k"
+    and v: "v<N" and key: "is_shortest_distance (rarcs N st0 to0 H.scaled (H.price ((!) pr))) 0 v k"
   defines "q\<equiv>(k+pr!v-pr!0) div H.G.a" and "r\<equiv>T v-T 0"
-  shows "recover_word q r (mask h)\<le>SPECT(emb (is_distance W 0 v) (ecredits 3))"
+  shows "recover_word q r (mask h)\<le>SPECT(emb (is_shortest_distance W 0 v) (ecredits 3))"
 proof -
   have dp: "dpre N st0 to0 H.scaled (H.price ((!) pr))" by (rule retained_dpre[OF got])
   have h: "h=H.G.saved" using row_certificate_exact(2)[OF order_refl scan] by (simp only: H.G.saved_def)
@@ -80,8 +80,8 @@ proof -
   have fit1: "q-r\<in>sints 256" by (rule sints_256) (use lo hi r in \<open>simp add: abs_less_iff; linarith\<close>)
   have fit2: "q-((q-r) AND mask h)\<in>sints 256" by (rule sints_256) (use lo hi ex hp in \<open>simp add: abs_less_iff; linarith\<close>)
   interpret R: residue_graph W N T "(!) pr" H.G.a H.G.g by (rule H.G.residue_model)
-  have d: "is_distance R.rs 0 v k" using key by (simp only: H.heap_lengths)
-  have ans: "is_distance W 0 v (q-((q-r) AND mask h))"
+  have d: "is_shortest_distance R.rs 0 v k" using key by (simp only: H.heap_lengths)
+  have ans: "is_shortest_distance W 0 v (q-((q-r) AND mask h))"
     using R.residue_distance[OF price_feasible[OF got] H.G.src d]
     by (simp add: R.decode_remainder q_def r_def h Let_def take_bit_eq_mask[symmetric] take_bit_eq_mod)
   show ?thesis by (rule order.trans[OF recover_word_correct[OF fit1 fit2] SPECT_emb_mono]) (use ans in simp)

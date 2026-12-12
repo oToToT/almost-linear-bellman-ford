@@ -3,11 +3,11 @@ theory Finish_RAM
   imports Tick "Mikan_Math.Compact_Solver"
 begin
 
-instantiation result :: mag begin
-fun mag_result :: "result \<Rightarrow> nat" where
-  "mag_result Negative_Cycle = 0"
-| "mag_result Overflow = 0"
-| "mag_result (Distances ds) = mag ds"
+instantiation shortest_path_result :: mag begin
+fun mag_shortest_path_result :: "shortest_path_result \<Rightarrow> nat" where
+  "mag_shortest_path_result Negative_Cycle = 0"
+| "mag_shortest_path_result Overflow = 0"
+| "mag_shortest_path_result (Distances ds) = mag ds"
 instance ..
 end
 

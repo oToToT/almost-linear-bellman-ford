@@ -15,7 +15,7 @@ text \<open>
   \<^item> A vertex other than the source is reachable exactly when it is one of the library's
     vertices.
   \<^item> If the source reaches no negative cycle, every reachable vertex other than the source
-    has a distance, and \<open>is_distance\<close> holds exactly for the label that the library's
+    has a distance, and \<open>is_shortest_distance\<close> holds exactly for the label that the library's
     Bellman--Ford computes.
 
   The library's graph differs from the contract's in three ways, and the translation below
@@ -62,17 +62,17 @@ lemma fun_map: "Map Map.empty (\<lambda>v x m. m(v \<mapsto> x)) (\<lambda>v m. 
 subsection \<open>Walks in the contract\<close>
 
 lemma walk_append:
-  "SSSP_Spec.walk es u (p @ q) v \<longleftrightarrow> (\<exists>x. SSSP_Spec.walk es u p x \<and> SSSP_Spec.walk es x q v)"
+  "is_arc_walk es u (p @ q) v \<longleftrightarrow> (\<exists>x. is_arc_walk es u p x \<and> is_arc_walk es x q v)"
 proof (induction p arbitrary: u)
   case (Cons e p)
   then show ?case by (cases e) auto
 qed simp
 
-lemma weight_Cons [simp]: "SSSP_Spec.weight ((a, b, w) # p) = w + SSSP_Spec.weight p"
-  by (simp add: weight_def)
+lemma weight_Cons [simp]: "walk_weight ((a, b, w) # p) = w + walk_weight p"
+  by (simp add: walk_weight_def)
 
-lemma weight_Nil [simp]: "SSSP_Spec.weight [] = 0"
-  by (simp add: weight_def)
+lemma weight_Nil [simp]: "walk_weight [] = 0"
+  by (simp add: walk_weight_def)
 
 lemma reachable_source: "SSSP_Spec.reachable es s s"
   unfolding SSSP_Spec.reachable_def by (rule exI[of _ "[]"]) simp
@@ -81,9 +81,9 @@ lemma reachable_arc:
   assumes "SSSP_Spec.reachable es s a" "(a, b, w) \<in> set es"
   shows "SSSP_Spec.reachable es s b"
 proof -
-  from assms(1) obtain p where "SSSP_Spec.walk es s p a"
+  from assms(1) obtain p where "is_arc_walk es s p a"
     unfolding SSSP_Spec.reachable_def by blast
-  with assms(2) have "SSSP_Spec.walk es s (p @ [(a, b, w)]) b"
+  with assms(2) have "is_arc_walk es s (p @ [(a, b, w)]) b"
     by (auto simp: walk_append)
   then show ?thesis
     unfolding SSSP_Spec.reachable_def by blast
@@ -109,7 +109,7 @@ lemma hd_walk_verts [simp]: "hd (walk_verts u p) = u"
 lemma length_walk_verts: "p \<noteq> [] \<Longrightarrow> 2 \<le> length (walk_verts u p)"
   by (cases p) (auto simp: walk_verts_def)
 
-lemma last_walk_verts: "SSSP_Spec.walk es u p v \<Longrightarrow> last (walk_verts u p) = v"
+lemma last_walk_verts: "is_arc_walk es u p v \<Longrightarrow> last (walk_verts u p) = v"
 proof (induction p arbitrary: u)
   case (Cons e p)
   then show ?case by (cases e) auto
@@ -139,7 +139,8 @@ lemma in_E: "(a, b) \<in> set E \<longleftrightarrow> SSSP_Spec.reachable es s a
   by (force simp: lib_es_def arc_ends_def)
 
 lemma in_V: "v \<in> set V \<longleftrightarrow> (\<exists>a b. (a, b) \<in> set E \<and> (v = a \<or> v = b))"
-  by (force simp: lib_vs_def)
+  unfolding lib_vs_def set_remdups
+  by (induction E) (auto split: prod.splits)
 
 lemma arc_in_V:
   assumes "SSSP_Spec.reachable es s a" "(a, b, w) \<in> set es"
@@ -221,8 +222,8 @@ subsection \<open>Translating walks\<close>
 text \<open>A walk from a reachable vertex becomes a vertex list that weighs no more.\<close>
 
 lemma walk_verts_weight:
-  assumes "SSSP_Spec.walk es u p v" "SSSP_Spec.reachable es s u"
-  shows "lib.weight (walk_verts u p) \<le> ereal (of_int (SSSP_Spec.weight p))"
+  assumes "is_arc_walk es u p v" "SSSP_Spec.reachable es s u"
+  shows "lib.weight (walk_verts u p) \<le> ereal (of_int (walk_weight p))"
   using assms
 proof (induction p arbitrary: u)
   case Nil
@@ -231,27 +232,27 @@ next
   case (Cons e p)
   obtain a b w where e: "e = (a, b, w)"
     by (cases e)
-  with Cons.prems have arc: "(u, b, w) \<in> set es" and rest: "SSSP_Spec.walk es b p v"
+  with Cons.prems have arc: "(u, b, w) \<in> set es" and rest: "is_arc_walk es b p v"
     by auto
   have "lib.weight (walk_verts u (e # p)) = c u b + lib.weight (walk_verts b p)"
     by (simp add: e walk_verts_def)
-  also have "\<dots> \<le> ereal (of_int w) + ereal (of_int (SSSP_Spec.weight p))"
+  also have "\<dots> \<le> ereal (of_int w) + ereal (of_int (walk_weight p))"
     using cost_le[OF Cons.prems(2) arc] Cons.IH[OF rest reachable_arc[OF Cons.prems(2) arc]]
     by (rule add_mono)
-  also have "\<dots> = ereal (of_int (SSSP_Spec.weight (e # p)))"
+  also have "\<dots> = ereal (of_int (walk_weight (e # p)))"
     by (simp add: e)
   finally show ?case .
 qed
 
 lemma walk_verts_in_V:
-  assumes "SSSP_Spec.walk es u p v" "SSSP_Spec.reachable es s u" "p \<noteq> []"
+  assumes "is_arc_walk es u p v" "SSSP_Spec.reachable es s u" "p \<noteq> []"
   shows "set (walk_verts u p) \<subseteq> set V"
   using assms
 proof (induction p arbitrary: u)
   case (Cons e p)
   obtain a b w where e: "e = (a, b, w)"
     by (cases e)
-  with Cons.prems have arc: "(u, b, w) \<in> set es" and rest: "SSSP_Spec.walk es b p v"
+  with Cons.prems have arc: "(u, b, w) \<in> set es" and rest: "is_arc_walk es b p v"
     by auto
   have "u \<in> set V" "b \<in> set V"
     using arc_in_V[OF Cons.prems(2) arc] by auto
@@ -262,7 +263,7 @@ proof (induction p arbitrary: u)
 qed simp
 
 lemma walk_vs_path:
-  assumes "SSSP_Spec.walk es s p v" "v \<noteq> s"
+  assumes "is_arc_walk es s p v" "v \<noteq> s"
   shows "lib.vs_path s v (walk_verts s p)"
 proof -
   from assms have "p \<noteq> []"
@@ -276,11 +277,11 @@ text \<open>A vertex list of finite weight becomes a walk of the same weight fro
 
 lemma verts_to_walk:
   assumes "lib.weight P < PInfty" "2 \<le> length P"
-  obtains p where "SSSP_Spec.walk es (hd P) p (last P)"
-    "ereal (of_int (SSSP_Spec.weight p)) = lib.weight P" "SSSP_Spec.reachable es s (hd P)"
+  obtains p where "is_arc_walk es (hd P) p (last P)"
+    "ereal (of_int (walk_weight p)) = lib.weight P" "SSSP_Spec.reachable es s (hd P)"
 proof -
-  have "\<exists>p. SSSP_Spec.walk es (hd P) p (last P)
-          \<and> ereal (of_int (SSSP_Spec.weight p)) = lib.weight P \<and> SSSP_Spec.reachable es s (hd P)"
+  have "\<exists>p. is_arc_walk es (hd P) p (last P)
+          \<and> ereal (of_int (walk_weight p)) = lib.weight P \<and> SSSP_Spec.reachable es s (hd P)"
     using assms
   proof (induction P rule: lib.weight.induct)
     case (3 x y xs)
@@ -303,8 +304,8 @@ proof -
       case (Cons z zs)
       then have "2 \<le> length (y # xs)"
         by simp
-      from "3.IH"[OF fin(2) this] obtain q where q: "SSSP_Spec.walk es y q (last (y # xs))"
-        "ereal (of_int (SSSP_Spec.weight q)) = lib.weight (y # xs)"
+      from "3.IH"[OF fin(2) this] obtain q where q: "is_arc_walk es y q (last (y # xs))"
+        "ereal (of_int (walk_weight q)) = lib.weight (y # xs)"
         by auto
       show ?thesis
         using w reach_x q(1) q(2)[symmetric] by (auto intro!: exI[of _ "(x, y, w) # q"])
@@ -320,10 +321,10 @@ theorem negative_cycle_iff:
   "reachable_negative_cycle es s \<longleftrightarrow> (\<exists>C. lib.weight C < 0 \<and> hd C = last C)"
 proof
   assume "reachable_negative_cycle es s"
-  then obtain v C where C: "SSSP_Spec.reachable es s v" "SSSP_Spec.walk es v C v"
-    "SSSP_Spec.weight C < 0"
+  then obtain v C where C: "SSSP_Spec.reachable es s v" "is_arc_walk es v C v"
+    "walk_weight C < 0"
     unfolding reachable_negative_cycle_def by blast
-  have "lib.weight (walk_verts v C) \<le> ereal (of_int (SSSP_Spec.weight C))"
+  have "lib.weight (walk_verts v C) \<le> ereal (of_int (walk_weight C))"
     using C(2,1) by (rule walk_verts_weight)
   also have "\<dots> < 0"
     using C(3) by (simp add: zero_ereal_def)
@@ -340,12 +341,12 @@ next
     using C(1) by (cases C rule: lib.weight.cases) auto
   have fin: "lib.weight C < PInfty"
     using C(1) by (cases "lib.weight C") auto
-  obtain p where p: "SSSP_Spec.walk es (hd C) p (last C)"
-    "ereal (of_int (SSSP_Spec.weight p)) = lib.weight C" "SSSP_Spec.reachable es s (hd C)"
+  obtain p where p: "is_arc_walk es (hd C) p (last C)"
+    "ereal (of_int (walk_weight p)) = lib.weight C" "SSSP_Spec.reachable es s (hd C)"
     by (rule verts_to_walk[OF fin len])
-  have "ereal (of_int (SSSP_Spec.weight p)) < 0"
+  have "ereal (of_int (walk_weight p)) < 0"
     using p(2) C(1) by simp
-  then have "SSSP_Spec.weight p < 0"
+  then have "walk_weight p < 0"
     by (simp add: zero_ereal_def)
   with p C(2) show "reachable_negative_cycle es s"
     unfolding reachable_negative_cycle_def by auto
@@ -356,7 +357,7 @@ theorem reachable_iff:
   shows "SSSP_Spec.reachable es s v \<longleftrightarrow> v \<in> set V"
 proof
   assume "SSSP_Spec.reachable es s v"
-  then obtain p where p: "SSSP_Spec.walk es s p v"
+  then obtain p where p: "is_arc_walk es s p v"
     unfolding SSSP_Spec.reachable_def by blast
   then have "set (walk_verts s p) \<subseteq> set V" "last (walk_verts s p) = v"
     using walk_vs_path[OF p assms] by (auto simp: lib.vs_path_def)
@@ -378,10 +379,10 @@ lemma opt_path_shape:
 
 lemma opt_path_walk:
   assumes "lib.opt_vs_path s v P" "lib.weight P < PInfty"
-  obtains q where "SSSP_Spec.walk es s q v" "ereal (of_int (SSSP_Spec.weight q)) = lib.weight P"
+  obtains q where "is_arc_walk es s q v" "ereal (of_int (walk_weight q)) = lib.weight P"
 proof -
-  obtain q where "SSSP_Spec.walk es (hd P) q (last P)"
-    "ereal (of_int (SSSP_Spec.weight q)) = lib.weight P"
+  obtain q where "is_arc_walk es (hd P) q (last P)"
+    "ereal (of_int (walk_weight q)) = lib.weight P"
     using verts_to_walk[OF assms(2) opt_path_shape(1)[OF assms(1)]] by blast
   moreover have "hd P = s" "last P = v"
     using opt_path_shape[OF assms(1)] by auto
@@ -391,12 +392,12 @@ qed
 
 theorem distance_iff:
   assumes "v \<noteq> s"
-  shows "is_distance es s v d \<longleftrightarrow> (\<exists>P. lib.opt_vs_path s v P \<and> lib.weight P = ereal (of_int d))"
+  shows "is_shortest_distance es s v d \<longleftrightarrow> (\<exists>P. lib.opt_vs_path s v P \<and> lib.weight P = ereal (of_int d))"
 proof
-  assume "is_distance es s v d"
-  then obtain p0 where p0: "SSSP_Spec.walk es s p0 v" "SSSP_Spec.weight p0 = d"
-    and least: "\<And>p. SSSP_Spec.walk es s p v \<Longrightarrow> d \<le> SSSP_Spec.weight p"
-    unfolding is_distance_def by blast
+  assume "is_shortest_distance es s v d"
+  then obtain p0 where p0: "is_arc_walk es s p0 v" "walk_weight p0 = d"
+    and least: "\<And>p. is_arc_walk es s p v \<Longrightarrow> d \<le> walk_weight p"
+    unfolding is_shortest_distance_def by blast
   have "v \<in> set V"
     using p0(1) reachable_iff[OF assms] unfolding SSSP_Spec.reachable_def by blast
   then obtain P where P: "lib.opt_vs_path s v P"
@@ -408,8 +409,8 @@ proof
   finally have upper: "lib.weight P \<le> ereal (of_int d)" .
   then have "lib.weight P < PInfty"
     by (rule le_less_trans) simp
-  with P obtain q where q: "SSSP_Spec.walk es s q v"
-    "ereal (of_int (SSSP_Spec.weight q)) = lib.weight P"
+  with P obtain q where q: "is_arc_walk es s q v"
+    "ereal (of_int (walk_weight q)) = lib.weight P"
     by (rule opt_path_walk)
   have "ereal (of_int d) \<le> lib.weight P"
     using least[OF q(1)] q(2)[symmetric] by simp
@@ -423,48 +424,48 @@ next
     by blast
   have "lib.weight P < PInfty"
     using P(2) by simp
-  with P(1) obtain q where q: "SSSP_Spec.walk es s q v"
-    "ereal (of_int (SSSP_Spec.weight q)) = lib.weight P"
+  with P(1) obtain q where q: "is_arc_walk es s q v"
+    "ereal (of_int (walk_weight q)) = lib.weight P"
     by (rule opt_path_walk)
-  have "d \<le> SSSP_Spec.weight p" if p: "SSSP_Spec.walk es s p v" for p
+  have "d \<le> walk_weight p" if p: "is_arc_walk es s p v" for p
   proof -
     have "ereal (of_int d) \<le> lib.weight (walk_verts s p)"
       using P walk_vs_path[OF p assms] by (auto simp: lib.opt_vs_path_def)
-    also have "\<dots> \<le> ereal (of_int (SSSP_Spec.weight p))"
+    also have "\<dots> \<le> ereal (of_int (walk_weight p))"
       using p reachable_source by (rule walk_verts_weight)
     finally show ?thesis
       by simp
   qed
-  with q P(2) show "is_distance es s v d"
-    unfolding is_distance_def by auto
+  with q P(2) show "is_shortest_distance es s v d"
+    unfolding is_shortest_distance_def by auto
 qed
 
 theorem distance_exists:
   assumes "v \<in> set V" "v \<noteq> s"
-  shows "\<exists>d. is_distance es s v d"
+  shows "\<exists>d. is_shortest_distance es s v d"
 proof -
-  obtain p where p: "SSSP_Spec.walk es s p v"
+  obtain p where p: "is_arc_walk es s p v"
     using V_reachable[OF assms(1)] unfolding SSSP_Spec.reachable_def by blast
   obtain P where P: "lib.opt_vs_path s v P"
     using lib.optpath_exists[OF library_no_negative_cycle assms(2)[symmetric] source_in_V assms(1)]
     by blast
   have "lib.weight P \<le> lib.weight (walk_verts s p)"
     using P walk_vs_path[OF p assms(2)] by (auto simp: lib.opt_vs_path_def)
-  also have "\<dots> \<le> ereal (of_int (SSSP_Spec.weight p))"
+  also have "\<dots> \<le> ereal (of_int (walk_weight p))"
     using p reachable_source by (rule walk_verts_weight)
   finally have "lib.weight P < PInfty"
     by (rule le_less_trans) simp
-  with P obtain q where q: "SSSP_Spec.walk es s q v"
-    "ereal (of_int (SSSP_Spec.weight q)) = lib.weight P"
+  with P obtain q where q: "is_arc_walk es s q v"
+    "ereal (of_int (walk_weight q)) = lib.weight P"
     by (rule opt_path_walk)
-  have "is_distance es s v (SSSP_Spec.weight q)"
+  have "is_shortest_distance es s v (walk_weight q)"
     unfolding distance_iff[OF assms(2)] using P q(2) by auto
   then show ?thesis ..
 qed
 
 theorem bf_label_iff:
   assumes "v \<in> set V" "v \<noteq> s"
-  shows "is_distance es s v d \<longleftrightarrow> bf_label v = ereal (of_int d)"
+  shows "is_shortest_distance es s v d \<longleftrightarrow> bf_label v = ereal (of_int d)"
 proof -
   obtain P where P: "lib.opt_vs_path s v P" "lib.weight P = bf_label v"
     unfolding bf_label_def
@@ -482,9 +483,9 @@ theorem contract_matches_library:
   shows "reachable_negative_cycle es s \<longleftrightarrow> (\<exists>C. lib.weight C < 0 \<and> hd C = last C)"
     and "v \<noteq> s \<Longrightarrow> SSSP_Spec.reachable es s v \<longleftrightarrow> v \<in> set V"
     and "\<not> reachable_negative_cycle es s \<Longrightarrow> v \<in> set V \<Longrightarrow> v \<noteq> s \<Longrightarrow>
-           \<exists>d. is_distance es s v d"
+           \<exists>d. is_shortest_distance es s v d"
     and "\<not> reachable_negative_cycle es s \<Longrightarrow> v \<in> set V \<Longrightarrow> v \<noteq> s \<Longrightarrow>
-           is_distance es s v d \<longleftrightarrow> bf_label v = ereal (of_int d)"
+           is_shortest_distance es s v d \<longleftrightarrow> bf_label v = ereal (of_int d)"
   using negative_cycle_iff reachable_iff distance_exists bf_label_iff by blast+
 
 end

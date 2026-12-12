@@ -925,6 +925,9 @@ definition kids_pot :: "nat \<Rightarrow> (nat list \<times> bool) list \<Righta
      e + 32 * (length cl - i) + (if neg then 0
        else sum_list (map twork (ktrees (fst (the (kids potential d (drop i cl) (ix, (lab, seen, e)))))))))"
 
+lemma pair_from_tail: "snd xs = tail \<Longrightarrow> xs = (fst xs, tail)"
+  by (cases xs) simp
+
 lemma kids_skip:
   assumes I: "kids_inv d cl s0 m (i, j, neg, cover, dir, ix, mem, ban0, ban1, lab, seen, e)"
     and i: "i < length cl" and x: "cl ! i = (p, h)" and sk: "neg \<or> p = []"
@@ -940,7 +943,7 @@ proof -
     "\<not> neg \<longrightarrow> map fst chs = filter (\<lambda>p. p \<noteq> []) (map fst (take i cl))
        \<and> kids potential d cl s0 = map_option (\<lambda>(kr, s'). (kapp chs ts kr, s')) (kids potential d (drop i cl) (ix, (lab, seen, e)))"
     "neg \<longrightarrow> kids potential d cl s0 = Some (KNeg (ts @ cover_leaves d (drop i cl)), (ix, (lab, seen, e)))"
-    using I unfolding kids_inv_def by auto
+    using I unfolding kids_inv_def prod.case by (elim conjE exE) (rule that; assumption)
   have dr: "drop i cl = (p, h) # drop (Suc i) cl" using i x by (simp add: Cons_nth_drop_Suc[symmetric])
   have cv: "cover[i := None] = replicate (Suc i) None @ drop (Suc i) (map (\<lambda>x. Some (centry x)) cl)"
     using replicate_upd_drop[of i "map centry cl"] i I'(5) by (simp add: comp_def)
@@ -954,8 +957,10 @@ proof -
     have cl: "cover_leaves d (drop i cl) = ?t # cover_leaves d (drop (Suc i) cl)"
       unfolding dr by (simp add: cover_leaves_def)
     have inv: "kids_inv d cl s0 m (Suc i, j, neg, cover[i := None], dir, ix, mem, ban0, ban1, lab, seen, e)"
-      unfolding kids_inv_def prod.case using I' i jj True cv cl
-      by (intro conjI exI[of _ chs] exI[of _ "ts @ [?t]"] exI[of _ zs]) auto
+      unfolding kids_inv_def prod.case
+      apply (intro conjI exI[of _ chs] exI[of _ "ts @ [?t]"] exI[of _ zs])
+      apply (rule I'(2-4,6-7,10-13) cv jj Suc_leI[OF i] | simp add: I'(9) True I'(15) cl)+
+      done
     then show ?thesis using True i by (simp add: kids_pot_def)
   next
     case False
@@ -970,8 +975,10 @@ proof -
     have fc: "map fst chs = filter (\<lambda>p. p \<noteq> []) (map fst (take (Suc i) cl))"
       using I'(14) False i x p by (simp add: take_Suc_conv_app_nth)
     have inv: "kids_inv d cl s0 m (Suc i, j, neg, cover[i := None], dir, ix, mem, ban0, ban1, lab, seen, e)"
-      unfolding kids_inv_def prod.case using I' i jj False cv eq fc
-      by (intro conjI exI[of _ chs] exI[of _ "ts @ [?t0]"] exI[of _ zs]) auto
+      unfolding kids_inv_def prod.case
+      apply (intro conjI exI[of _ chs] exI[of _ "ts @ [?t0]"] exI[of _ zs])
+      apply (rule I'(2-4,6-7,10-13) cv jj Suc_leI[OF i] | simp add: I'(9) False I'(14) eq fc)+
+      done
     have tr: "sum_list (map twork (ktrees (fst (the (kids potential d (drop i cl) ?s)))))
       = sum_list (map twork (ktrees (fst (the (kids potential d (drop (Suc i) cl) ?s)))))"
       unfolding k by (cases "kids potential d (drop (Suc i) cl) ?s") auto
@@ -1002,7 +1009,7 @@ proof -
     "dir = map (\<lambda>q. dentry (chs ! q) (zs ! q)) [0..<j] @ replicate (m - j) None"
     "map fst chs = filter (\<lambda>p. p \<noteq> []) (map fst (take i cl))"
     "kids potential d cl s0 = map_option (\<lambda>(kr, s'). (kapp chs ts kr, s')) (kids potential d (drop i cl) (ix, (lab, seen, e)))"
-    using I unfolding kids_inv_def by auto
+    using I unfolding kids_inv_def prod.case by (simp only: simp_thms, elim conjE exE) (rule that; assumption)
   have dr: "drop i cl = (p, h) # drop (Suc i) cl" using i x by (simp add: Cons_nth_drop_Suc[symmetric])
   have cv: "cover[i := None] = replicate (Suc i) None @ drop (Suc i) (map (\<lambda>x. Some (centry x)) cl)"
     using replicate_upd_drop[of i "map centry cl"] i I'(5) by (simp add: comp_def)
@@ -1017,7 +1024,7 @@ proof -
     have jm: "j < m"
     proof -
       have "length (filter (\<lambda>x. fst x \<noteq> []) (take (Suc i) cl)) \<le> m"
-        unfolding mdef by (metis filter_take_Suc i le_add1 length_append append_take_drop_id filter_append)
+        unfolding mdef by (metis le_add1 length_append append_take_drop_id filter_append)
       then show ?thesis using I'(8) ft by simp
     qed
     have dl: "length dir = m" "dir ! j = None" using I'(10,11,13) jm by (simp_all add: nth_append)
@@ -1048,8 +1055,8 @@ proof -
     have inv: "kids_inv d cl s0 m (Suc i, Suc j, False, cover[i := None], dir[j := Some ((length p, zc), (p, lvc))], ix1, mem, ban0, ban1, lab1, seen1, e1)"
       unfolding kids_inv_def prod.case
       apply (intro conjI exI[of _ ?chs] exI[of _ "ts @ [tc]"] exI[of _ ?zs])
-      using I'(1-11) i ft fc zz po dir' cv apply simp_all
-      using eq by simp
+      apply (rule I'(2-4) cv po zz dir' Suc_leI[OF i] | simp add: ft I'(8-11) fc[simplified] eq)+
+      done
     obtain kr2 s2 where k2: "kids potential d (drop (Suc i) cl) ?s1 = Some (kr2, s2)"
       using kf unfolding I'(15) k rc by (cases "kids potential d (drop (Suc i) cl) ?s1") auto
     have pot: "kids_pot d cl (Suc i, Suc j, False, cover[i := None], dir[j := Some ((length p, zc), (p, lvc))], ix1, mem, ban0, ban1, lab1, seen1, e1)
@@ -1071,8 +1078,8 @@ proof -
   have inv: "kids_inv d cl s0 m (Suc i, j, True, cover[i := None], dir, ix1, mem, ban0, ban1, lab1, seen1, e1)"
     unfolding kids_inv_def prod.case
     apply (intro conjI exI[of _ chs] exI[of _ "ts @ [tc]"] exI[of _ zs])
-    using I'(1-13) i cv jj po apply simp_all
-    using eq by simp
+    apply (rule I'(2-4,10-13) cv jj po Suc_leI[OF i] | simp add: I'(9) eq)+
+    done
   have pot: "kids_pot d cl (Suc i, j, True, cover[i := None], dir, ix1, mem, ban0, ban1, lab1, seen1, e1)
             + e + twork tc + 32 \<le> kids_pot d cl (i, j, False, cover, dir, ix, mem, ban0, ban1, lab, seen, e) + e1"
     using i unfolding kids_pot_def prod.case k rc by simp
@@ -1153,12 +1160,12 @@ lemma kids_step_correct:
      (\<lambda>s'. ecredits (kids_pot d cl s - kids_pot d cl s' - (1 + 2))))"
 proof -
   obtain i j neg cover dir ix mem ban0 ban1 lab seen e where s: "s = (i, j, neg, cover, dir, ix, mem, ban0, ban1, lab, seen, e)"
-    by (rule that[of "fst s" "fst (snd s)" "fst (snd (snd s))" "fst (snd (snd (snd s)))" "fst (snd (snd (snd (snd s))))" "fst (snd (snd (snd (snd (snd s)))))" "fst (snd (snd (snd (snd (snd (snd s))))))" "fst (snd (snd (snd (snd (snd (snd (snd s)))))))" "fst (snd (snd (snd (snd (snd (snd (snd (snd s))))))))" "fst (snd (snd (snd (snd (snd (snd (snd (snd (snd s)))))))))" "fst (snd (snd (snd (snd (snd (snd (snd (snd (snd (snd s))))))))))" "snd (snd (snd (snd (snd (snd (snd (snd (snd (snd (snd s))))))))))"]) simp
+    by (rule that, (rule pair_from_tail)+, rule refl)
   have i: "i < length cl" using g s by simp
   have Is: "kids_inv d cl s0 m (i, j, neg, cover, dir, ix, mem, ban0, ban1, lab, seen, e)" using I s by simp
   have I': "mem = replicate N 0" "ban0 = replicate N 0" "ban1 = replicate N 0"
     "cover = replicate i None @ drop i (map (\<lambda>x. Some (centry x)) cl)" "marks_ok (lab, seen, e)" "length ix = N"
-    using Is unfolding kids_inv_def by auto
+    using Is unfolding kids_inv_def prod.case by blast+
   obtain p h where x: "cl ! i = (p, h)" by (cases "cl ! i")
   have xin: "(p, h) \<in> set cl" using x i nth_mem by metis
   have cv: "cover ! i = Some ((length p, h), p)" "i < length cover" using I'(4) i x by (simp_all add: nth_append centry_def)
@@ -1262,12 +1269,7 @@ proof -
   proof (rule spec_weaken[OF W])
     fix st assume Q: "kids_inv d cl ?s0 m st \<and> \<not> fst st < length cl \<and> kids_pot d cl st \<le> kids_pot d cl ?st"
     obtain i j neg cover dir ix mem ban0 ban1 lab seen e where st: "st = (i, j, neg, cover, dir, ix, mem, ban0, ban1, lab, seen, e)"
-      by (rule that[of "fst st" "fst (snd st)" "fst (snd (snd st))" "fst (snd (snd (snd st)))" "fst (snd (snd (snd (snd st))))"
-         "fst (snd (snd (snd (snd (snd st)))))" "fst (snd (snd (snd (snd (snd (snd st))))))"
-         "fst (snd (snd (snd (snd (snd (snd (snd st)))))))" "fst (snd (snd (snd (snd (snd (snd (snd (snd st))))))))"
-         "fst (snd (snd (snd (snd (snd (snd (snd (snd (snd st)))))))))"
-         "fst (snd (snd (snd (snd (snd (snd (snd (snd (snd (snd st))))))))))"
-         "snd (snd (snd (snd (snd (snd (snd (snd (snd (snd (snd st))))))))))"]) simp
+      by (rule that, (rule pair_from_tail)+, rule refl)
     obtain chs ts zs where I': "i \<le> length cl" "mem = replicate N 0" "ban0 = replicate N 0" "ban1 = replicate N 0"
       "cover = replicate i None @ drop i (map (\<lambda>x. Some (centry x)) cl)" "marks_ok (lab, seen, e)" "length ix = N"
       "j \<le> length (filter (\<lambda>x. fst x \<noteq> []) (take i cl))"
@@ -1526,9 +1528,7 @@ proof -
       subgoal premises A for r
       proof -
         obtain ok cv nc mm b0 b1 l1 sn1 ee1 where r: "r = (ok, cv, nc, mm, b0, b1, l1, sn1, ee1)"
-          by (rule that[of "fst r" "fst (snd r)" "fst (snd (snd r))" "fst (snd (snd (snd r)))" "fst (snd (snd (snd (snd r))))"
-             "fst (snd (snd (snd (snd (snd r)))))" "fst (snd (snd (snd (snd (snd (snd r))))))"
-             "fst (snd (snd (snd (snd (snd (snd (snd r)))))))" "snd (snd (snd (snd (snd (snd (snd (snd r)))))))"]) simp
+          by (rule that, (rule pair_from_tail)+, rule refl)
         have A': "mm = replicate N 0" "b0 = replicate N 0" "b1 = replicate N 0" "l1 = lab1" "sn1 = seen1" "ee1 = e1"
           "ok" "cv = map (\<lambda>x. Some (centry x)) cover" "nc = length cover" "e1 \<le> e + Sp.split_bound"
           using A unfolding r using sp m1 by auto
@@ -1609,9 +1609,7 @@ proof -
       subgoal premises A for r
       proof -
         obtain ok cv nc mm b0 b1 l1 sn1 ee1 where r: "r = (ok, cv, nc, mm, b0, b1, l1, sn1, ee1)"
-          by (rule that[of "fst r" "fst (snd r)" "fst (snd (snd r))" "fst (snd (snd (snd r)))" "fst (snd (snd (snd (snd r))))"
-             "fst (snd (snd (snd (snd (snd r)))))" "fst (snd (snd (snd (snd (snd (snd r))))))"
-             "fst (snd (snd (snd (snd (snd (snd (snd r)))))))" "snd (snd (snd (snd (snd (snd (snd (snd r)))))))"]) simp
+          by (rule that, (rule pair_from_tail)+, rule refl)
         have A': "mm = replicate N 0" "b0 = replicate N 0" "b1 = replicate N 0" "l1 = lab1" "sn1 = seen1" "ee1 = e1"
           "ok" "cv = map (\<lambda>x. Some (centry x)) cover" "nc = length cover" "e1 \<le> e + Sp.split_bound"
           using A unfolding r using sp m1 by auto
@@ -1686,7 +1684,7 @@ next
   assume IH0: "\<And>arb' x'. pot_pre x' \<Longrightarrow> (x', x) \<in> measure (\<lambda>(vs, n, d0, _). meas vs d0) \<Longrightarrow> f x' \<le> pot_spec x'"
     and Px: "pot_pre x"
   obtain vs n d0 ix0 mem ban0 ban1 lab seen e where x: "x = (vs, n, d0, ix0, mem, ban0, ban1, lab, seen, e)"
-    by (rule that[of "fst x" "fst (snd x)" "fst (snd (snd x))" "fst (snd (snd (snd x)))" "fst (snd (snd (snd (snd x))))" "fst (snd (snd (snd (snd (snd x)))))" "fst (snd (snd (snd (snd (snd (snd x))))))" "fst (snd (snd (snd (snd (snd (snd (snd x)))))))" "fst (snd (snd (snd (snd (snd (snd (snd (snd x))))))))" "snd (snd (snd (snd (snd (snd (snd (snd (snd x))))))))"]) simp
+    by (rule that, (rule pair_from_tail)+, rule refl)
   have px: "pre vs d0 (ix0, (lab, seen, e))" "n = length vs" "mem = replicate N 0" "ban0 = replicate N 0" "ban1 = replicate N 0"
     using Px by (simp_all add: x pot_pre_def)
   have pr: "distinct vs" "set vs \<subseteq> U" "vs \<noteq> []" "length ix0 = N" using px(1) by (simp_all add: pre_def)
@@ -1784,6 +1782,6 @@ sepref_def potential_impl is "uncurry20 potential_prog"
       \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_kbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a vid_assn"
   unfolding potential_prog_def pot_body_def pot_recurse_def piece_depth_def kids_cond_def kids_step_def pot_fail_def
     pot_merge_def region_scan_call_def merge_region_call_def split_prog_call_def
-  apply (annot_snat_const "TYPE(64)") by sepref
+  apply (annot_snat_const "TYPE(64)") by sepref_nested
 
 end

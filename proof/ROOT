@@ -2,8 +2,8 @@ chapter Mikan
 
 session Mikan_Spec in spec = HOL +
   description "
-    The trusted contract: single-source shortest paths with signed 64-bit weights.
-    It is checked against plain HOL so a reader can audit it without the framework.
+    One shortest-path contract for signed 64-bit and unbounded distances,
+    with a sparse encoding. This session requires only plain HOL.
   "
   theories
     SSSP_Spec
@@ -67,6 +67,7 @@ session Mikan_Verified in thys = Isabelle_LLVM_Time +
     NREST_Loops
     Ordered_Scan
     Heap
+    Solver_Refinement
     Dijkstra
     Ball
     Ball_LLVM
@@ -103,14 +104,15 @@ session Mikan_Verified in thys = Isabelle_LLVM_Time +
 
 session Mikan_Solver in solver = Mikan_Verified +
   description "
-    The whole solver refined to LLVM: the split of a piece, the recursive potential, the
-    scaling loop and the final Dijkstra, with their costs in time credits.
+    The split and recursive potential of the baseline solver refined to LLVM,
+    with their costs in time credits.
   "
   options [browser_info = false, timeout = 30000]
   sessions
     Mikan_Spec
     Mikan_Math
   theories
+    Nested_Refinement
     Split_Prog
     Potential_Prog
 
@@ -133,8 +135,7 @@ session Mikan_Top in top = Mikan_Solver +
 
 session Mikan_Entry in entry = Mikan_Top +
   description "
-    The checked entry points: input validation, the dense probe and fill around the solver,
-    and their LLVM export.
+    Input validation, the dense probe and fill, and the checked LLVM entry points.
   "
   options [browser_info = false, timeout = 30000]
   sessions
@@ -152,7 +153,17 @@ session Mikan_Staged in staged = Mikan_Verified +
   "
   options [browser_info = false]
   sessions Mikan_Math
-  theories Shell_Limit Staged_Merge Ordered_Cuts Peeling Peel_Padding Stage_Radii Residual Radix_Search Ball_Queue Staged_LLVM
+  theories
+    Shell_Limit
+    Staged_Merge
+    Ordered_Cuts
+    Peeling
+    Peel_Padding
+    Stage_Radii
+    Residual
+    Radix_Search
+    Ball_Queue
+    Staged_LLVM
 
 session Mikan_Residue in residue = Mikan_Math +
   description "Streamed dyadic certificates, concrete shortened corrections and signed heap recovery from public edge lists."
@@ -177,23 +188,92 @@ session Mikan_Band in band = Mikan_Adaptive +
   description "Band splits, budgeted band searches, two-level merging, the bill of one scale and the public band SSSP solver."
   options [browser_info = false]
   sessions Mikan_Math Mikan_Staged
-  theories Band_Merge_Work Band_Split Band_Budget Band_Cursor Band_Rows Band_Bill Band_Public Band_Cost Band_Code
+  theories
+    Band_Merge_Work
+    Band_Split
+    Band_Budget
+    Band_Cursor
+    Band_Rows
+    Band_Bill
+    Band_Public
+    Band_Cost
+    Band_Code
   export_files (in "../generated") [2] "Mikan_Band.Band_Code:code/band_sssp.ML"
 
 session Mikan_RAM in ram = Mikan_Band +
-  description "Step-counted implementations over a unit-cost RAM: the band solver from the raw edge list, with its composed step bound, a polynomial bound on every value it stores, and audits that its steps are flat and its lists used in place."
+  description "
+    Mikan from the raw edge list on a unit-cost RAM, with step and value bounds
+    and audits of the operations and in-place use of arrays.
+  "
   options [browser_info = false]
   sessions Mikan_Math Mikan_Staged "HOL-Data_Structures"
-  theories Tick Radix_RAM Radix_Keys Search_RAM Read_RAM Reader_RAM Trial_RAM Collect_RAM Heavy_RAM Shape_RAM Merge_RAM Exec_RAM Band_RAM Scale_RAM Finish_RAM Core_RAM Front_RAM Public_RAM
-    Search_Mag Reader_Mag Trial_Mag Collect_Mag Heavy_Mag Merge_Mag Shape_Mag Exec_Mag Band_Mag Scale_Mag Finish_Mag Core_Mag Front_Mag Public_Mag Public_Rate Audit Flat_Steps
+  theories
+    Tick
+    Radix_RAM
+    Radix_Keys
+    Search_RAM
+    Read_RAM
+    Reader_RAM
+    Trial_RAM
+    Collect_RAM
+    Heavy_RAM
+    Shape_RAM
+    Merge_RAM
+    Exec_RAM
+    Band_RAM
+    Scale_RAM
+    Finish_RAM
+    Core_RAM
+    Front_RAM
+    Public_RAM
+    Search_Mag
+    Reader_Mag
+    Trial_Mag
+    Collect_Mag
+    Heavy_Mag
+    Merge_Mag
+    Shape_Mag
+    Exec_Mag
+    Band_Mag
+    Scale_Mag
+    Finish_Mag
+    Core_Mag
+    Front_Mag
+    Public_Mag
+    Public_Rate
+    Audit
+    Flat_Steps
 
 session Mikan_RAM_LLVM in ram_llvm = Mikan_RAM +
-  description "The RAM programs refined to Isabelle-LLVM with Time at every word size: a counted program and an LLVM program are related when the LLVM program returns its value within its step count times a fixed cost vector. So far: the loop and list rules, growable arrays, the final Dijkstra pass, the radix queue, the ball search, the search reader, the trial of a center, the collection over the centers, the heavy node, the Shape layout, the Merge pass, the Exec trial, restriction, and combine passes, and the recursive Band solver."
+  description "
+    Refinement of the counted RAM operations and recursive band solver to LLVM.
+    Each operation returns the same value within a fixed cost per counted step.
+  "
   options [browser_info = false]
   sessions Mikan_Verified
-  theories Sim Sim_Loops Sim_Lists Dyn Heap_W Dijkstra_W Finish_W Radix_W Search_W Reader_W Trial_W Collect_W Heavy_W Shape_W Merge_W Exec_W Band_W
+  theories
+    Sim
+    Sim_Loops
+    Sim_Lists
+    Dyn
+    Heap_W
+    Dijkstra_W
+    Finish_W
+    Radix_W
+    Search_W
+    Reader_W
+    Trial_W
+    Collect_W
+    Heavy_W
+    Shape_W
+    Merge_W
+    Exec_W
+    Band_W
 
-session Mikan_MIKAN_LLVM in mikan_llvm = Mikan_RAM_LLVM +
-  description "The concrete public Band solver refined end to end to Isabelle-LLVM with Time, including a 1024-bit instance for 64-bit inputs."
+session Mikan_LLVM in mikan_llvm = Mikan_RAM_LLVM +
+  description "
+    End-to-end LLVM refinement of Mikan, including a 1024-bit instance
+    for 64-bit inputs.
+  "
   options [browser_info = false]
   theories Mikan_W Mikan_Alloc_Width

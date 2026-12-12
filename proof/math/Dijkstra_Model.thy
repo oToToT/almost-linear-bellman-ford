@@ -3,7 +3,7 @@ theory Dijkstra_Model
 begin
 
 text \<open>
-  The final pass of \<open>src/almost_linear.cpp\<close> (lines 518--539). After the scaling loop every
+  The final pass of \<open>src/mikan.cpp\<close>. After the scaling loop every
   reduced length \<open>sc e + 2 + pr u - pr v\<close> is non-negative, and Dijkstra from vertex 0 under
   these lengths gives exact distances. The heap keeps stale entries: an improved vertex is
   pushed again, and a popped entry whose key differs from the label is skipped.
@@ -55,24 +55,24 @@ lemma rarcs_props_unbounded:
   shows "a < n" "b < n" "0 \<le> c"
   using assms dpre_head_unbounded[OF assms(1)] dpre_red_unbounded[OF assms(1)] by (auto simp: in_rarcs)
 
-lemma weight_Cons: "weight ((a, b, c) # p) = c + weight p"
-  by (simp add: weight_def)
+lemma weight_Cons: "walk_weight ((a, b, c) # p) = c + walk_weight p"
+  by (simp add: walk_weight_def)
 
-lemma walk_snoc_iff: "walk A x (p @ [(a, b, c)]) y \<longleftrightarrow> walk A x p a \<and> (a, b, c) \<in> set A \<and> b = y"
+lemma walk_snoc_iff: "is_arc_walk A x (p @ [(a, b, c)]) y \<longleftrightarrow> is_arc_walk A x p a \<and> (a, b, c) \<in> set A \<and> b = y"
 proof (induction p arbitrary: x)
   case Nil then show ?case by auto
 next
   case (Cons q p) then show ?case by (cases q) auto
 qed
 
-lemma walk_nonneg_unbounded: "nonnegative_csr n st to sc pr \<Longrightarrow> walk (rarcs n st to sc pr) x p y \<Longrightarrow> 0 \<le> weight p"
+lemma walk_nonneg_unbounded: "nonnegative_csr n st to sc pr \<Longrightarrow> is_arc_walk (rarcs n st to sc pr) x p y \<Longrightarrow> 0 \<le> walk_weight p"
 proof (induction p arbitrary: x)
-  case Nil then show ?case by (simp add: weight_def)
+  case Nil then show ?case by (simp add: walk_weight_def)
 next
   case (Cons q p)
   obtain a b c where q: "q = (a, b, c)" by (cases q)
   have "0 \<le> c" using Cons(3) rarcs_props_unbounded(3)[OF Cons(2)] by (auto simp: q)
-  moreover have "0 \<le> weight p" using Cons.IH[of b] Cons.prems by (auto simp: q)
+  moreover have "0 \<le> walk_weight p" using Cons.IH[of b] Cons.prems by (auto simp: q)
   ultimately show ?case by (simp add: q weight_Cons)
 qed
 
@@ -103,7 +103,7 @@ definition dinv :: "nat \<Rightarrow> nat list \<Rightarrow> nat list \<Rightarr
   "dinv n st to sc pr s \<longleftrightarrow> (case s of (lab, fin, h) \<Rightarrow>
      length lab = n \<and> length fin = n \<and> heap_ok h
    \<and> (\<forall>(k, w) \<in> set h. w < n \<and> fin ! w \<and> lab ! w \<le> k)
-   \<and> (\<forall>v<n. fin ! v \<longrightarrow> (\<exists>p. walk (rarcs n st to sc pr) 0 p v \<and> weight p = lab ! v))
+   \<and> (\<forall>v<n. fin ! v \<longrightarrow> (\<exists>p. is_arc_walk (rarcs n st to sc pr) 0 p v \<and> walk_weight p = lab ! v))
    \<and> (\<forall>x<n. settled s x \<longrightarrow> (\<forall>e \<in> set (out_edges st x).
         fin ! (to ! e) \<and> lab ! (to ! e) \<le> lab ! x + red to sc pr x e))
    \<and> (\<forall>x<n. settled s x \<longrightarrow> (\<forall>(k, w) \<in> set h. lab ! x \<le> k))
@@ -117,7 +117,7 @@ definition sinv :: "nat \<Rightarrow> nat list \<Rightarrow> nat list \<Rightarr
   "sinv n st to sc pr S u k es s \<longleftrightarrow> (case s of (lab, fin, h) \<Rightarrow>
      length lab = n \<and> length fin = n \<and> heap_ok h
    \<and> (\<forall>(key, w) \<in> set h. w < n \<and> fin ! w \<and> lab ! w \<le> key \<and> k \<le> key)
-   \<and> (\<forall>v<n. fin ! v \<longrightarrow> (\<exists>p. walk (rarcs n st to sc pr) 0 p v \<and> weight p = lab ! v))
+   \<and> (\<forall>v<n. fin ! v \<longrightarrow> (\<exists>p. is_arc_walk (rarcs n st to sc pr) 0 p v \<and> walk_weight p = lab ! v))
    \<and> S \<subseteq> {..<n} \<and> (\<forall>x<n. settled s x \<longleftrightarrow> x \<in> S)
    \<and> (\<forall>x\<in>S. lab ! x \<le> k) \<and> u \<in> S \<and> lab ! u = k
    \<and> (\<forall>x\<in>S - {u}. \<forall>e \<in> set (out_edges st x).
@@ -140,7 +140,7 @@ proof -
   have r0: "0 \<le> red to sc pr u e" by (rule dpre_red_unbounded[OF pre u e])
   have J': "length lab = n" "length fin = n" "heap_ok h"
     "\<forall>(key, w) \<in> set h. w < n \<and> fin ! w \<and> lab ! w \<le> key \<and> k \<le> key"
-    "\<forall>v<n. fin ! v \<longrightarrow> (\<exists>p. walk A 0 p v \<and> weight p = lab ! v)"
+    "\<forall>v<n. fin ! v \<longrightarrow> (\<exists>p. is_arc_walk A 0 p v \<and> walk_weight p = lab ! v)"
     "S \<subseteq> {..<n}" "\<forall>x<n. settled (lab, fin, h) x \<longleftrightarrow> x \<in> S"
     "\<forall>x\<in>S. lab ! x \<le> k" "u \<in> S" "lab ! u = k"
     "\<forall>x\<in>S - {u}. \<forall>e \<in> set (out_edges st x). fin ! (to ! e) \<and> lab ! (to ! e) \<le> lab ! x + red to sc pr x e"
@@ -199,13 +199,13 @@ proof -
     next
       case False then show ?thesis using that by (simp add: lab'_def fin'_def)
     qed
-    have walk_v: "\<exists>p. walk A 0 p v \<and> weight p = nk"
+    have walk_v: "\<exists>p. is_arc_walk A 0 p v \<and> walk_weight p = nk"
     proof -
-      obtain p where p: "walk A 0 p u" "weight p = k" using J'(5,10) fu u by auto
+      obtain p where p: "is_arc_walk A 0 p u" "walk_weight p = k" using J'(5,10) fu u by auto
       have "(u, v, red to sc pr u e) \<in> set A"
         using u e by (auto simp: A_def in_rarcs v_def)
-      then have "walk A 0 (p @ [(u, v, red to sc pr u e)]) v" using p(1) by (simp add: walk_snoc_iff)
-      moreover have "weight (p @ [(u, v, red to sc pr u e)]) = nk"
+      then have "is_arc_walk A 0 (p @ [(u, v, red to sc pr u e)]) v" using p(1) by (simp add: walk_snoc_iff)
+      moreover have "walk_weight (p @ [(u, v, red to sc pr u e)]) = nk"
         using p(2) weight_snoc by (simp add: nk_def)
       ultimately show ?thesis by blast
     qed
@@ -240,10 +240,10 @@ proof -
         qed
       qed
     qed
-    moreover have "\<forall>y<n. fin' ! y \<longrightarrow> (\<exists>p. walk A 0 p y \<and> weight p = lab' ! y)"
+    moreover have "\<forall>y<n. fin' ! y \<longrightarrow> (\<exists>p. is_arc_walk A 0 p y \<and> walk_weight p = lab' ! y)"
     proof (intro allI impI)
       fix y assume y: "y < n" "fin' ! y"
-      show "\<exists>p. walk A 0 p y \<and> weight p = lab' ! y"
+      show "\<exists>p. is_arc_walk A 0 p y \<and> walk_weight p = lab' ! y"
       proof (cases "y = v")
         case True then show ?thesis using walk_v l'v by simp
       next
@@ -375,7 +375,7 @@ lemma dinv_facts:
   assumes "dinv n st to sc pr (lab, fin, h)"
   shows "length lab = n" "length fin = n" "heap_ok h"
     "\<forall>(k, w) \<in> set h. w < n \<and> fin ! w \<and> lab ! w \<le> k"
-    "\<forall>v<n. fin ! v \<longrightarrow> (\<exists>p. walk (rarcs n st to sc pr) 0 p v \<and> weight p = lab ! v)"
+    "\<forall>v<n. fin ! v \<longrightarrow> (\<exists>p. is_arc_walk (rarcs n st to sc pr) 0 p v \<and> walk_weight p = lab ! v)"
     "\<forall>x<n. settled (lab, fin, h) x \<longrightarrow> (\<forall>e \<in> set (out_edges st x).
         fin ! (to ! e) \<and> lab ! (to ! e) \<le> lab ! x + red to sc pr x e)"
     "\<forall>x<n. settled (lab, fin, h) x \<longrightarrow> (\<forall>(k, w) \<in> set h. lab ! x \<le> k)"
@@ -548,8 +548,8 @@ text \<open>A walk lighter than every key ends at a settled vertex, whose label 
 lemma walk_settled_unbounded:
   assumes pre: "nonnegative_csr n st to sc pr" and I: "dinv n st to sc pr (lab, fin, h)"
     and K: "\<forall>(key, w) \<in> set h. K \<le> key"
-  shows "walk (rarcs n st to sc pr) 0 p y \<Longrightarrow> weight p < K
-           \<Longrightarrow> settled (lab, fin, h) y \<and> lab ! y \<le> weight p"
+  shows "is_arc_walk (rarcs n st to sc pr) 0 p y \<Longrightarrow> walk_weight p < K
+           \<Longrightarrow> settled (lab, fin, h) y \<and> lab ! y \<le> walk_weight p"
 proof (induction p arbitrary: y rule: rev_induct)
   case Nil
   note F = dinv_facts[OF I]
@@ -558,23 +558,23 @@ proof (induction p arbitrary: y rule: rev_induct)
   proof
     assume "(lab ! 0, 0) \<in> set h"
     then have "K \<le> lab ! 0" using K by auto
-    then show False using Nil.prems(2) F(10) by (simp add: weight_def)
+    then show False using Nil.prems(2) F(10) by (simp add: walk_weight_def)
   qed
-  then show ?case using y F(9,10) by (simp add: settled_def weight_def)
+  then show ?case using y F(9,10) by (simp add: settled_def walk_weight_def)
 next
   case (snoc q p)
   note F = dinv_facts[OF I]
   obtain a b c where q: "q = (a, b, c)" by (cases q)
-  have w: "walk (rarcs n st to sc pr) 0 p a" "(a, b, c) \<in> set (rarcs n st to sc pr)" "b = y"
+  have w: "is_arc_walk (rarcs n st to sc pr) 0 p a" "(a, b, c) \<in> set (rarcs n st to sc pr)" "b = y"
     using snoc.prems(1) unfolding q walk_snoc_iff by auto
   then obtain e where e: "a < n" "e \<in> set (out_edges st a)" "b = to ! e" "c = red to sc pr a e"
     by (auto simp: in_rarcs)
   have c0: "0 \<le> c" using dpre_red_unbounded[OF pre e(1,2)] e(4) by simp
-  have wq: "weight (p @ [q]) = weight p + c" by (simp add: q weight_snoc)
-  have IH: "settled (lab, fin, h) a \<and> lab ! a \<le> weight p"
+  have wq: "walk_weight (p @ [q]) = walk_weight p + c" by (simp add: q weight_snoc)
+  have IH: "settled (lab, fin, h) a \<and> lab ! a \<le> walk_weight p"
     using snoc.IH[OF w(1)] snoc.prems(2) wq c0 by simp
   have B: "fin ! b \<and> lab ! b \<le> lab ! a + c" using F(6) IH e by blast
-  have lb: "lab ! b \<le> weight (p @ [q])" using B IH wq by simp
+  have lb: "lab ! b \<le> walk_weight (p @ [q])" using B IH wq by simp
   moreover have "(lab ! b, b) \<notin> set h"
   proof
     assume "(lab ! b, b) \<in> set h"
@@ -589,12 +589,12 @@ text \<open>The popped key of a settling step is the exact distance of its verte
 lemma settle_min_unbounded:
   assumes pre: "nonnegative_csr n st to sc pr" and I: "dinv n st to sc pr (lab, fin, h)" and ne: "h \<noteq> []"
     and hk: "h ! 0 = (k, u)" and ku: "k = lab ! u"
-  shows "walk (rarcs n st to sc pr) 0 p u \<Longrightarrow> k \<le> weight p"
+  shows "is_arc_walk (rarcs n st to sc pr) 0 p u \<Longrightarrow> k \<le> walk_weight p"
 proof (rule ccontr)
-  assume w: "walk (rarcs n st to sc pr) 0 p u" and "\<not> k \<le> weight p"
+  assume w: "is_arc_walk (rarcs n st to sc pr) 0 p u" and "\<not> k \<le> walk_weight p"
   note F = dinv_facts[OF I]
   have K: "\<forall>(key, w) \<in> set h. k \<le> key" using pop_correct[OF F(3) ne] hk by auto
-  have "settled (lab, fin, h) u" using walk_settled_unbounded[OF pre I K w] \<open>\<not> k \<le> weight p\<close> by simp
+  have "settled (lab, fin, h) u" using walk_settled_unbounded[OF pre I K w] \<open>\<not> k \<le> walk_weight p\<close> by simp
   moreover have "(k, u) \<in> set h" using ne hk nth_mem[of 0 h] by auto
   ultimately show False using ku by (simp add: settled_def)
 qed
@@ -602,22 +602,22 @@ qed
 theorem dijkstra_final_unbounded:
   assumes pre: "nonnegative_csr n st to sc pr" and I: "dinv n st to sc pr (lab, fin, [])" and v: "v < n"
   shows "fin ! v \<longleftrightarrow> reachable (rarcs n st to sc pr) 0 v"
-    "fin ! v \<Longrightarrow> is_distance (rarcs n st to sc pr) 0 v (lab ! v)"
+    "fin ! v \<Longrightarrow> is_shortest_distance (rarcs n st to sc pr) 0 v (lab ! v)"
 proof -
   note F = dinv_facts[OF I]
-  have low: "lab ! v \<le> weight p" if "walk (rarcs n st to sc pr) 0 p v" for p
-    using walk_settled_unbounded[OF pre I _ that, of "weight p + 1"] by simp
+  have low: "lab ! v \<le> walk_weight p" if "is_arc_walk (rarcs n st to sc pr) 0 p v" for p
+    using walk_settled_unbounded[OF pre I _ that, of "walk_weight p + 1"] by simp
   show "fin ! v \<longleftrightarrow> reachable (rarcs n st to sc pr) 0 v"
   proof
     assume "fin ! v" then show "reachable (rarcs n st to sc pr) 0 v"
       using F(5) v by (auto simp: reachable_def)
   next
     assume "reachable (rarcs n st to sc pr) 0 v"
-    then obtain p where p: "walk (rarcs n st to sc pr) 0 p v" by (auto simp: reachable_def)
-    show "fin ! v" using walk_settled_unbounded[OF pre I _ p, of "weight p + 1"] by (simp add: settled_def)
+    then obtain p where p: "is_arc_walk (rarcs n st to sc pr) 0 p v" by (auto simp: reachable_def)
+    show "fin ! v" using walk_settled_unbounded[OF pre I _ p, of "walk_weight p + 1"] by (simp add: settled_def)
   qed
-  show "is_distance (rarcs n st to sc pr) 0 v (lab ! v)" if "fin ! v"
-    using F(5) v that low unfolding is_distance_def by blast
+  show "is_shortest_distance (rarcs n st to sc pr) 0 v (lab ! v)" if "fin ! v"
+    using F(5) v that low unfolding is_shortest_distance_def by blast
 qed
 
 lemma dinv_init_unbounded: "nonnegative_csr n st to sc pr \<Longrightarrow> dinv n st to sc pr (dstate0 n)"
@@ -626,8 +626,8 @@ proof -
   then have n: "0 < n" by (simp add: nonnegative_csr_def)
   have fin: "((replicate n False)[0 := True]) ! v \<longleftrightarrow> v = 0" if "v < n" for v
     using that n by (simp add: nth_list_update)
-  have w0: "\<exists>p. walk (rarcs n st to sc pr) 0 p 0 \<and> weight p = 0"
-    by (rule exI[of _ "[]"]) (simp add: weight_def)
+  have w0: "\<exists>p. is_arc_walk (rarcs n st to sc pr) 0 p 0 \<and> walk_weight p = 0"
+    by (rule exI[of _ "[]"]) (simp add: walk_weight_def)
   have ns: "\<not> settled (dstate0 n) x" if "x < n" for x
   proof (cases "x = 0")
     case True then show ?thesis using n by (simp add: settled_def dstate0_def)
@@ -663,8 +663,8 @@ lemma length_vtx [simp]: "length (vtx x p) = Suc (length p)"
   by (simp add: vtx_def)
 
 lemma walk_split:
-  "walk A x p y \<Longrightarrow> i \<le> length p
-     \<Longrightarrow> walk A x (take i p) (vtx x p ! i) \<and> walk A (vtx x p ! i) (drop i p) y"
+  "is_arc_walk A x p y \<Longrightarrow> i \<le> length p
+     \<Longrightarrow> is_arc_walk A x (take i p) (vtx x p ! i) \<and> is_arc_walk A (vtx x p ! i) (drop i p) y"
 proof (induction p arbitrary: x i)
   case Nil then show ?case by (simp add: vtx_def)
 next
@@ -675,15 +675,15 @@ next
     case 0 then show ?thesis using Cons.prems by (simp add: vtx_def)
   next
     case (Suc j)
-    have w: "(a, b, c) \<in> set A" "a = x" "walk A b p y" using Cons.prems(1) unfolding q by auto
-    have "walk A b (take j p) (vtx b p ! j) \<and> walk A (vtx b p ! j) (drop j p) y"
+    have w: "(a, b, c) \<in> set A" "a = x" "is_arc_walk A b p y" using Cons.prems(1) unfolding q by auto
+    have "is_arc_walk A b (take j p) (vtx b p ! j) \<and> is_arc_walk A (vtx b p ! j) (drop j p) y"
       using Cons.IH[OF w(3)] Cons.prems(2) Suc by simp
     moreover have "vtx x (q # p) ! i = vtx b p ! j" using Suc by (simp add: vtx_def q)
     ultimately show ?thesis using w Suc by (simp add: q)
   qed
 qed
 
-lemma walk_append: "walk A x p z \<Longrightarrow> walk A z q y \<Longrightarrow> walk A x (p @ q) y"
+lemma walk_append: "is_arc_walk A x p z \<Longrightarrow> is_arc_walk A z q y \<Longrightarrow> is_arc_walk A x (p @ q) y"
 proof (induction p arbitrary: x)
   case Nil then show ?case by simp
 next
@@ -691,21 +691,21 @@ next
 qed
 
 lemma vtx_bound:
-  "walk A x p y \<Longrightarrow> x < n \<Longrightarrow> \<forall>(a, b, c) \<in> set A. b < n \<Longrightarrow> set (vtx x p) \<subseteq> {..<n}"
+  "is_arc_walk A x p y \<Longrightarrow> x < n \<Longrightarrow> \<forall>(a, b, c) \<in> set A. b < n \<Longrightarrow> set (vtx x p) \<subseteq> {..<n}"
 proof (induction p arbitrary: x)
   case Nil then show ?case by (simp add: vtx_def)
 next
   case (Cons q p)
   obtain a b c where q: "q = (a, b, c)" by (cases q)
-  have w: "(a, b, c) \<in> set A" "walk A b p y" using Cons.prems(1) unfolding q by auto
+  have w: "(a, b, c) \<in> set A" "is_arc_walk A b p y" using Cons.prems(1) unfolding q by auto
   have b: "b < n" using w(1) Cons.prems(3) by auto
   have "set (vtx b p) \<subseteq> {..<n}" by (rule Cons.IH[OF w(2) b Cons.prems(3)])
   then show ?case using Cons.prems(2) by (auto simp: vtx_def q)
 qed
 
 lemma short_walk:
-  assumes "walk A x p y" "x < n" "\<forall>(a, b, c) \<in> set A. b < n"
-  shows "\<exists>q. walk A x q y \<and> length q < n"
+  assumes "is_arc_walk A x p y" "x < n" "\<forall>(a, b, c) \<in> set A. b < n"
+  shows "\<exists>q. is_arc_walk A x q y \<and> length q < n"
   using assms(1)
 proof (induction "length p" arbitrary: p rule: less_induct)
   case less
@@ -723,9 +723,9 @@ proof (induction "length p" arbitrary: p rule: less_induct)
     define j' where "j' = max i j"
     have ij': "i' < j'" "j' \<le> length p" "vtx x p ! i' = vtx x p ! j'"
       using ij by (auto simp: i'_def j'_def min_def max_def)
-    have s1: "walk A x (take i' p) (vtx x p ! j')" using walk_split[OF less.prems, of i'] ij' by simp
-    have s2: "walk A (vtx x p ! j') (drop j' p) y" using walk_split[OF less.prems, of j'] ij' by simp
-    have w: "walk A x (take i' p @ drop j' p) y" by (rule walk_append[OF s1 s2])
+    have s1: "is_arc_walk A x (take i' p) (vtx x p ! j')" using walk_split[OF less.prems, of i'] ij' by simp
+    have s2: "is_arc_walk A (vtx x p ! j') (drop j' p) y" using walk_split[OF less.prems, of j'] ij' by simp
+    have w: "is_arc_walk A x (take i' p @ drop j' p) y" by (rule walk_append[OF s1 s2])
     have "length (take i' p @ drop j' p) < length p" using ij' by simp
     then show ?thesis using less.hyps w by blast
   qed
@@ -745,20 +745,20 @@ qed
 
 lemma walk_red_weight:
   assumes pre: "dpre n st to sc pr"
-  shows "walk (rarcs n st to sc pr) x p y \<Longrightarrow> weight p \<le> int (length p) * (2 ^ 128 + 2) + pr ! x - pr ! y"
+  shows "is_arc_walk (rarcs n st to sc pr) x p y \<Longrightarrow> walk_weight p \<le> int (length p) * (2 ^ 128 + 2) + pr ! x - pr ! y"
 proof (induction p arbitrary: x)
-  case Nil then show ?case by (simp add: weight_def)
+  case Nil then show ?case by (simp add: walk_weight_def)
 next
   case (Cons q p)
   obtain a b c where q: "q = (a, b, c)" by (cases q)
-  have w: "(a, b, c) \<in> set (rarcs n st to sc pr)" "a = x" "walk (rarcs n st to sc pr) b p y"
+  have w: "(a, b, c) \<in> set (rarcs n st to sc pr)" "a = x" "is_arc_walk (rarcs n st to sc pr) b p y"
     using Cons.prems unfolding q by auto
   then obtain e where e: "a < n" "e \<in> set (out_edges st a)" "b = to ! e" "c = red to sc pr a e"
     by (auto simp: in_rarcs)
   have "e < length to" using dpre_head[OF pre e(1,2)] by simp
   then have "sc ! e \<le> 2 ^ 128" using pre unfolding dpre_def by fastforce
   then have "c \<le> 2 ^ 128 + 2 + pr ! x - pr ! b" using e w(2) by (simp add: red_def)
-  moreover have "weight p \<le> int (length p) * (2 ^ 128 + 2) + pr ! b - pr ! y" by (rule Cons.IH[OF w(3)])
+  moreover have "walk_weight p \<le> int (length p) * (2 ^ 128 + 2) + pr ! b - pr ! y" by (rule Cons.IH[OF w(3)])
   ultimately show ?case by (simp add: q weight_Cons algebra_simps)
 qed
 
@@ -772,12 +772,12 @@ proof -
   note F = dinv_facts[OF I]
   have mem: "(k, u) \<in> set h" using ne hk nth_mem[of 0 h] by auto
   then have u: "u < n" "fin ! u" using F(4) by auto
-  obtain p where p: "walk (rarcs n st to sc pr) 0 p u" "weight p = k" using F(5) u ku by auto
+  obtain p where p: "is_arc_walk (rarcs n st to sc pr) 0 p u" "walk_weight p = k" using F(5) u ku by auto
   show "0 \<le> k" using walk_nonneg[OF pre p(1)] p(2) by simp
   have n: "0 < n" using pre by (simp add: dpre_def)
   have heads: "\<forall>(a, b, c) \<in> set (rarcs n st to sc pr). b < n" using rarcs_props[OF pre] by auto
-  obtain q where q: "walk (rarcs n st to sc pr) 0 q u" "length q < n" using short_walk[OF p(1) n heads] by blast
-  have "k \<le> weight q" by (rule settle_min[OF pre I ne hk ku q(1)])
+  obtain q where q: "is_arc_walk (rarcs n st to sc pr) 0 q u" "length q < n" using short_walk[OF p(1) n heads] by blast
+  have "k \<le> walk_weight q" by (rule settle_min[OF pre I ne hk ku q(1)])
   also have "\<dots> \<le> int (length q) * (2 ^ 128 + 2) + pr ! 0 - pr ! u" by (rule walk_red_weight[OF pre q(1)])
   also have "\<dots> \<le> int (n - 1) * (2 ^ 128 + 2) + 2 ^ 251"
   proof -
@@ -813,52 +813,52 @@ lemma usum_ge: "u < n \<Longrightarrow> \<not> settled s u \<Longrightarrow> deg
 subsection \<open>Back to the input weights\<close>
 
 text \<open>
-  The pass runs on \<open>sc e = w e \<cdot> 2^s\<close> (lines 495--497) with \<open>2n < 2^s\<close>. Prices telescope, so
+  The pass runs on \<open>sc e = w e \<cdot> 2^s\<close> with \<open>2n < 2^s\<close>. Prices telescope, so
   a walk of \<open>k\<close> arcs weighs \<open>2^s \<cdot> w + 2k\<close> plus the price difference of its ends. A walk can
   be shortened below \<open>n\<close> arcs without getting heavier when no reachable cycle is negative,
-  and then \<open>2k < 2^s\<close>: rounding down recovers the distance under \<open>w\<close> (lines 542--543).
+  and then \<open>2k < 2^s\<close>: rounding down recovers the distance under \<open>w\<close>.
 \<close>
 
-lemma weight_append [simp]: "weight (p @ q) = weight p + weight q"
-  by (simp add: weight_def)
+lemma weight_append [simp]: "walk_weight (p @ q) = walk_weight p + walk_weight q"
+  by (simp add: walk_weight_def)
 
-lemma walk_appendD: "walk A x (p @ q) y \<Longrightarrow> \<exists>z. walk A x p z \<and> walk A z q y"
+lemma walk_appendD: "is_arc_walk A x (p @ q) y \<Longrightarrow> \<exists>z. is_arc_walk A x p z \<and> is_arc_walk A z q y"
 proof (induction p arbitrary: x)
   case Nil then show ?case by auto
 next
   case (Cons r p) then show ?case by (cases r) auto
 qed
 
-lemma walk_reach: "walk A x p y \<Longrightarrow> reachable A s x \<Longrightarrow> reachable A s y"
+lemma walk_reach: "is_arc_walk A x p y \<Longrightarrow> reachable A s x \<Longrightarrow> reachable A s y"
   unfolding reachable_def using walk_append by blast
 
 text \<open>Cut out a closed piece \<open>p[i..j)\<close>; it is a closed walk from a vertex reachable from \<open>x\<close>.\<close>
 
 lemma walk_cut:
-  assumes w: "walk A x p y" and ij: "i \<le> j" "j \<le> length p" and eq: "vtx x p ! i = vtx x p ! j"
-  shows "walk A x (take i p @ drop j p) y" "walk A (vtx x p ! i) (drop i (take j p)) (vtx x p ! i)"
-    "reachable A x (vtx x p ! i)" "weight p = weight (take i p @ drop j p) + weight (drop i (take j p))"
+  assumes w: "is_arc_walk A x p y" and ij: "i \<le> j" "j \<le> length p" and eq: "vtx x p ! i = vtx x p ! j"
+  shows "is_arc_walk A x (take i p @ drop j p) y" "is_arc_walk A (vtx x p ! i) (drop i (take j p)) (vtx x p ! i)"
+    "reachable A x (vtx x p ! i)" "walk_weight p = walk_weight (take i p @ drop j p) + walk_weight (drop i (take j p))"
 proof -
-  have s1: "walk A x (take i p) (vtx x p ! i)" using walk_split[OF w, of i] ij by simp
-  have s2: "walk A (vtx x p ! j) (drop j p) y" using walk_split[OF w, of j] ij by simp
-  show "walk A x (take i p @ drop j p) y" using walk_append[OF s1 s2[folded eq]] .
+  have s1: "is_arc_walk A x (take i p) (vtx x p ! i)" using walk_split[OF w, of i] ij by simp
+  have s2: "is_arc_walk A (vtx x p ! j) (drop j p) y" using walk_split[OF w, of j] ij by simp
+  show "is_arc_walk A x (take i p @ drop j p) y" using walk_append[OF s1 s2[folded eq]] .
   show "reachable A x (vtx x p ! i)" using s1 by (auto simp: reachable_def)
-  have tj: "walk A x (take j p) (vtx x p ! j)" using walk_split[OF w, of j] ij by simp
+  have tj: "is_arc_walk A x (take j p) (vtx x p ! j)" using walk_split[OF w, of j] ij by simp
   have "vtx x (take j p) = take (Suc j) (vtx x p)" by (simp add: vtx_def take_map)
   then have "vtx x (take j p) ! i = vtx x p ! i" using ij by simp
-  then show "walk A (vtx x p ! i) (drop i (take j p)) (vtx x p ! i)"
+  then show "is_arc_walk A (vtx x p ! i) (drop i (take j p)) (vtx x p ! i)"
     using walk_split[OF tj, of i] ij eq by simp
   have t: "take i (take j p) = take i p" using ij by (simp add: min_absorb1)
   have "take j p = take i p @ drop i (take j p)" using append_take_drop_id[of i "take j p"] t by simp
   then have "p = (take i p @ drop i (take j p)) @ drop j p" using append_take_drop_id[of j p] by simp
-  then have "weight p = weight ((take i p @ drop i (take j p)) @ drop j p)" by (rule arg_cong)
-  then have "weight p = weight (take i p) + weight (drop i (take j p)) + weight (drop j p)"
+  then have "walk_weight p = walk_weight ((take i p @ drop i (take j p)) @ drop j p)" by (rule arg_cong)
+  then have "walk_weight p = walk_weight (take i p) + walk_weight (drop i (take j p)) + walk_weight (drop j p)"
     by (simp only: weight_append)
-  then show "weight p = weight (take i p @ drop j p) + weight (drop i (take j p))" by simp
+  then show "walk_weight p = walk_weight (take i p @ drop j p) + walk_weight (drop i (take j p))" by simp
 qed
 
 lemma repeat_vertex:
-  assumes "walk A x p y" "x < n" "\<forall>(a, b, c) \<in> set A. b < n" "n \<le> length p"
+  assumes "is_arc_walk A x p y" "x < n" "\<forall>(a, b, c) \<in> set A. b < n" "n \<le> length p"
   obtains i j where "i < j" "j \<le> length p" "vtx x p ! i = vtx x p ! j"
 proof -
   have sub: "set (vtx x p) \<subseteq> {..<n}" by (rule vtx_bound[OF assms(1-3)])
@@ -877,9 +877,9 @@ qed
 text \<open>Shortening a walk without making it heavier, when reachable cycles are not negative.\<close>
 
 lemma short_walk_le:
-  assumes "walk A x p y" "x < n" "\<forall>(a, b, c) \<in> set A. b < n"
-    and nn: "\<forall>z q. reachable A x z \<longrightarrow> walk A z q z \<longrightarrow> 0 \<le> weight q"
-  shows "\<exists>q. walk A x q y \<and> length q < n \<and> weight q \<le> weight p"
+  assumes "is_arc_walk A x p y" "x < n" "\<forall>(a, b, c) \<in> set A. b < n"
+    and nn: "\<forall>z q. reachable A x z \<longrightarrow> is_arc_walk A z q z \<longrightarrow> 0 \<le> walk_weight q"
+  shows "\<exists>q. is_arc_walk A x q y \<and> length q < n \<and> walk_weight q \<le> walk_weight p"
   using assms(1)
 proof (induction "length p" arbitrary: p rule: less_induct)
   case less
@@ -893,10 +893,10 @@ proof (induction "length p" arbitrary: p rule: less_induct)
       by (rule repeat_vertex[OF less.prems assms(2,3) nl])
     have ij': "i \<le> j" using ij(1) by simp
     note cut = walk_cut[OF less.prems ij' ij(2,3)]
-    have "0 \<le> weight (drop i (take j p))" by (rule nn[rule_format, OF cut(3) cut(2)])
-    then have wle: "weight (take i p @ drop j p) \<le> weight p" using cut(4) by simp
+    have "0 \<le> walk_weight (drop i (take j p))" by (rule nn[rule_format, OF cut(3) cut(2)])
+    then have wle: "walk_weight (take i p @ drop j p) \<le> walk_weight p" using cut(4) by simp
     have lt: "length (take i p @ drop j p) < length p" using ij by simp
-    obtain q where q: "walk A x q y" "length q < n" "weight q \<le> weight (take i p @ drop j p)"
+    obtain q where q: "is_arc_walk A x q y" "length q < n" "walk_weight q \<le> walk_weight (take i p @ drop j p)"
       using less.hyps[OF lt cut(1)] by blast
     show ?thesis using q wle by (intro exI[of _ q]) simp
   qed
@@ -905,8 +905,8 @@ qed
 text \<open>A negative closed walk contains a negative closed walk of at most \<open>n\<close> arcs.\<close>
 
 lemma short_negative_cycle:
-  assumes "walk A x c x" "x < n" "\<forall>(a, b, c) \<in> set A. b < n" "weight c < 0"
-  shows "\<exists>y c'. reachable A x y \<and> walk A y c' y \<and> length c' \<le> n \<and> weight c' < 0"
+  assumes "is_arc_walk A x c x" "x < n" "\<forall>(a, b, c) \<in> set A. b < n" "walk_weight c < 0"
+  shows "\<exists>y c'. reachable A x y \<and> is_arc_walk A y c' y \<and> length c' \<le> n \<and> walk_weight c' < 0"
   using assms(1,2,4)
 proof (induction "length c" arbitrary: x c rule: less_induct)
   case less
@@ -917,7 +917,7 @@ proof (induction "length c" arbitrary: x c rule: less_induct)
     case False
     obtain i j where ij: "i < j" "j \<le> length c" "vtx x c ! i = vtx x c ! j" "j < length c"
     proof -
-      have wb: "walk A x (butlast c) (vtx x c ! (length c - 1))"
+      have wb: "is_arc_walk A x (butlast c) (vtx x c ! (length c - 1))"
         using walk_split[OF less.prems(1), of "length c - 1"] False by (simp add: butlast_conv_take)
       have nl: "n \<le> length (butlast c)" using False by simp
       obtain i j where "i < j" "j \<le> length (butlast c)" "vtx x (butlast c) ! i = vtx x (butlast c) ! j"
@@ -928,7 +928,7 @@ proof (induction "length c" arbitrary: x c rule: less_induct)
     qed
     have ij': "i \<le> j" using ij(1) by simp
     note cut = walk_cut[OF less.prems(1) ij' ij(2,3)]
-    consider "weight (take i c @ drop j c) < 0" | "weight (drop i (take j c)) < 0"
+    consider "walk_weight (take i c @ drop j c) < 0" | "walk_weight (drop i (take j c)) < 0"
       using cut(4) less.prems(3) by linarith
     then show ?thesis
     proof cases
@@ -940,7 +940,7 @@ proof (induction "length c" arbitrary: x c rule: less_induct)
       have l: "length (drop i (take j c)) < length c" using ij by simp
       have "vtx x c ! i \<in> set (vtx x c)" using ij by (intro nth_mem) simp
       then have y: "vtx x c ! i < n" using vtx_bound[OF less.prems(1,2) assms(3)] by auto
-      obtain z c' where "reachable A (vtx x c ! i) z" "walk A z c' z" "length c' \<le> n" "weight c' < 0"
+      obtain z c' where "reachable A (vtx x c ! i) z" "is_arc_walk A z c' z" "length c' \<le> n" "walk_weight c' < 0"
         using less.hyps[OF l cut(2) y 2] by blast
       then show ?thesis using cut(3) unfolding reachable_def by (meson walk_append)
     qed
@@ -966,7 +966,7 @@ qed
 lemma W_heads: "(a, b, c) \<in> set W \<Longrightarrow> a < n \<and> b < n"
   using dpre_head[OF pre] by (auto simp: in_arcs)
 
-lemma W_walk_end: "walk W x p y \<Longrightarrow> x < n \<Longrightarrow> y < n"
+lemma W_walk_end: "is_arc_walk W x p y \<Longrightarrow> x < n \<Longrightarrow> y < n"
 proof (induction p arbitrary: x)
   case Nil then show ?case by simp
 next
@@ -976,19 +976,19 @@ next
 qed
 
 lemma to_A:
-  "walk W x p y \<Longrightarrow> \<exists>q. walk A x q y \<and> length q = length p
-     \<and> weight q = 2 ^ s * weight p + 2 * int (length p) + pr ! x - pr ! y"
+  "is_arc_walk W x p y \<Longrightarrow> \<exists>q. is_arc_walk A x q y \<and> length q = length p
+     \<and> walk_weight q = 2 ^ s * walk_weight p + 2 * int (length p) + pr ! x - pr ! y"
 proof (induction p arbitrary: x)
-  case Nil then show ?case by (intro exI[of _ "[]"]) (simp add: weight_def)
+  case Nil then show ?case by (intro exI[of _ "[]"]) (simp add: walk_weight_def)
 next
   case (Cons r p)
   obtain a b c where r: "r = (a, b, c)" by (cases r)
-  have w: "(a, b, c) \<in> set W" "a = x" "walk W b p y" using Cons.prems unfolding r by auto
+  have w: "(a, b, c) \<in> set W" "a = x" "is_arc_walk W b p y" using Cons.prems unfolding r by auto
   then obtain e where e: "a < n" "e \<in> set (out_edges st a)" "b = to ! e" "c = w ! e"
     by (auto simp: in_arcs)
   have el: "e < length to" using dpre_head[OF pre e(1,2)] by simp
-  obtain q where q: "walk A b q y" "length q = length p"
-    "weight q = 2 ^ s * weight p + 2 * int (length p) + pr ! b - pr ! y"
+  obtain q where q: "is_arc_walk A b q y" "length q = length p"
+    "walk_weight q = 2 ^ s * walk_weight p + 2 * int (length p) + pr ! b - pr ! y"
     using Cons.IH[OF w(3)] by blast
   have "(a, b, red to sc pr a e) \<in> set A" using e by (auto simp: in_rarcs)
   moreover have "red to sc pr a e = 2 ^ s * c + 2 + pr ! a - pr ! b"
@@ -998,19 +998,19 @@ next
 qed
 
 lemma to_W:
-  "walk A x q y \<Longrightarrow> \<exists>p. walk W x p y \<and> length p = length q
-     \<and> weight q = 2 ^ s * weight p + 2 * int (length p) + pr ! x - pr ! y"
+  "is_arc_walk A x q y \<Longrightarrow> \<exists>p. is_arc_walk W x p y \<and> length p = length q
+     \<and> walk_weight q = 2 ^ s * walk_weight p + 2 * int (length p) + pr ! x - pr ! y"
 proof (induction q arbitrary: x)
-  case Nil then show ?case by (intro exI[of _ "[]"]) (simp add: weight_def)
+  case Nil then show ?case by (intro exI[of _ "[]"]) (simp add: walk_weight_def)
 next
   case (Cons r q)
   obtain a b c where r: "r = (a, b, c)" by (cases r)
-  have w: "(a, b, c) \<in> set A" "a = x" "walk A b q y" using Cons.prems unfolding r by auto
+  have w: "(a, b, c) \<in> set A" "a = x" "is_arc_walk A b q y" using Cons.prems unfolding r by auto
   then obtain e where e: "a < n" "e \<in> set (out_edges st a)" "b = to ! e" "c = red to sc pr a e"
     by (auto simp: in_rarcs)
   have el: "e < length to" using dpre_head[OF pre e(1,2)] by simp
-  obtain p where p: "walk W b p y" "length p = length q"
-    "weight q = 2 ^ s * weight p + 2 * int (length p) + pr ! b - pr ! y"
+  obtain p where p: "is_arc_walk W b p y" "length p = length q"
+    "walk_weight q = 2 ^ s * walk_weight p + 2 * int (length p) + pr ! b - pr ! y"
     using Cons.IH[OF w(3)] by blast
   have "(a, b, w ! e) \<in> set W" using e by (auto simp: in_arcs)
   moreover have "c = 2 ^ s * (w ! e) + 2 + pr ! a - pr ! b"
@@ -1022,18 +1022,18 @@ qed
 theorem no_negative_cycle: "\<not> reachable_negative_cycle W 0"
 proof
   assume "reachable_negative_cycle W 0"
-  then obtain v c where v: "reachable W 0 v" "walk W v c v" "weight c < 0"
+  then obtain v c where v: "reachable W 0 v" "is_arc_walk W v c v" "walk_weight c < 0"
     unfolding reachable_negative_cycle_def by blast
   have n: "0 < n" using pre by (simp add: dpre_def)
   have vn: "v < n" using v(1) W_walk_end n by (auto simp: reachable_def)
   have heads: "\<forall>(a, b, c) \<in> set W. b < n" using W_heads by auto
-  obtain y c' where c': "walk W y c' y" "length c' \<le> n" "weight c' < 0"
+  obtain y c' where c': "is_arc_walk W y c' y" "length c' \<le> n" "walk_weight c' < 0"
     using short_negative_cycle[OF v(2) vn heads v(3)] by blast
-  obtain q where q: "walk A y q y" "weight q = 2 ^ s * weight c' + 2 * int (length c')"
+  obtain q where q: "is_arc_walk A y q y" "walk_weight q = 2 ^ s * walk_weight c' + 2 * int (length c')"
     using to_A[OF c'(1)] by auto
-  have "2 ^ s * weight c' \<le> 2 ^ s * (-1)" using c'(3) by (intro mult_left_mono) simp_all
+  have "2 ^ s * walk_weight c' \<le> 2 ^ s * (-1)" using c'(3) by (intro mult_left_mono) simp_all
   moreover have "2 * int (length c') < 2 ^ s" using c'(2) s_int by linarith
-  ultimately have "weight q < 0" using q(2) by simp
+  ultimately have "walk_weight q < 0" using q(2) by simp
   then show False using walk_nonneg[OF pre q(1)] by simp
 qed
 
@@ -1057,42 +1057,42 @@ proof (rule ccontr)
 qed
 
 theorem distance:
-  assumes D: "is_distance A 0 v D"
-  shows "is_distance W 0 v ((D + pr ! v - pr ! 0) div 2 ^ s)"
+  assumes D: "is_shortest_distance A 0 v D"
+  shows "is_shortest_distance W 0 v ((D + pr ! v - pr ! 0) div 2 ^ s)"
 proof -
   have n: "0 < n" using pre by (simp add: dpre_def)
   have hA: "\<forall>(a, b, c) \<in> set A. b < n" using rarcs_props[OF pre] by auto
   have hW: "\<forall>(a, b, c) \<in> set W. b < n" using W_heads by auto
-  obtain q0 where q0: "walk A 0 q0 v" "weight q0 = D" using D unfolding is_distance_def by blast
-  have nnA: "\<forall>z q. reachable A 0 z \<longrightarrow> walk A z q z \<longrightarrow> 0 \<le> weight q"
+  obtain q0 where q0: "is_arc_walk A 0 q0 v" "walk_weight q0 = D" using D unfolding is_shortest_distance_def by blast
+  have nnA: "\<forall>z q. reachable A 0 z \<longrightarrow> is_arc_walk A z q z \<longrightarrow> 0 \<le> walk_weight q"
     using walk_nonneg[OF pre] by blast
-  obtain q where q: "walk A 0 q v" "length q < n" "weight q \<le> D"
+  obtain q where q: "is_arc_walk A 0 q v" "length q < n" "walk_weight q \<le> D"
     using short_walk_le[OF q0(1) n hA nnA] q0(2) by blast
-  have "D \<le> weight q" using D q(1) unfolding is_distance_def by blast
-  then have qD: "weight q = D" using q(3) by simp
-  obtain p where p: "walk W 0 p v" "length p = length q"
-    "weight q = 2 ^ s * weight p + 2 * int (length p) + pr ! 0 - pr ! v"
+  have "D \<le> walk_weight q" using D q(1) unfolding is_shortest_distance_def by blast
+  then have qD: "walk_weight q = D" using q(3) by simp
+  obtain p where p: "is_arc_walk W 0 p v" "length p = length q"
+    "walk_weight q = 2 ^ s * walk_weight p + 2 * int (length p) + pr ! 0 - pr ! v"
     using to_W[OF q(1)] by blast
   have b: "0 \<le> 2 * int (length p)" "2 * int (length p) < 2 ^ s" using p(2) q(2) s_int by linarith+
-  have val: "(D + pr ! v - pr ! 0) div 2 ^ s = weight p"
-    using div_shift[OF b, of "weight p"] p(3) qD by simp
-  have nnW: "\<forall>z c. reachable W 0 z \<longrightarrow> walk W z c z \<longrightarrow> 0 \<le> weight c"
+  have val: "(D + pr ! v - pr ! 0) div 2 ^ s = walk_weight p"
+    using div_shift[OF b, of "walk_weight p"] p(3) qD by simp
+  have nnW: "\<forall>z c. reachable W 0 z \<longrightarrow> is_arc_walk W z c z \<longrightarrow> 0 \<le> walk_weight c"
     using no_negative_cycle unfolding reachable_negative_cycle_def by force
-  have low: "weight p \<le> weight p'" if p': "walk W 0 p' v" for p'
+  have low: "walk_weight p \<le> walk_weight p'" if p': "is_arc_walk W 0 p' v" for p'
   proof -
-    obtain p'' where p'': "walk W 0 p'' v" "length p'' < n" "weight p'' \<le> weight p'"
+    obtain p'' where p'': "is_arc_walk W 0 p'' v" "length p'' < n" "walk_weight p'' \<le> walk_weight p'"
       using short_walk_le[OF p' n hW nnW] by blast
-    obtain q'' where q'': "walk A 0 q'' v"
-      "weight q'' = 2 ^ s * weight p'' + 2 * int (length p'') + pr ! 0 - pr ! v"
+    obtain q'' where q'': "is_arc_walk A 0 q'' v"
+      "walk_weight q'' = 2 ^ s * walk_weight p'' + 2 * int (length p'') + pr ! 0 - pr ! v"
       using to_A[OF p''(1)] by blast
-    have "D \<le> weight q''" using D q''(1) unfolding is_distance_def by blast
-    then have "2 ^ s * weight p \<le> 2 ^ s * weight p'' + 2 * int (length p'')"
+    have "D \<le> walk_weight q''" using D q''(1) unfolding is_shortest_distance_def by blast
+    then have "2 ^ s * walk_weight p \<le> 2 ^ s * walk_weight p'' + 2 * int (length p'')"
       using q''(2) p(3) qD b(1) by simp
     moreover have "0 \<le> 2 * int (length p'')" "2 * int (length p'') < 2 ^ s" using p''(2) s_int by linarith+
-    ultimately have "weight p \<le> weight p''" using shift_le by blast
+    ultimately have "walk_weight p \<le> walk_weight p''" using shift_le by blast
     then show ?thesis using p''(3) by simp
   qed
-  show ?thesis unfolding val is_distance_def using p(1) low by blast
+  show ?thesis unfolding val is_shortest_distance_def using p(1) low by blast
 qed
 
 end

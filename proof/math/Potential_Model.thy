@@ -3,7 +3,7 @@ theory Potential_Model
 begin
 
 text \<open>
-  \<open>potential\<close> of \<open>src/almost_linear.cpp\<close> (lines 432--470). A call on the piece \<open>vs\<close> runs up
+  \<open>potential\<close> of \<open>src/mikan.cpp\<close>. A call on the piece \<open>vs\<close> runs up
   to \<open>np\<close> Gauss--Seidel passes from zero labels, splits the piece, recurses on the non-empty
   pieces and merges their labels. Region membership is the set \<open>set vs\<close> here; the index array
   is threaded, since the children overwrite it and \<open>merge\<close> sets it again. Besides the result
@@ -122,7 +122,7 @@ fun kcons :: "(nat list \<times> int list) option \<Rightarrow> nat call \<Right
   "kcons c t (KOk chs ts) = KOk (case c of None \<Rightarrow> chs | Some x \<Rightarrow> x # chs) (t # ts)"
 | "kcons c t (KNeg ts) = KNeg (t # ts)"
 
-text \<open>The loop over the cover (lines 459--463): empty pieces are skipped, a throw propagates.\<close>
+text \<open>The loop over the cover: empty pieces are skipped, a throw propagates.\<close>
 
 text \<open>When a child throws, the siblings that follow it contribute leaves to the cost
   bound. The search never visits these siblings. Including their pieces lets the bound use
@@ -153,7 +153,7 @@ qed
 locale potential_ops = split_data
 begin
 
-text \<open>\<open>region\<close> (line 195) as far as the index array goes.\<close>
+text \<open>\<open>region\<close> as far as the index array goes.\<close>
 
 definition region :: "nat list \<Rightarrow> nat list \<Rightarrow> nat list" where
   "region vs ix = fold (\<lambda>i a. a[vs ! i := i]) [0..<length vs] ix"
@@ -186,7 +186,7 @@ definition gs_edges :: "nat list \<Rightarrow> (nat \<times> nat) list" where
 lemma gs_edges_mem: "(i, e) \<in> set (gs_edges vs) \<longleftrightarrow> i < length vs \<and> e \<in> set (out_edges st0 (vs ! i))"
   by (auto simp: gs_edges_def)
 
-text \<open>One pass (lines 442--454), updating the labels in place; \<open>None\<close> is the throw at the floor.\<close>
+text \<open>One pass, updating the labels in place; \<open>None\<close> is the throw at the floor.\<close>
 
 fun gs_steps :: "nat list \<Rightarrow> nat list \<Rightarrow> (nat \<times> nat) list \<Rightarrow> int list \<times> bool \<Rightarrow> (int list \<times> bool) option" where
   "gs_steps vs ix [] s = Some s"
@@ -206,7 +206,7 @@ fun gs_loop :: "nat list \<Rightarrow> nat list \<Rightarrow> nat \<Rightarrow> 
 | "gs_loop vs ix (Suc k) lab = (case gpass vs ix lab of None \<Rightarrow> GNeg
      | Some (lab', ch) \<Rightarrow> if ch then gs_loop vs ix k lab' else GDone lab')"
 
-text \<open>The call (lines 432--470), with its tree. \<open>None\<close> is a \<open>logic_error\<close> of \<open>split\<close>.\<close>
+text \<open>The call, with its tree. \<open>None\<close> is a \<open>logic_error\<close> of \<open>split\<close>.\<close>
 
 partial_function (option) potential :: "nat list \<Rightarrow> nat \<Rightarrow> pst \<Rightarrow> (mresult \<times> nat call \<times> pst) option" where
   "potential vs d0 s = (case s of (ix0, m) \<Rightarrow>

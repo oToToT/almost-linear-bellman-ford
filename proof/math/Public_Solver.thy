@@ -18,7 +18,7 @@ proof -
   have ends: "set ns \<subseteq> insert source (set ?heads)"
   proof
     fix v assume "v \<in> set ns"
-    then obtain p where p: "SSSP_Spec.walk es source p v" using live unfolding reachable_def by blast
+    then obtain p where p: "is_arc_walk es source p v" using live unfolding reachable_def by blast
     show "v \<in> insert source (set ?heads)"
     proof (cases p rule: rev_cases)
       case Nil then show ?thesis using p by simp
@@ -63,8 +63,8 @@ qed
 
 theorem public_solver_correct:
   assumes "Suc (length es) < 2^62"
-  shows "\<exists>r. dense_solve = Some r \<and> sssp_correct n es source r"
-    and "\<exists>r. sparse_solve = Some r \<and> sparse_correct n es source r"
+  shows "\<exists>r. dense_solve = Some r \<and> correct_shortest_paths fits_signed_64_bits n es source r"
+    and "\<exists>r. sparse_solve = Some r \<and> correct_sparse_encoding n es source r"
   using dense_solve_correct[OF input_fits[OF assms]] sparse_solve_correct[OF input_fits[OF assms]] by simp_all
 
 end

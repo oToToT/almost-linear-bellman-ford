@@ -139,13 +139,13 @@ proof -
   let ?f = "\<lambda>i u. fold (\<lambda>j acc. min acc (?weight j)) (filter (\<lambda>j. orig!j=u) [0..<i]) (ls!u)"
   let ?I = "\<lambda>i lab. length lab=n \<and> (\<forall>u<n. low+int(lab!u)=?f i u)"
   obtain ks bs t where done_run: "D.drun=Some (ks,bs,t)" and len: "length ks=K"
-    and optimal: "\<forall>v<K. D.achieved ks v \<and> (\<forall>s p. s<K \<longrightarrow> SSSP_Spec.walk D.carcs s p v \<longrightarrow> ks!v\<le>key0_of ls!s+weight p)"
+    and optimal: "\<forall>v<K. D.achieved ks v \<and> (\<forall>s p. s<K \<longrightarrow> is_arc_walk D.carcs s p v \<longrightarrow> ks!v\<le>key0_of ls!s+walk_weight p)"
     using D.drun_result by blast
   have ks: "ks=?key" using done_run pass by simp
   have key: "length lv=K" using len by (simp add: ks)
   have best: "?key!v \<le> key0_of ls!v" if "v<K" for v
     using optimal[rule_format, OF that, THEN conjunct2, rule_format, of v "[]"] that
-    by (simp add: ks weight_def)
+    by (simp add: ks walk_weight_def)
   have low: "low\<le>floor" unfolding low_def total_shift_def by (simp; rule sum_list_nonneg; auto)
   have lower: "low\<le>ls!u" if "u<n" for u using ls(2)[OF that] low by linarith
   have I0: "?I 0 (label_levels ls)" using ls(1) lower by auto

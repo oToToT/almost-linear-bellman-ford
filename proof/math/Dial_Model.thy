@@ -3,7 +3,7 @@ theory Dial_Model
 begin
 
 text \<open>
-  The bucket closure of \<open>merge\<close> (\<open>src/almost_linear.cpp\<close>, lines 395--412): a multi-source
+  The bucket closure of \<open>merge\<close> (\<open>src/mikan.cpp\<close>): a multi-source
   shortest-path pass on a graph with non-negative arc lengths. Every node starts in the
   bucket of its initial key; buckets are scanned in increasing key order, each as a stack,
   and a popped node whose key has moved on is skipped. Keys only fall, never below the level
@@ -51,7 +51,7 @@ definition processed :: "int list \<Rightarrow> nat list list \<Rightarrow> nat 
   "processed key bk i v \<longleftrightarrow> key ! v < low + int i \<or> (key ! v = low + int i \<and> v \<notin> set (bk ! i))"
 
 definition achieved :: "int list \<Rightarrow> nat \<Rightarrow> bool" where
-  "achieved key v \<longleftrightarrow> (\<exists>s p. s < K \<and> walk carcs s p v \<and> key ! v = key0 ! s + weight p)"
+  "achieved key v \<longleftrightarrow> (\<exists>s p. s < K \<and> is_arc_walk carcs s p v \<and> key ! v = key0 ! s + walk_weight p)"
 
 definition relaxed :: "int list \<Rightarrow> nat \<Rightarrow> bool" where
   "relaxed key u \<longleftrightarrow> (\<forall>(v, l) \<in> set (down ! u). key ! v \<le> key ! u + l)"
@@ -137,12 +137,12 @@ proof -
     qed
     have ach: "achieved key' v"
     proof -
-      obtain s0 p where p: "s0 < K" "walk carcs s0 p u" "key ! u = key0 ! s0 + weight p"
+      obtain s0 p where p: "s0 < K" "is_arc_walk carcs s0 p u" "key ! u = key0 ! s0 + walk_weight p"
         using J'(5) J'(6) unfolding achieved_def by blast
       have "(u, v, l) \<in> set carcs" using J'(6) a by (simp add: in_carcs)
-      then have w: "walk carcs s0 (p @ [(u, v, l)]) v" using p(2) by (simp add: walk_snoc_iff)
-      have wt: "weight (p @ [(u, v, l)]) = weight p + l" by (simp add: weight_def)
-      have "key' ! v = key0 ! s0 + weight (p @ [(u, v, l)])" using wt p(3) J'(7) k'v by (simp add: nk_def)
+      then have w: "is_arc_walk carcs s0 (p @ [(u, v, l)]) v" using p(2) by (simp add: walk_snoc_iff)
+      have wt: "walk_weight (p @ [(u, v, l)]) = walk_weight p + l" by (simp add: walk_weight_def)
+      have "key' ! v = key0 ! s0 + walk_weight (p @ [(u, v, l)])" using wt p(3) J'(7) k'v by (simp add: nk_def)
       then show ?thesis unfolding achieved_def using p(1) w by blast
     qed
     have proc: "processed key' bk' i x \<longleftrightarrow> processed key bk i x" if "x \<noteq> v" for x
@@ -680,7 +680,7 @@ proof -
     ultimately show ?thesis using mem[OF that] by (auto simp: processed_def)
   qed
   have ach: "achieved key0 v" if "v < K" for v
-    unfolding achieved_def using that by (intro exI[of _ v] exI[of _ "[]"]) (simp add: weight_def)
+    unfolding achieved_def using that by (intro exI[of _ v] exI[of _ "[]"]) (simp add: walk_weight_def)
   have ent: "\<forall>j<nb. \<forall>v \<in> set (buckets0 ! j). v < K \<and> key0 ! v \<le> low + int j"
   proof (intro allI impI ballI)
     fix j v assume j: "j < nb" and v: "v \<in> set (buckets0 ! j)"
@@ -754,7 +754,7 @@ text \<open>The run ends with every key the least initial key plus walk length t
 
 theorem drun_result:
   "\<exists>key bk i. drun = Some (key, bk, i) \<and> length key = K
-     \<and> (\<forall>v<K. achieved key v \<and> (\<forall>s p. s < K \<longrightarrow> walk carcs s p v \<longrightarrow> key ! v \<le> key0 ! s + weight p))"
+     \<and> (\<forall>v<K. achieved key v \<and> (\<forall>s p. s < K \<longrightarrow> is_arc_walk carcs s p v \<longrightarrow> key ! v \<le> key0 ! s + walk_weight p))"
 proof -
   have wf: "wf {(t, s). (dinv s \<and> (case s of (key, bk, i) \<Rightarrow> i < nb)) \<and> t = dstep s}"
   proof (rule wf_subset[OF wf_measure[of dmeasure]])
@@ -779,19 +779,19 @@ proof -
     have "key ! v < low + int nb" using I'(3) key0_rng[OF that] that by fastforce
     then show ?thesis using I'(4) that i by (simp add: processed_def)
   qed
-  have low: "key ! v \<le> key ! s + weight p" if "walk carcs s p v" "s < K" for s p v
+  have low: "key ! v \<le> key ! s + walk_weight p" if "is_arc_walk carcs s p v" "s < K" for s p v
     using that
   proof (induction p arbitrary: v rule: rev_induct)
-    case Nil then show ?case by (simp add: weight_def)
+    case Nil then show ?case by (simp add: walk_weight_def)
   next
     case (snoc q p)
     obtain a b l where q: "q = (a, b, l)" by (cases q)
-    have w: "walk carcs s p a" "(a, b, l) \<in> set carcs" "b = v"
+    have w: "is_arc_walk carcs s p a" "(a, b, l) \<in> set carcs" "b = v"
       using snoc.prems(1) unfolding q walk_snoc_iff by auto
     have a: "a < K" "(b, l) \<in> set (down ! a)" using w(2) by (auto simp: in_carcs)
     have "key ! b \<le> key ! a + l" using rel[OF a(1)] a(2) by (auto simp: relaxed_def)
-    moreover have "key ! a \<le> key ! s + weight p" using snoc.IH[OF w(1) snoc.prems(2)] .
-    moreover have "weight (p @ [q]) = weight p + l" by (simp add: q weight_def)
+    moreover have "key ! a \<le> key ! s + walk_weight p" using snoc.IH[OF w(1) snoc.prems(2)] .
+    moreover have "walk_weight (p @ [q]) = walk_weight p + l" by (simp add: q walk_weight_def)
     ultimately show ?case using w(3) by simp
   qed
   show ?thesis

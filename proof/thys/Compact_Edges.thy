@@ -345,7 +345,7 @@ proof -
   note B = sparse_row_interval[OF refl index_size, of ?v]
   have root: "reachable es source ?v" using nth_mem[OF i] ns by blast
   have valid: "?v<n" using directory_contains[OF root] wf valid
-    by (auto simp: wf_graph_def image_iff split: prod.splits)
+    by (auto simp: valid_input_graph_def image_iff split: prod.splits)
   have live: "head_at j\<in>set ns" if "?lo\<le>j" "j<?hi" for j
   proof -
     have "head_at j\<in>set (map head_at [?lo..<?hi])" using that by simp

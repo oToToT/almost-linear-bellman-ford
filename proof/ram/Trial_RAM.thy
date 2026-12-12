@@ -66,8 +66,8 @@ proof
   have all: "\<forall>(k, x) \<in> set ps. x < N \<and> 0 \<le> k \<and> k \<le> cap \<and> \<delta> x = enat (nat k)"
     by (rule conjunct1[OF conjunct2[OF conjunct2[OF p[unfolded ball_post_def]]]])
   have "\<delta> x = enat (nat kk)" using bspec[OF all kx] by simp
-  then have "\<exists>q. SSSP_Spec.walk A c q x \<and> nat (weight q) = nat kk" by (rule \<delta>_attained)
-  then obtain q where q: "SSSP_Spec.walk A c q x" by (elim exE conjE)
+  then have "\<exists>q. is_arc_walk A c q x \<and> nat (walk_weight q) = nat kk" by (rule \<delta>_attained)
+  then obtain q where q: "is_arc_walk A c q x" by (elim exE conjE)
   show "x \<in> {x. ok x}"
   proof (cases q)
     case Nil then show ?thesis using q c by simp

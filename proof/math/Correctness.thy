@@ -5,7 +5,7 @@ begin
 declare enat_0 [simp]
 
 text \<open>
-  Why \<open>potential\<close> in \<open>src/almost_linear.cpp\<close> never throws \<open>NegativeCycle\<close> when no reachable
+  Why \<open>potential\<close> in \<open>src/mikan.cpp\<close> never throws \<open>NegativeCycle\<close> when no reachable
   cycle is negative.
 
   Every potential that the recursion returns is feasible on its piece, because both
@@ -33,7 +33,7 @@ definition walk :: "('v \<times> 'v) set \<Rightarrow> 'v list \<Rightarrow> boo
 definition cost :: "('v \<Rightarrow> 'v \<Rightarrow> int) \<Rightarrow> 'v list \<Rightarrow> int" where
   "cost c xs = (\<Sum>(u, v)\<leftarrow>edges_of xs. c u v)"
 
-text \<open>The positive part, which the ball searches use as their length (line 235).\<close>
+text \<open>The positive part, which the ball searches use as their length.\<close>
 
 definition posc :: "('v \<Rightarrow> 'v \<Rightarrow> int) \<Rightarrow> 'v list \<Rightarrow> nat" where
   "posc c xs = (\<Sum>(u, v)\<leftarrow>edges_of xs. nat (c u v))"
@@ -364,7 +364,7 @@ text \<open>
   A cover is a list of pieces, and a piece's index is its color. A walk is a segment when
   its vertices can take non-increasing colors, each vertex lying in the piece of its color.
   \<open>merge\<close> builds one copy of a vertex per piece that contains it, and gives each copy one arc
-  per out-edge, to the largest color at the head that is at most its own (lines 371--380).
+  per out-edge, to the largest color at the head that is at most its own.
   So one round of Dijkstra relaxes every segment, and the Bellman--Ford pass after it
   crosses one more edge.
 \<close>
@@ -643,7 +643,7 @@ qed
 section \<open>Rounds of merge\<close>
 
 text \<open>
-  One round of \<open>merge\<close> (lines 393--428). Its Dijkstra on the copy graph lowers every label
+  One round of \<open>merge\<close>. Its Dijkstra on the copy graph lowers every label
   to the best segment ending there (\<open>closure_ok\<close>). Its Bellman--Ford pass then crosses
   one edge (\<open>sweep_ok\<close>). The round returns when the pass changes nothing.
 \<close>
@@ -989,8 +989,8 @@ qed
 
 text \<open>
   So \<open>merge\<close> returns by round \<open>min B |P| - 1\<close>. The code allows rounds up to
-  \<open>min(bound, |P| - 1)\<close> with \<open>bound = 128 S \<ge> B - 1\<close> (line 393), so it never reaches the
-  \<open>NegativeCycle\<close> after the loop (line 430).
+  \<open>min(bound, |P| - 1)\<close> with \<open>bound = 128 S \<ge> B - 1\<close>, so it never reaches the
+  \<open>NegativeCycle\<close> after the loop.
 \<close>
 
 theorem merge_returns:
@@ -1010,12 +1010,12 @@ qed
 section \<open>Breaks cost a shell\<close>
 
 text \<open>
-  A light cover (lines 296--318) is a list of balls grown one after another. Ball \<open>i\<close> lives
+  A light cover is a list of balls grown one after another. Ball \<open>i\<close> lives
   in \<open>region i\<close>, the piece minus the earlier cores, and measures the positive part of walks
-  from its center (\<open>out\<close> side, line 303) or to it (\<open>in\<close> side). Its core and pad are the
+  from its center (\<open>out\<close> side) or to it (\<open>in\<close> side). Its core and pad are the
   vertices within radii \<open>\<kappa> i\<close> and \<open>\<rho> i\<close>, and the shell between them is at least \<open>t - 1\<close>
-  wide (line 258). The ball's distances are exact up to the pad (line 259). The cover lists
-  the pads and the rest; the in side lists them in reverse (line 316).
+  wide. The ball's distances are exact up to the pad. The cover lists
+  the pads and the rest; the in side lists them in reverse.
 \<close>
 
 locale light_balls =
@@ -1519,7 +1519,7 @@ end
 subsection \<open>The heavy cover\<close>
 
 text \<open>
-  A heavy cover (lines 322--337) uses one center with an out-ball and an in-ball, both
+  A heavy cover uses one center with an out-ball and an in-ball, both
   over the whole piece. Its pieces are \<open>out.pad - in.core\<close>, \<open>out.pad \<inter> in.pad\<close> and
   \<open>P - out.core\<close>, in this order.
 \<close>
@@ -1719,11 +1719,10 @@ end
 section \<open>The scaled costs are restricted\<close>
 
 text \<open>
-  At scale \<open>j\<close> the code sets \<open>c(u, v) = min(4n + 4, \<lfloor>W(u, v) / 2\<^sup>j\<rfloor> + 2 + p u - p v)\<close>
-  (line 511), where \<open>W\<close> is the weight shifted left. Without a negative closed walk in \<open>W\<close>,
+  At scale \<open>j\<close> the code sets \<open>c(u, v) = min(4n + 4, \<lfloor>W(u, v) / 2\<^sup>j\<rfloor> + 2 + p u - p v)\<close>, where \<open>W\<close> is the weight shifted left. Without a negative closed walk in \<open>W\<close>,
   every closed walk then costs at least its length. A cycle without a capped edge loses
   less than one per edge to rounding and gains two. A simple cycle with a capped edge has
-  at most \<open>n\<close> edges, and the others cost at least \<open>-2\<close> each (line 512).
+  at most \<open>n\<close> edges, and the others cost at least \<open>-2\<close> each.
 \<close>
 
 lemma cost_add: "cost (\<lambda>u v. f u v + g u v) xs = cost f xs + cost g xs"
@@ -1926,7 +1925,7 @@ qed
 section \<open>Empty pieces\<close>
 
 text \<open>
-  \<open>potential\<close> skips empty pieces (line 462), so the colors of \<open>merge\<close> are the non-empty
+  \<open>potential\<close> skips empty pieces, so the colors of \<open>merge\<close> are the non-empty
   pieces in order. Dropping empty pieces changes no segment.
 \<close>
 
@@ -2145,7 +2144,7 @@ definition feasible :: "('v \<times> 'v) set \<Rightarrow> ('v \<Rightarrow> 'v 
   "feasible E c P l \<longleftrightarrow> (\<forall>u\<in>P. \<forall>v\<in>P. (u, v) \<in> E \<longrightarrow> l v \<le> l u + c u v)"
 
 text \<open>
-  One pass of \<open>potential\<close> (lines 441--457) updates labels in place. So each label ends at
+  One pass of \<open>potential\<close> updates labels in place. So each label ends at
   most the value one more edge would give; each label stays the cost of a walk; and the pass
   changes something exactly when the labels were not feasible.
 \<close>
@@ -2331,7 +2330,7 @@ qed
 section \<open>One call of potential\<close>
 
 text \<open>
-  A model of the ways one call \<open>potential(P, d)\<close> (lines 433--470) can throw
+  A model of the ways one call \<open>potential(P, d)\<close> can throw
   \<open>NegativeCycle\<close>. The code's choices, such as vertex order and the cover, are left free; the
   cover only has to have the properties checked above. \<open>S\<close> is the shell count.
 \<close>
@@ -2345,7 +2344,7 @@ definition dP :: "'v set \<Rightarrow> nat \<Rightarrow> nat" where "dP P d = mi
 definition np :: "'v set \<Rightarrow> nat" where "np P = (if card P \<le> 16 then card P else 2)"
 definition B :: nat where "B = 128 * S"
 
-text \<open>The rounds \<open>merge\<close> may run: indices up to \<open>min(B, |P| - 1)\<close> (line 393).\<close>
+text \<open>The rounds \<open>merge\<close> may run: indices up to \<open>min(B, |P| - 1)\<close>.\<close>
 
 definition cap :: "'v set \<Rightarrow> nat" where "cap P = min (Suc B) (card P)"
 

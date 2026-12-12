@@ -109,20 +109,20 @@ lemma solve_at_saved: "solve_at H.G.saved T = solve"
   by (simp only: solve_at_def corrections_at_def solve_def reduced_run_def H.executable_heap shift_def;
       simp)
 
-theorem solve_correct: "\<exists>r. solve=Some r \<and> sssp_correct N W 0 r"
+theorem solve_correct: "\<exists>r. solve=Some r \<and> correct_shortest_paths fits_signed_64_bits N W 0 r"
 proof (cases "fst reduced_run")
   case SBug then show ?thesis using kept_rounds(1) by blast
 next
   case SNeg
   have "reachable_negative_cycle W 0" using SNeg kept_rounds(1) nonneg_of[OF reachable_input] by blast
-  then show ?thesis using SNeg by (simp add: solve_def sssp_correct_def)
+  then show ?thesis using SNeg by (simp add: solve_def correct_shortest_paths_def)
 next
   case (SPrice pr)
   have f: "\<And>u v z. (u,v,z)\<in>set(map (residue_graph.tilt ((!) pr) H.G.a) W) \<Longrightarrow> 0\<le>z" using price_feasible[OF SPrice] by blast
   show ?thesis
   proof (rule H.finish_heap_exact[where p="(!) pr"], fact f)
     fix xs assume run: "H.finish_heap ((!) pr)=Some xs" and len: "length xs=N"
-      and clean: "\<not>reachable_negative_cycle W 0" and dist: "\<And>v. v<N \<Longrightarrow> is_distance W 0 v (xs!v)"
+      and clean: "\<not>reachable_negative_cycle W 0" and dist: "\<And>v. v<N \<Longrightarrow> is_shortest_distance W 0 v (xs!v)"
     show ?thesis using finish_labels_correct[OF clean len dist] SPrice run by (simp add: solve_def)
   qed
 qed

@@ -4,7 +4,7 @@ theory Dense_Probe_LLVM
 begin
 
 type_synonym probe_result = "int list \<times> bool list \<times> bool"
-definition probe_return :: "probe_result \<Rightarrow> result option" where
+definition probe_return :: "probe_result \<Rightarrow> shortest_path_result option" where
   "probe_return = (\<lambda>(lab,fin,solved). if solved then Some (Distances (probe_decode lab fin)) else None)"
 
 fun run_probe_passes where
@@ -101,7 +101,7 @@ theorem (in probe_arrays) dense_probe_correct:
     (lift_acost (dense_probe_cost n m)))"
 proof -
   have init: "probe_valid n (replicate n 0) ((replicate n False)[source:=True])"
-    by (simp add: probe_valid_def in_int64_def int64_min_def int64_max_def)
+    by (simp add: probe_valid_def fits_signed_64_bits_def)
   note run = passes_correct[OF init, of "[False,True,False]"]
   show ?thesis unfolding dense_probe_prog_def SPECc2_def mop_array_new_def mop_list_init_def mop_array_upd_def mop_list_set_def
     apply (rule gwp_specifies_I)

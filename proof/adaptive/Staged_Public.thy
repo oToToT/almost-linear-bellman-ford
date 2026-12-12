@@ -1,26 +1,47 @@
 section \<open>Staged shortest paths from the original unbounded edge list\<close>
 theory Staged_Public imports Staged_Cost Word_Compaction begin
 
-definition word_result where "word_result n A s r=(case r of Negative_Cycle \<Rightarrow> reachable_negative_cycle A s
-  | Overflow \<Rightarrow> False | Distances ds \<Rightarrow> \<not>reachable_negative_cycle A s \<and> length ds=n \<and>
-     (\<forall>v<n. case ds!v of None \<Rightarrow> \<not>reachable A s v | Some x \<Rightarrow> is_distance A s v x))"
-definition word_input where "word_input n A s=(s<n \<and> list_all (\<lambda>(u,v,z). u<n \<and> v<n) A)"
 definition weight_bound where "weight_bound A=Max(insert 1 (set(map (\<lambda>z. nat(-z)) (weights A))))"
 definition row_ids where "row_ids n A out=concat(edge_rows n (if out then tails A else targets A))"
 definition row_offsets where "row_offsets n A out=offsets(edge_rows n (if out then tails A else targets A))"
 definition row_heads where "row_heads n A out=map ((!) (if out then targets A else tails A)) (row_ids n A out)"
-definition core_answer where "core_answer cs n w=(let st=row_offsets n cs; dest=row_heads n cs; ids=row_ids n cs;
-   raw=map ((!) (weights cs)) (ids True); H=Suc(bits n);
-   (h,T)=row_certificate H H (arcs n (st True) (dest True) raw)
-  in staged_sssp.answer n st dest ids (tails cs) (targets cs) (weight_bound cs) raw w T)"
-definition staged_public where "staged_public n A s=(if word_input n A s then
-   (case dfs_data.dfs (erase_weights A) s of None \<Rightarrow> None | Some (_,seen,ord) \<Rightarrow>
-     (let ns=rev seen; cs=weighted_records A ns in map_option (compact_graph.restore n ns)
-           (core_answer cs (length ns) (\<lambda>i j. least_weight A (ns!i) (ns!j))))) else None)"
+
+definition solve_from_rows where
+  "solve_from_rows solver compact_edges vertex_count edge_cost =
+     (let offsets = row_offsets vertex_count compact_edges;
+          heads = row_heads vertex_count compact_edges;
+          ids = row_ids vertex_count compact_edges;
+          raw = map ((!) (weights compact_edges)) (ids True);
+          width = Suc (bits vertex_count);
+          (_, certificate) = row_certificate width width
+            (arcs vertex_count (offsets True) (heads True) raw)
+      in solver vertex_count offsets heads ids (tails compact_edges) (targets compact_edges)
+           (weight_bound compact_edges) raw edge_cost certificate)"
+
+definition core_answer where "core_answer = solve_from_rows staged_sssp.answer"
+
+text \<open>Both solvers run depth-first search on the endpoints, solve the compact
+  graph with its original weights, then restore the original vertex numbers.\<close>
+
+definition solve_reachable where
+  "solve_reachable solver vertex_count edges source =
+     (if valid_unbounded_input vertex_count edges source then
+        case dfs_data.dfs (erase_weights edges) source of
+          None \<Rightarrow> None
+        | Some (_, seen, _) \<Rightarrow>
+            (let vertices = rev seen;
+                 compact = weighted_records edges vertices;
+                 cost = (\<lambda>i j. least_weight edges (vertices ! i) (vertices ! j))
+             in map_option (compact_graph.restore vertex_count vertices)
+                  (solver compact (length vertices) cost))
+      else None)"
+
+definition staged_public where
+  "staged_public = solve_reachable core_answer"
 
 lemma same_arc_walk:
   assumes "set A=set B"
-  shows "SSSP_Spec.walk A u p v=SSSP_Spec.walk B u p v"
+  shows "is_arc_walk A u p v=is_arc_walk B u p v"
   by (induction p arbitrary: u) (auto simp: assms split: prod.splits)
 
 lemma weight_extent:
@@ -42,21 +63,31 @@ begin
 interpretation D: compact_graph n "erase_weights A" source ns "records ns" by (rule records_rep[OF ns reached])
 
 abbreviation "edgeweight i j \<equiv> least_weight A (ns!i) (ns!j)"
-theorem public_core:
-  obtains r where "core_answer C (length ns) edgeweight=Some r"
-    "word_result (length ns) C 0 r"
+
+lemma compact_ends: "i < length C \<Longrightarrow> fst (C ! i) < length ns \<and> fst (snd (C ! i)) < length ns"
+proof -
+  assume i: "i < length C"
+  obtain u v z where pair: "C ! i = (u, v, z)" by (cases "C ! i")
+  have mem: "(u, v, z) \<in> set C" using nth_mem[OF i] by (simp only: pair)
+  obtain x where arc: "(u, v, x) \<in> set (records ns)" using mem[unfolded arc_rep] by blast
+  show ?thesis using D.lift_edge[OF arc] by (simp only: pair fst_conv snd_conv; blast)
+qed
+
+text \<open>The staged, band and RAM solvers use the same two adjacency layouts.
+  The forward rows contain exactly the compact arcs, so reordering them
+  preserves the walks used in the shortest path contract.\<close>
+
+lemma compact_rows:
+  shows "staged_sssp (length ns) (row_offsets (length ns) C) (row_heads (length ns) C) (row_ids (length ns) C) (tails C) (targets C)
+     (weight_bound C) (map ((!) (weights C)) (row_ids (length ns) C True)) edgeweight"
+    and "set (arcs (length ns) (row_offsets (length ns) C True) (row_heads (length ns) C True)
+           (map ((!) (weights C)) (row_ids (length ns) C True))) = set C"
 proof -
   let ?n="length ns" and ?f="tails C" and ?t="targets C" and ?w="weights C"
   let ?st="row_offsets ?n C" and ?to="row_heads ?n C" and ?eid="row_ids ?n C"
   let ?raw="map ((!) ?w) (?eid True)" and ?B="weight_bound C"
   have nz: "0<?n" using ns by simp
-  have facts: "fst(C!i)<?n \<and> fst(snd(C!i))<?n" if i: "i<length C" for i
-  proof -
-    obtain u v z where pair: "C!i=(u,v,z)" by (cases "C!i")
-    have mem: "(u,v,z)\<in>set C" using nth_mem[OF i] by (simp only: pair)
-    obtain x where arc: "(u,v,x)\<in>set(records ns)" using mem[unfolded arc_rep] by blast
-    show ?thesis using D.lift_edge[OF arc] by (simp only: pair fst_conv snd_conv; blast)
-  qed
+  note facts = compact_ends
   interpret F: adjacency ?n ?f ?t by unfold_locales (use facts in auto)
   interpret B: adjacency ?n ?t ?f by unfold_locales (use facts in auto)
   have forward: "?st True=F.st" "?to True=F.dest" "?eid True=F.ids" and
@@ -107,9 +138,9 @@ proof -
         using u e uv b G.row[OF u e(1)] by (intro exI[of _ e]; simp add: forward)
     qed
   qed
-  have walks: "\<And>u p v. SSSP_Spec.walk ?es u p v=SSSP_Spec.walk C u p v" by (rule same_arc_walk[OF costs])
-  obtain h T where scan: "row_certificate (Suc(bits ?n)) (Suc(bits ?n)) ?es=(h,T)" by (cases "row_certificate (Suc(bits ?n)) (Suc(bits ?n)) ?es")
-  interpret S: staged_sssp ?n ?st ?to ?eid ?f ?t ?B ?raw edgeweight T
+  have walks: "\<And>u p v. is_arc_walk ?es u p v=is_arc_walk C u p v" by (rule same_arc_walk[OF costs])
+  show "set ?es = set C" by (rule costs)
+  show "staged_sssp ?n ?st ?to ?eid ?f ?t ?B ?raw edgeweight"
   proof (rule staged_sssp.intro[OF G.word_rows_axioms], rule residue_csr.intro, rule compact_integer_graph.intro)
     show "0<?n" by fact
     show "0<?B" by (rule weight_extent)
@@ -121,65 +152,96 @@ proof -
     show "reachable ?es 0 i" if "i<?n" for i using compact_live[OF that] by (simp only: reachable_def walks)
     show "residue_csr_axioms ?n (?st True) (?to True) ?raw" by (rule residue_csr_axioms.intro, rule rows)
   qed
-  obtain r where r: "S.answer=Some r" "(case r of Negative_Cycle \<Rightarrow> reachable_negative_cycle ?es 0 | Overflow \<Rightarrow> False
-      | Distances ds \<Rightarrow> \<not>reachable_negative_cycle ?es 0 \<and> length ds=?n \<and> (\<forall>v<?n. \<exists>x. ds!v=Some x \<and> is_distance ?es 0 v x))"
-    by (rule S.staged_sssp_correct; blast)
-  have answer: "core_answer C ?n edgeweight=Some r" by (simp only: core_answer_def Let_def scan prod.case r)
-  have ok: "word_result ?n C 0 r" using r(2) unfolding word_result_def reachable_negative_cycle_def reachable_def is_distance_def walks
-    by (cases r; auto split: option.splits; metis option.inject)
-  show thesis by (rule that[OF answer ok])
 qed
 
+lemma solve_from_rows_correct:
+  assumes solve: "\<And>n st dest ids tails heads bound raw cost certificate.
+    staged_sssp n st dest ids tails heads bound raw cost \<Longrightarrow>
+    \<exists>r. solver n st dest ids tails heads bound raw cost certificate = Some r \<and>
+        correct_unbounded_shortest_paths n (arcs n (st True) (dest True) raw) 0 r"
+  shows "\<exists>r. solve_from_rows solver C (length ns) edgeweight = Some r \<and>
+        correct_unbounded_shortest_paths (length ns) C 0 r"
+proof -
+  let ?n = "length ns"
+  let ?raw = "map ((!) (weights C)) (row_ids ?n C True)"
+  let ?edges = "arcs ?n (row_offsets ?n C True) (row_heads ?n C True) ?raw"
+  let ?width = "Suc (bits ?n)"
+  obtain h certificate where scan: "row_certificate ?width ?width ?edges = (h, certificate)"
+    by (cases "row_certificate ?width ?width ?edges")
+  have walks: "\<And>u p v. is_arc_walk ?edges u p v = is_arc_walk C u p v"
+    by (rule same_arc_walk[OF compact_rows(2)])
+  show ?thesis using solve[OF compact_rows(1), of certificate]
+    unfolding solve_from_rows_def Let_def scan prod.case correct_shortest_paths_def
+      correct_distance_label_def reachable_negative_cycle_def reachable_def is_shortest_distance_def walks .
+qed
+
+theorem public_core:
+  "\<exists>r. core_answer C (length ns) edgeweight = Some r \<and>
+        correct_unbounded_shortest_paths (length ns) C 0 r"
+  unfolding core_answer_def by (rule solve_from_rows_correct[where solver=staged_sssp.answer, OF staged_sssp.staged_sssp_correct])
+
 lemma restore_word:
-  assumes ok: "word_result (length ns) C 0 r"
-  shows "word_result n A source (D.restore r)"
+  assumes ok: "correct_unbounded_shortest_paths (length ns) C 0 r"
+  shows "correct_unbounded_shortest_paths n A source (D.restore r)"
 proof (cases r)
-  case Negative_Cycle then show ?thesis using ok cycle_transfer by (simp add: D.restore_def word_result_def)
+  case Negative_Cycle then show ?thesis using ok cycle_transfer by (simp add: D.restore_def correct_shortest_paths_def)
 next
-  case Overflow then show ?thesis using ok by (simp add: word_result_def)
+  case Overflow then show ?thesis using ok by (simp add: correct_shortest_paths_def)
 next
   case (Distances ds)
-  have nc: "\<not>reachable_negative_cycle A source" and len: "length ds=length ns" using Distances ok cycle_transfer by (simp_all add: word_result_def)
-  have each: "\<And>i. i<length ns \<Longrightarrow> case ds!i of None \<Rightarrow> \<not>reachable C 0 i | Some d \<Rightarrow> is_distance C 0 i d"
-    using Distances ok by (simp add: word_result_def)
+  have nc: "\<not>reachable_negative_cycle A source" and len: "length ds=length ns" using Distances ok cycle_transfer by (simp_all add: correct_shortest_paths_def)
+  have each: "\<And>i. i<length ns \<Longrightarrow> correct_distance_label (\<lambda>_. True) C 0 i (ds ! i)"
+    using Distances ok by (simp add: correct_shortest_paths_def)
   let ?look="map_of(zip ns [0..<length ns])"
-  have point: "case Option.bind (?look v) ((!) ds) of None \<Rightarrow> \<not>reachable A source v | Some d \<Rightarrow> is_distance A source v d" for v
+  have point: "correct_distance_label (\<lambda>_. True) A source v (Option.bind (?look v) ((!) ds))" for v
   proof (cases "v\<in>set ns")
     case False then have none: "?look v=None" by (auto simp: map_of_eq_None_iff set_zip)
     have "\<not>reachable A source v" using False reach_index nth_mem by blast
-    then show ?thesis by (simp add: none)
+    then show ?thesis by (simp add: none correct_distance_label_def)
   next
     case True then obtain i where i: "i<length ns" "ns!i=v" by (auto simp: in_set_conv_nth)
     have key: "?look v=Some i" using map_of_zip_nth[of ns "[0..<length ns]" i] ns(1) i by simp
-    obtain d where d: "ds!i=Some d" "is_distance C 0 i d" using compact_live[OF i(1)] each[OF i(1)] by (cases "ds!i"; auto)
-    show ?thesis using distance_transfer[OF conjI[OF i] d(2)] by (simp add: key d)
+    obtain d where d: "ds!i=Some d" "is_shortest_distance C 0 i d" using compact_live[OF i(1)] each[OF i(1)] by (cases "ds!i") (auto simp: correct_distance_label_def)
+    show ?thesis using distance_transfer[OF conjI[OF i] d(2)] by (simp add: key d correct_distance_label_def)
   qed
-  show ?thesis using nc len point by (simp add: D.restore_def word_result_def Distances)
+  show ?thesis using nc len point by (simp add: D.restore_def correct_shortest_paths_def Distances)
 qed
 end
 
-theorem staged_public_correct:
-  "(\<exists>r. staged_public n A s=Some r) \<longleftrightarrow> word_input n A s"
-  "staged_public n A s=Some r \<Longrightarrow> word_result n A s r"
+lemma solve_reachable_correct:
+  assumes solve: "\<And>ns. unbounded_compaction n A s ns \<Longrightarrow>
+    \<exists>r. solver (weighted_records A ns) (length ns) (\<lambda>i j. least_weight A (ns ! i) (ns ! j)) = Some r \<and>
+        correct_unbounded_shortest_paths (length ns) (weighted_records A ns) 0 r"
+  shows "(\<exists>r. solve_reachable solver n A s=Some r) \<longleftrightarrow> valid_unbounded_input n A s"
+  "solve_reachable solver n A s=Some r \<Longrightarrow> correct_unbounded_shortest_paths n A s r"
 proof -
-  have ok: "\<exists>r. staged_public n A s=Some r \<and> word_result n A s r" if valid: "word_input n A s"
+  have ok: "\<exists>r. solve_reachable solver n A s=Some r \<and> correct_unbounded_shortest_paths n A s r" if valid: "valid_unbounded_input n A s"
   proof -
     interpret G: input_graph n "erase_weights A" s
-      by unfold_locales (use valid in \<open>auto simp: wf_graph_def word_input_def erased_edge list_all_iff in_int64_def int64_min_def int64_max_def\<close>)
+      by (rule erased_input_graph[OF valid])
     obtain seen ord where run: "G.dfs=Some([],seen,ord)" and good: "G.dfs_inv([],seen,ord)" by (rule G.dfs_final)
     note g=G.dfs_reachable[OF good]
     interpret C: unbounded_compaction n A s "rev seen"
       by (rule unbounded_compaction.intro[OF G.input_graph_axioms], rule unbounded_compaction_axioms.intro)
          (use g in \<open>simp_all add: rev_nth last_conv_nth\<close>)
-    obtain r where res: "core_answer C.C (length(rev seen)) C.edgeweight=Some r" "word_result (length(rev seen)) C.C 0 r" by (rule C.public_core; blast)
-    have got: "staged_public n A s=Some(compact_graph.restore n (rev seen) r)"
-      by (simp only: staged_public_def if_P[OF valid] run option.case prod.case Let_def res(1) option.map)
+    obtain r where res: "solver C.C (length (rev seen)) C.edgeweight = Some r"
+      "correct_unbounded_shortest_paths (length(rev seen)) C.C 0 r"
+      using solve[OF C.unbounded_compaction_axioms] by blast
+    have got: "solve_reachable solver n A s=Some(compact_graph.restore n (rev seen) r)"
+      by (simp only: solve_reachable_def if_P[OF valid] run option.case prod.case Let_def res(1) option.map)
     show ?thesis using got C.restore_word[OF res(2)] by blast
   qed
-  have fail: "staged_public n A s=None" if "\<not>word_input n A s" using that by (simp add: staged_public_def)
-  show "(\<exists>r. staged_public n A s=Some r) \<longleftrightarrow> word_input n A s" using ok fail by (cases "word_input n A s"; fastforce)
-  show "staged_public n A s=Some r \<Longrightarrow> word_result n A s r" using ok fail by (cases "word_input n A s"; fastforce)
+  have fail: "solve_reachable solver n A s=None" if "\<not>valid_unbounded_input n A s" using that by (simp add: solve_reachable_def)
+  show "(\<exists>r. solve_reachable solver n A s=Some r) \<longleftrightarrow> valid_unbounded_input n A s" using ok fail by (cases "valid_unbounded_input n A s"; fastforce)
+  show "solve_reachable solver n A s=Some r \<Longrightarrow> correct_unbounded_shortest_paths n A s r" using ok fail by (cases "valid_unbounded_input n A s"; fastforce)
 qed
+
+theorem staged_public_correct:
+  "(\<exists>r. staged_public n A s=Some r) \<longleftrightarrow> valid_unbounded_input n A s"
+  "staged_public n A s=Some r \<Longrightarrow> correct_unbounded_shortest_paths n A s r"
+  unfolding staged_public_def
+  by (rule solve_reachable_correct[OF unbounded_compaction.public_core] | assumption)+
+
 text \<open>Keep executable regression evaluations outside the proof of the public result.\<close>
 ML_val \<open>
   if null (Thm_Deps.all_oracles @{thms staged_public_correct}) then ()

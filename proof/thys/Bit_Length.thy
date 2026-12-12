@@ -4,7 +4,7 @@ theory Bit_Length
 begin
 
 text \<open>
-  The solver's \<open>bits\<close> helper (\<open>src/almost_linear.cpp\<close>) returns the number of
+  The solver's \<open>bits\<close> helper (\<open>src/mikan.cpp\<close>) returns the number of
   significant bits of a 64-bit word:
 
   \<^verbatim>\<open>unsigned bits(std::uint64_t x) {

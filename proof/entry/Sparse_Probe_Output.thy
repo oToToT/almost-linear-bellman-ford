@@ -22,25 +22,18 @@ proof -
 qed
 
 lemma (in input_graph) packed_probe_correct:
-  assumes valid_result: "sssp_correct n es source (Distances (map (\<lambda>v. if fin!v then Some (lab!v) else None) [0..<n]))"
-  shows "sparse_correct n es source (Sparse_Distances (zip (live_prefix fin n) (map ((!) lab) (live_prefix fin n))))"
+  assumes valid_result: "correct_shortest_paths fits_signed_64_bits n es source (Distances (map (\<lambda>v. if fin!v then Some (lab!v) else None) [0..<n]))"
+  shows "correct_sparse_encoding n es source (Sparse_Distances (zip (live_prefix fin n) (map ((!) lab) (live_prefix fin n))))"
 proof -
   let ?vs = "live_prefix fin n"
-  have nc: "\<not> reachable_negative_cycle es source" and point:
-    "\<And>v. v<n \<Longrightarrow> (if fin!v then is_distance es source v (lab!v) \<and> in_int64 (lab!v)
-        else \<not> reachable es source v)" using valid_result by (auto simp: sssp_correct_def split: if_splits)
-  have in_graph: "v<n" if "reachable es source v" for v
-    using that walk_ends_in_graph[OF wf valid] by (auto simp: reachable_def)
-  have live: "set ?vs = {v. reachable es source v}"
-    using point in_graph is_distance_reachable by (auto simp: live_prefix_def split: if_splits; metis)
-  have labels: "zip vs (map ((!) lab) vs) = map (\<lambda>v. (v,lab!v)) vs" for vs
-    by (induction vs) simp_all
-  have ord: "linorder_class.sorted ?vs" using sorted_filter[where f=id and xs="[0..<n]" and P="(!) fin"] by (simp add: live_prefix_def)
-  have distinct: "distinct ?vs" by (simp add: live_prefix_def)
-  have vals: "v<n \<and> is_distance es source v (lab!v) \<and> in_int64 (lab!v)" if "v\<in>set ?vs" for v
-    using that point[of v] by (simp add: live_prefix_def)
-  show ?thesis unfolding sparse_correct_def labels using nc live ord distinct vals
-    by (simp add: comp_def; blast)
+  have order: "linorder_class.sorted ?vs"
+    using sorted_filter[where f=id and xs="[0..<n]" and P="(!) fin"] by (simp add: live_prefix_def)
+  have decode: "map (map_of (zip ?vs (map ((!) lab) ?vs))) [0..<n] =
+      map (\<lambda>v. if fin ! v then Some (lab ! v) else None) [0..<n]"
+    by (intro map_cong) (auto simp: map_of_zip_map live_prefix_def)
+  have bounds: "\<forall>v\<in>set ?vs. v < n" and unique: "distinct ?vs" by (simp_all add: live_prefix_def)
+  show ?thesis using valid_result order bounds unique
+    by (simp add: correct_sparse_encoding_def decode)
 qed
 
 definition count_live where

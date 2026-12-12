@@ -38,27 +38,27 @@ text \<open>Any choice of source walks suffices for the representatives.
   A directed spanning tree provides one such choice in linear time.\<close>
 theorem maximal_walk_modulus:
   fixes j :: nat and tree :: "nat \<Rightarrow> arc list"
-  assumes paths: "\<And>v. v<n \<Longrightarrow> SSSP_Spec.walk es s (tree v) v"
-    and sums: "\<And>v. v<n \<Longrightarrow> T v=weight(tree v)"
-  shows "j \<le> saved \<longleftrightarrow> j\<le>H \<and> (\<forall>v xs ys. SSSP_Spec.walk es s xs v \<longrightarrow> SSSP_Spec.walk es s ys v
-    \<longrightarrow> (2::int)^j dvd (weight xs-weight ys))"
+  assumes paths: "\<And>v. v<n \<Longrightarrow> is_arc_walk es s (tree v) v"
+    and sums: "\<And>v. v<n \<Longrightarrow> T v=walk_weight(tree v)"
+  shows "j \<le> saved \<longleftrightarrow> j\<le>H \<and> (\<forall>v xs ys. is_arc_walk es s xs v \<longrightarrow> is_arc_walk es s ys v
+    \<longrightarrow> (2::int)^j dvd (walk_weight xs-walk_weight ys))"
 proof
   assume j: "j \<le> saved"
   interpret R: residue_graph es n T "\<lambda>_.0" a g by (rule residue_model)
-  have diff: "(2::int)^j dvd (weight xs-weight ys)" if x: "SSSP_Spec.walk es s xs v" and y: "SSSP_Spec.walk es s ys v" for xs ys v
+  have diff: "(2::int)^j dvd (walk_weight xs-walk_weight ys)" if x: "is_arc_walk es s xs v" and y: "is_arc_walk es s ys v" for xs ys v
   proof -
-    have "g dvd (weight xs-weight ys)" using dvd_diff[OF R.walk_lattice[OF x] R.walk_lattice[OF y]] by simp
+    have "g dvd (walk_weight xs-walk_weight ys)" using dvd_diff[OF R.walk_lattice[OF x] R.walk_lattice[OF y]] by simp
     then show ?thesis by (rule dvd_trans[OF le_imp_power_dvd[OF j]])
   qed
-  show "j\<le>H \<and> (\<forall>v xs ys. SSSP_Spec.walk es s xs v \<longrightarrow> SSSP_Spec.walk es s ys v \<longrightarrow> (2::int)^j dvd (weight xs-weight ys))"
+  show "j\<le>H \<and> (\<forall>v xs ys. is_arc_walk es s xs v \<longrightarrow> is_arc_walk es s ys v \<longrightarrow> (2::int)^j dvd (walk_weight xs-walk_weight ys))"
     using order_trans[OF j certified_bits(1)] diff by blast
 next
-  assume all: "j\<le>H \<and> (\<forall>v xs ys. SSSP_Spec.walk es s xs v \<longrightarrow> SSSP_Spec.walk es s ys v \<longrightarrow> (2::int)^j dvd (weight xs-weight ys))"
+  assume all: "j\<le>H \<and> (\<forall>v xs ys. is_arc_walk es s xs v \<longrightarrow> is_arc_walk es s ys v \<longrightarrow> (2::int)^j dvd (walk_weight xs-walk_weight ys))"
   have edge: "(2::int)^j dvd (z+T u-T v)" if e: "(u,v,z)\<in>set es" for u v z
   proof -
     have u: "u<n" and v: "v<n" using arcs[OF e] by blast+
-    have snoc: "SSSP_Spec.walk es s (tree u@[(u,v,z)]) v" by (rule walk_snoc_arc[OF paths[OF u] e])
-    have "(2::int)^j dvd (weight(tree u@[(u,v,z)])-weight(tree v))" using all snoc paths[OF v] by blast
+    have snoc: "is_arc_walk es s (tree u@[(u,v,z)]) v" by (rule walk_snoc_arc[OF paths[OF u] e])
+    have "(2::int)^j dvd (walk_weight(tree u@[(u,v,z)])-walk_weight(tree v))" using all snoc paths[OF v] by blast
     then show ?thesis by (simp only: weight_snoc sums[OF u] sums[OF v] add.commute)
   qed
   have valid: "\<forall>z\<in>set checks. (2::int)^j dvd z" using edge by (auto split: prod.splits)
@@ -80,8 +80,8 @@ qed
 theorem no_corrections:
   assumes small: "a * int W \<le> 2"
   shows "\<not>reachable_negative_cycle es s"
-    "is_distance (map (residue_graph.tilt (\<lambda>_.0) a) es) s v D \<Longrightarrow>
-     is_distance es s v (residue_graph.decode T (\<lambda>_.0) a g s v D)"
+    "is_shortest_distance (map (residue_graph.tilt (\<lambda>_.0) a) es) s v D \<Longrightarrow>
+     is_shortest_distance es s v (residue_graph.decode T (\<lambda>_.0) a g s v D)"
 proof -
   interpret R: residue_graph es n T "\<lambda>_.0" a g by (rule residue_model)
   have nz: "0\<le>a*z+2+0-0" if "(u,v,z)\<in>set es" for u v z
@@ -91,7 +91,7 @@ proof -
   qed
   have f: "\<And>u v z. (u,v,z)\<in>set R.rs \<Longrightarrow> 0\<le>z" by (rule tilted_nonnegative[OF nz])
   show "\<not>reachable_negative_cycle es s" by (rule R.original_cycles[OF f src])
-  show "is_distance R.rs s v D \<Longrightarrow> is_distance es s v (R.decode s v D)" by (rule R.residue_distance[OF f src])
+  show "is_shortest_distance R.rs s v D \<Longrightarrow> is_shortest_distance es s v (R.decode s v D)" by (rule R.residue_distance[OF f src])
 qed
 
 context fixes correct :: "(nat \<Rightarrow> nat \<Rightarrow> int) \<Rightarrow> (nat \<Rightarrow> int) option \<times> nat call"
@@ -116,16 +116,16 @@ definition result where "result = (if \<forall>(u,v,z)\<in>set es. 0\<le>a*z+2 t
 
 lemma vertex_walk:
   assumes "Correctness.walk E C"
-  shows "\<exists>xs. SSSP_Spec.walk es (hd C) xs (last C) \<and> Correctness.cost (\<lambda>u v. w u v*a) C = a*weight xs"
+  shows "\<exists>xs. is_arc_walk es (hd C) xs (last C) \<and> Correctness.cost (\<lambda>u v. w u v*a) C = a*walk_weight xs"
 using assms proof (induction C rule: induct_list012)
   case 1 then show ?case by (simp add: Correctness.walk_def)
 next
-  case (2 x) then show ?case by (intro exI[of _ "[]"]) (simp add: weight_def)
+  case (2 x) then show ?case by (intro exI[of _ "[]"]) (simp add: walk_weight_def)
 next
   case (3 x y zs)
   have arc: "(x,y,w x y)\<in>set es" and tail: "Correctness.walk E (y#zs)" using "3.prems"
     by (auto simp: Correctness.walk_def)
-  obtain xs where old: "SSSP_Spec.walk es y xs (last (y#zs))" "Correctness.cost (\<lambda>u v. w u v*a) (y#zs)=a*weight xs"
+  obtain xs where old: "is_arc_walk es y xs (last (y#zs))" "Correctness.cost (\<lambda>u v. w u v*a) (y#zs)=a*walk_weight xs"
     using "3.IH"(2)[OF tail] by auto
   show ?case using old arc by (intro exI[of _ "(x,y,w x y)#xs"]) (simp add: weight_Cons algebra_simps)
 qed
@@ -137,9 +137,9 @@ proof (unfold S.good_cycles_def, simp only: card_lessThan, intro allI impI)
   have all: "set C\<subseteq>{..<n}" by (rule walk_set_E[OF walk len inc])
   have ne: "C\<noteq>[]" using len by auto
   have "hd C<n" using all hd_in_set[OF ne] by auto
-  obtain xs where xs: "SSSP_Spec.walk es (hd C) xs (last C)" "Correctness.cost (\<lambda>u v. w u v*a) C=a*weight xs"
+  obtain xs where xs: "is_arc_walk es (hd C) xs (last C)" "Correctness.cost (\<lambda>u v. w u v*a) C=a*walk_weight xs"
     using vertex_walk[OF walk] by blast
-  have "0\<le>weight xs" using reach[OF \<open>hd C<n\<close>] xs(1) close that unfolding reachable_negative_cycle_def by force
+  have "0\<le>walk_weight xs" using reach[OF \<open>hd C<n\<close>] xs(1) close that unfolding reachable_negative_cycle_def by force
   then show "0\<le>Correctness.cost (\<lambda>u v. w u v*a) C" using xs(2) by simp
 qed
 
@@ -175,8 +175,8 @@ theorem original_distances:
   "fst result=None \<Longrightarrow> reachable_negative_cycle es s"
   "fst result=Some p \<Longrightarrow> \<not>reachable_negative_cycle es s \<and>
     (\<forall>v. reachable (map (residue_graph.tilt p a) es) s v \<longleftrightarrow> reachable es s v) \<and>
-    (\<forall>v D. is_distance (map (residue_graph.tilt p a) es) s v D \<longrightarrow>
-       is_distance es s v (residue_graph.decode T p a g s v D))"
+    (\<forall>v D. is_shortest_distance (map (residue_graph.tilt p a) es) s v D \<longrightarrow>
+       is_shortest_distance es s v (residue_graph.decode T p a g s v D))"
 proof -
   show "fst result=None \<Longrightarrow> reachable_negative_cycle es s" using result_spec by auto
   assume got: "fst result=Some p"
@@ -185,19 +185,19 @@ proof -
   have reach_iff: "reachable R.rs s v \<longleftrightarrow> reachable es s v" for v
   proof
     assume "reachable R.rs s v"
-    then obtain ys where ys: "SSSP_Spec.walk R.rs s ys v" unfolding reachable_def by blast
-    obtain xs where "SSSP_Spec.walk es s xs v" by (rule R.lift_back[OF ys])
+    then obtain ys where ys: "is_arc_walk R.rs s ys v" unfolding reachable_def by blast
+    obtain xs where "is_arc_walk es s xs v" by (rule R.lift_back[OF ys])
     then show "reachable es s v" unfolding reachable_def by blast
   next
     assume "reachable es s v"
-    then obtain xs where xs: "SSSP_Spec.walk es s xs v" unfolding reachable_def by blast
+    then obtain xs where xs: "is_arc_walk es s xs v" unfolding reachable_def by blast
     show "reachable R.rs s v" unfolding reachable_def by (rule exI, rule R.forward[OF xs, THEN conjunct1])
   qed
   have ok: "\<not>reachable_negative_cycle es s" by (rule R.original_cycles; (fact nonneg | fact src))
-  have dist: "is_distance es s v (R.decode s v D)" if d: "is_distance R.rs s v D" for v D
+  have dist: "is_shortest_distance es s v (R.decode s v D)" if d: "is_shortest_distance R.rs s v D" for v D
     by (rule R.residue_distance; (fact nonneg | fact src | fact d))
   show "\<not>reachable_negative_cycle es s \<and> (\<forall>v. reachable R.rs s v \<longleftrightarrow> reachable es s v) \<and>
-      (\<forall>v D. is_distance R.rs s v D \<longrightarrow> is_distance es s v (R.decode s v D))"
+      (\<forall>v D. is_shortest_distance R.rs s v D \<longrightarrow> is_shortest_distance es s v (R.decode s v D))"
     using ok reach_iff dist by blast
 qed
 end

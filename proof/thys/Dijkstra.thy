@@ -1,6 +1,6 @@
 section \<open>The final Dijkstra\<close>
 theory Dijkstra
-  imports Heap "Mikan_Math.Dijkstra_Model"
+  imports Heap Solver_Refinement "Mikan_Math.Dijkstra_Model"
 begin
 
 text \<open>
@@ -574,13 +574,13 @@ corollary dijkstra_correct:
   shows "dijkstra_prog n st to sc pr
            \<le> SPECT (emb (\<lambda>(lab, fin). length lab = n \<and> length fin = n
                 \<and> (\<forall>v<n. (fin ! v \<longleftrightarrow> reachable (rarcs n st to sc pr) 0 v)
-                       \<and> (fin ! v \<longrightarrow> is_distance (rarcs n st to sc pr) 0 v (lab ! v))))
+                       \<and> (fin ! v \<longrightarrow> is_shortest_distance (rarcs n st to sc pr) 0 v (lab ! v))))
              (lift_acost (dijkstra_cost n (length to))))"
 proof (rule order.trans[OF dijkstra_prog_spec[OF pre] SPECT_emb_mono], clarify)
   fix lab fin assume I: "dinv n st to sc pr (lab, fin, [])"
   show "length lab = n \<and> length fin = n
       \<and> (\<forall>v<n. (fin ! v \<longleftrightarrow> reachable (rarcs n st to sc pr) 0 v)
-             \<and> (fin ! v \<longrightarrow> is_distance (rarcs n st to sc pr) 0 v (lab ! v)))"
+             \<and> (fin ! v \<longrightarrow> is_shortest_distance (rarcs n st to sc pr) 0 v (lab ! v)))"
     using dinv_facts(1,2)[OF I] dijkstra_final[OF pre I] by blast
 qed
 
@@ -595,7 +595,7 @@ sepref_def dijkstra_impl is "uncurry4 dijkstra_prog"
   unfolding dijkstra_prog_def dloop_prog_def dbody_def settle_prog_def relax_prog_def for_loop_def
   apply (annot_snat_const "TYPE(64)")
   apply (annot_sint_const "TYPE(256)")
-  by sepref
+  by sepref_solver
 
 text \<open>The heap operations are inlined. No C header: the arrays hold 256-bit integers, which the
   header generator cannot declare.\<close>
@@ -611,7 +611,7 @@ abbreviation "dijkstra_input n st to sc pr ni sti toi sci pri \<equiv>
 abbreviation "dijkstra_post n st to sc pr \<equiv> \<lambda>(lab, fin).
     length lab = n \<and> length fin = n \<and> (\<forall>v<n.
     (fin ! v \<longleftrightarrow> reachable (rarcs n st to sc pr) 0 v) \<and>
-    (fin ! v \<longrightarrow> is_distance (rarcs n st to sc pr) 0 v (lab ! v)))"
+    (fin ! v \<longrightarrow> is_shortest_distance (rarcs n st to sc pr) 0 v (lab ! v)))"
 
 theorem dijkstra_impl_correct:
   assumes pre: "dpre n st to sc pr"

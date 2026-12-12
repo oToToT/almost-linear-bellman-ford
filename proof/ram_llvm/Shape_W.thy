@@ -372,7 +372,7 @@ sepref_def wshape_impl is "uncurry24 (PR_CONST (wshape TYPE('l::len2)))"
       \<rightarrow>\<^sub>a wnode_assn TYPE('l) \<times>\<^sub>a wrws_assn TYPE('l)"
   unfolding PR_CONST_def wshape_def
   apply (annot_snat_const "TYPE('l)")
-  by sepref
+  by sepref_solver
 
 
 subsection \<open>Loops priced per index\<close>

@@ -970,12 +970,12 @@ subsection \<open>The answer after the scaling loop\<close>
 text \<open>The solver returns a status and a 64-bit array: 0 for distances, 1 for a negative cycle,
   2 for an overflow.\<close>
 
-definition answer :: "nat \<times> int list \<Rightarrow> result" where
+definition answer :: "nat \<times> int list \<Rightarrow> shortest_path_result" where
   "answer r = (case r of (s, out) \<Rightarrow>
      if s = 0 then Distances (map Some out) else if s = 1 then Negative_Cycle else Overflow)"
 
-lemma in_int64_sints: "in_int64 x \<longleftrightarrow> x \<in> sints 64"
-  by (auto simp: in_int64_def int64_min_def int64_max_def sints_num)
+lemma fits_signed_64_bits_sints: "fits_signed_64_bits x \<longleftrightarrow> x \<in> sints 64"
+  by (auto simp: fits_signed_64_bits_def sints_num)
 
 definition price_finish :: "nat \<Rightarrow> nat list \<Rightarrow> nat list \<Rightarrow> nat list \<Rightarrow> nat \<Rightarrow> int list \<Rightarrow> int list \<Rightarrow> nat
     \<Rightarrow> (nat \<times> int list, ecost) nrest" where
@@ -1016,24 +1016,24 @@ lemma dist_answer:
   assumes reach: "\<And>v. v < N \<Longrightarrow> reachable W 0 v" and SP: "fst scaling = SPrice pr"
     and len: "length dl = N"
     and D: "\<forall>v<N. (fin ! v \<longleftrightarrow> reachable (rarcs N st0 to0 sc pr) 0 v)
-                \<and> (fin ! v \<longrightarrow> is_distance (rarcs N st0 to0 sc pr) 0 v (dl ! v))"
+                \<and> (fin ! v \<longrightarrow> is_shortest_distance (rarcs N st0 to0 sc pr) 0 v (dl ! v))"
   defines "xs \<equiv> map (\<lambda>v. (dl ! v + pr ! v - pr ! 0) div 2 ^ shift) [0..<N]"
   assumes ok: "ok \<longleftrightarrow> (\<forall>v<N. xs ! v \<in> sints 64)" and out: "ok \<longrightarrow> out = xs"
-  shows "sssp_correct N W 0 (answer (if ok then 0 else 2, out))"
+  shows "correct_shortest_paths fits_signed_64_bits N W 0 (answer (if ok then 0 else 2, out))"
 proof -
   note res = scaling_result[OF reach]
   have pre: "dpre N st0 to0 sc pr" and sh: "shifted N st0 to0 sc pr w0 shift"
     and nc: "\<not> reachable_negative_cycle W 0" using res SP by simp_all
-  have exact: "is_distance W 0 v (xs ! v)" if v: "v < N" for v
+  have exact: "is_shortest_distance W 0 v (xs ! v)" if v: "v < N" for v
   proof -
     have "fin ! v" using D v shifted.reach_iff[OF sh] reach[OF v] by blast
-    then have "is_distance (rarcs N st0 to0 sc pr) 0 v (dl ! v)" using D v by blast
+    then have "is_shortest_distance (rarcs N st0 to0 sc pr) 0 v (dl ! v)" using D v by blast
     then show ?thesis using v unfolding xs_def by (simp add: shifted.distance[OF sh])
   qed
   have lx: "length xs = N" by (simp add: xs_def)
-  have "sssp_correct N W 0 (finish_labels xs)" by (rule finish_labels_correct[OF nc lx exact])
+  have "correct_shortest_paths fits_signed_64_bits N W 0 (finish_labels xs)" by (rule finish_labels_correct[OF nc lx exact])
   moreover have "answer (if ok then 0 else 2, out) = finish_labels xs"
-    using ok out by (auto simp: answer_def finish_labels_def list_all_length in_int64_sints xs_def)
+    using ok out by (auto simp: answer_def finish_labels_def list_all_length fits_signed_64_bits_sints xs_def)
   ultimately show ?thesis by simp
 qed
 
@@ -1041,32 +1041,32 @@ lemma dist_ok:
   assumes reach: "\<And>v. v < N \<Longrightarrow> reachable W 0 v" and SP: "fst scaling = SPrice pr"
     and len: "length dl = N"
     and D: "\<forall>v<N. (fin ! v \<longleftrightarrow> reachable (rarcs N st0 to0 sc pr) 0 v)
-                \<and> (fin ! v \<longrightarrow> is_distance (rarcs N st0 to0 sc pr) 0 v (dl ! v))"
+                \<and> (fin ! v \<longrightarrow> is_shortest_distance (rarcs N st0 to0 sc pr) 0 v (dl ! v))"
     and ok: "\<forall>v<N. map (\<lambda>v. (dl ! v + pr ! v - pr ! 0) div 2 ^ shift) [0..<N] ! v \<in> sints 64"
     and out: "out = map (\<lambda>v. (dl ! v + pr ! v - pr ! 0) div 2 ^ shift) [0..<N]"
-  shows "sssp_correct N W 0 (answer (0, out))"
+  shows "correct_shortest_paths fits_signed_64_bits N W 0 (answer (0, out))"
   using dist_answer[OF reach SP len D, of True out] ok out by simp
 
 lemma dist_ovf:
   assumes reach: "\<And>v. v < N \<Longrightarrow> reachable W 0 v" and SP: "fst scaling = SPrice pr"
     and len: "length dl = N"
     and D: "\<forall>v<N. (fin ! v \<longleftrightarrow> reachable (rarcs N st0 to0 sc pr) 0 v)
-                \<and> (fin ! v \<longrightarrow> is_distance (rarcs N st0 to0 sc pr) 0 v (dl ! v))"
+                \<and> (fin ! v \<longrightarrow> is_shortest_distance (rarcs N st0 to0 sc pr) 0 v (dl ! v))"
     and ok: "\<not> (\<forall>v<N. map (\<lambda>v. (dl ! v + pr ! v - pr ! 0) div 2 ^ shift) [0..<N] ! v \<in> sints 64)"
-  shows "sssp_correct N W 0 (answer (2, out))"
+  shows "correct_shortest_paths fits_signed_64_bits N W 0 (answer (2, out))"
   using dist_answer[OF reach SP len D, of False out] ok by simp
 
 lemma dijkstra_credits:
   assumes "dpre N st0 to0 sc' pr"
   shows "dijkstra_prog N st0 to0 sc' pr \<le> SPECT (emb (\<lambda>(lab, fin). length lab = N \<and> length fin = N
                 \<and> (\<forall>v<N. (fin ! v \<longleftrightarrow> reachable (rarcs N st0 to0 sc' pr) 0 v)
-                       \<and> (fin ! v \<longrightarrow> is_distance (rarcs N st0 to0 sc' pr) 0 v (lab ! v))))
+                       \<and> (fin ! v \<longrightarrow> is_shortest_distance (rarcs N st0 to0 sc' pr) 0 v (lab ! v))))
       (ecredits (400 * (N + length to0 + 1) * (Discrete.log (Suc (length to0)) + 1))))"
   by (rule spec_to_credits[OF dijkstra_correct[OF assms] in_llvm_dijkstra_cost dijkstra_cost_credits])
 
 lemma price_finish_correct:
   assumes reach: "\<And>v. v < N \<Longrightarrow> reachable W 0 v" and SP: "fst scaling = SPrice pr" and m0: "m0 = length to0"
-  shows "price_finish N st0 to0 eid0 m0 sw pr shift \<le> SPECT (emb (\<lambda>r. sssp_correct N W 0 (answer r))
+  shows "price_finish N st0 to0 eid0 m0 sw pr shift \<le> SPECT (emb (\<lambda>r. correct_shortest_paths fits_signed_64_bits N W 0 (answer r))
     (ecredits (400 * (N + m0 + 1) * (Discrete.log (Suc m0) + 1) + 12 * m0 + 23 * N + 30)))"
 proof -
   note res = scaling_result[OF reach]
@@ -1077,7 +1077,7 @@ proof -
   have gs: "map (\<lambda>e. sw ! (eid0 ! e)) [0..<m0] = sc" by (simp add: sc_def m0)
   have DJ: "dijkstra_prog N st0 to0 sc' pr \<le> SPECT (emb (\<lambda>(lab, fin). length lab = N \<and> length fin = N
                 \<and> (\<forall>v<N. (fin ! v \<longleftrightarrow> reachable (rarcs N st0 to0 sc pr) 0 v)
-                       \<and> (fin ! v \<longrightarrow> is_distance (rarcs N st0 to0 sc pr) 0 v (lab ! v))))
+                       \<and> (fin ! v \<longrightarrow> is_shortest_distance (rarcs N st0 to0 sc pr) 0 v (lab ! v))))
       (ecredits (400 * (N + m0 + 1) * (Discrete.log (Suc m0) + 1))))" if "sc' = sc" for sc'
     using dijkstra_credits[OF pre] that m0 by simp
   have n: "0 < N" "N < max_snat 64" using sizes by (simp_all add: max_snat_def)
@@ -1135,19 +1135,19 @@ begin
 
 lemma neg_answer:
   assumes reach: "\<And>v. v < N \<Longrightarrow> reachable W 0 v" and neg: "fst scaling = SNeg" and s: "s = 1"
-  shows "sssp_correct N W 0 (answer (s, out))"
-  using scaling_result[OF reach] neg s by (simp add: answer_def sssp_correct_def)
+  shows "correct_shortest_paths fits_signed_64_bits N W 0 (answer (s, out))"
+  using scaling_result[OF reach] neg s by (simp add: answer_def correct_shortest_paths_def)
 
 lemma scaled_prog_correct:
   assumes reach: "\<And>v. v < N \<Longrightarrow> reachable W 0 v"
     and m: "m0 = length to0" "m1 = length to1" "M = length w"
-  shows "scaled_prog N st0 to0 eid0 st1 to1 eid1 ef et w order m0 m1 M \<le> SPECT (emb (\<lambda>r. sssp_correct N W 0 (answer r))
+  shows "scaled_prog N st0 to0 eid0 st1 to1 eid1 ef et w order m0 m1 M \<le> SPECT (emb (\<lambda>r. correct_shortest_paths fits_signed_64_bits N W 0 (answer r))
     (ecredits (400 * (N + m0 + 1) * (Discrete.log (Suc m0) + 1) + 80 * N + 25 * m0 + 10 * m1 + 25 * M + 1700
        + (SC * scales + sum_list (map tw (snd scaling))))))"
 proof -
   note SL = scaling_loop_correct[of "replicate M 0"]
   have n: "N < max_snat 64" "M < max_snat 64" using small M_le m by (simp_all add: max_snat_def)
-  have PF: "price_finish N st0 to0 eid0 m0 sw pr shift \<le> SPECT (emb (\<lambda>r. sssp_correct N W 0 (answer r))
+  have PF: "price_finish N st0 to0 eid0 m0 sw pr shift \<le> SPECT (emb (\<lambda>r. correct_shortest_paths fits_signed_64_bits N W 0 (answer r))
     (ecredits (400 * (N + m0 + 1) * (Discrete.log (Suc m0) + 1) + 12 * m0 + 23 * N + 30)))"
     if "fst scaling = SPrice pr" for pr
     by (rule price_finish_correct[OF reach that m(1)])
@@ -1171,12 +1171,12 @@ qed
 
 lemma scan_pre_w0: "scan_pre N st0 to0 w0"
 proof -
-  have "in_int64 x" if x: "x \<in> set w0" for x
+  have "fits_signed_64_bits x" if x: "x \<in> set w0" for x
   proof -
     obtain e where e: "e < length to0" "x = w ! (eid0 ! e)" using x by (auto simp: w0_def)
     have "eid0 ! e < length w" using h0 e(1) by simp
     then have "- (2 ^ 63) \<le> x" "x < 2 ^ 63" using w64 e(2) by simp_all
-    then show ?thesis by (simp add: in_int64_def int64_min_def int64_max_def)
+    then show ?thesis by (simp add: fits_signed_64_bits_def)
   qed
   then show ?thesis using compact_csr sizes by (auto simp: scan_pre_def wbounded_def)
 qed
@@ -1189,7 +1189,7 @@ lemma scan_credits:
 
 lemma scan_answer:
   assumes reach: "\<And>v. v < N \<Longrightarrow> reachable W 0 v" and ok: "scan_ok N st0 to0 w0 (Scan_Model.scan_run N st0 to0 w0 order)"
-  shows "sssp_correct N W 0 (finish_labels (fst (Scan_Model.scan_run N st0 to0 w0 order)))"
+  shows "correct_shortest_paths fits_signed_64_bits N W 0 (finish_labels (fst (Scan_Model.scan_run N st0 to0 w0 order)))"
     "length (fst (Scan_Model.scan_run N st0 to0 w0 order)) = N"
 proof -
   let ?r = "Scan_Model.scan_run N st0 to0 w0 order"
@@ -1198,29 +1198,29 @@ proof -
     using reach reachable_incoming by blast
   note ex = Scan_Model.scan_correct[OF compact_csr sizes(1) O into ok]
   show l: "length (fst ?r) = N" using scan_run_inv[OF compact_csr sizes(1) O refl] by (simp add: scan_inv_def)
-  show "sssp_correct N W 0 (finish_labels (fst ?r))" using finish_labels_correct[OF ex(2) l] ex(1) by blast
+  show "correct_shortest_paths fits_signed_64_bits N W 0 (finish_labels (fst ?r))" using finish_labels_correct[OF ex(2) l] ex(1) by blast
 qed
 
 lemma scan_ok_answer:
   assumes reach: "\<And>v. v < N \<Longrightarrow> reachable W 0 v" and ok: "scan_ok N st0 to0 w0 (Scan_Model.scan_run N st0 to0 w0 order)"
     and fit: "\<forall>v<N. fst (Scan_Model.scan_run N st0 to0 w0 order) ! v \<in> sints 64"
     and out: "out = take N (fst (Scan_Model.scan_run N st0 to0 w0 order))"
-  shows "sssp_correct N W 0 (answer (0, out))"
+  shows "correct_shortest_paths fits_signed_64_bits N W 0 (answer (0, out))"
 proof -
   note a = scan_answer[OF reach ok]
   have "answer (0, out) = finish_labels (fst (Scan_Model.scan_run N st0 to0 w0 order))"
-    using a(2) fit out by (auto simp: answer_def finish_labels_def list_all_length in_int64_sints)
+    using a(2) fit out by (auto simp: answer_def finish_labels_def list_all_length fits_signed_64_bits_sints)
   then show ?thesis using a(1) by simp
 qed
 
 lemma scan_ovf_answer:
   assumes reach: "\<And>v. v < N \<Longrightarrow> reachable W 0 v" and ok: "scan_ok N st0 to0 w0 (Scan_Model.scan_run N st0 to0 w0 order)"
     and fit: "\<not> (\<forall>v<N. fst (Scan_Model.scan_run N st0 to0 w0 order) ! v \<in> sints 64)"
-  shows "sssp_correct N W 0 (answer (2, out))"
+  shows "correct_shortest_paths fits_signed_64_bits N W 0 (answer (2, out))"
 proof -
   note a = scan_answer[OF reach ok]
   have "answer (2, out) = finish_labels (fst (Scan_Model.scan_run N st0 to0 w0 order))"
-    using a(2) fit by (auto simp: answer_def finish_labels_def list_all_length in_int64_sints)
+    using a(2) fit by (auto simp: answer_def finish_labels_def list_all_length fits_signed_64_bits_sints)
   then show ?thesis using a(1) by simp
 qed
 
@@ -1232,7 +1232,7 @@ theorem compact_prog_correct:
   assumes reach: "\<And>v. v < N \<Longrightarrow> reachable W 0 v"
     and m: "m0 = length to0" "m1 = length to1" "M = length w"
   shows "compact_prog N st0 to0 eid0 st1 to1 eid1 ef et w order m0 m1 M
-    \<le> SPECT (emb (\<lambda>r. sssp_correct N W 0 (answer r)) (ecredits compact_bound))"
+    \<le> SPECT (emb (\<lambda>r. correct_shortest_paths fits_signed_64_bits N W 0 (answer r)) (ecredits compact_bound))"
 proof -
   have g: "m0 \<le> length eid0" "m0 < max_snat 64" "\<forall>e<m0. eid0 ! e < length w"
     using csr0 sizes h0 m(1) by (simp_all add: max_snat_def)
@@ -1245,7 +1245,7 @@ proof -
   have lr: "N \<le> length (fst (Scan_Model.scan_run N st0 to0 w0 order))" "N < max_snat 64"
     using scan_run_inv[OF compact_csr sizes(1) O refl] sizes(2)
     by (auto simp: scan_inv_def max_snat_def)
-  have SR: "scaled_prog N st0 to0 eid0 st1 to1 eid1 ef et w order m0 m1 M \<le> SPECT (emb (\<lambda>r. sssp_correct N W 0 (answer r))
+  have SR: "scaled_prog N st0 to0 eid0 st1 to1 eid1 ef et w order m0 m1 M \<le> SPECT (emb (\<lambda>r. correct_shortest_paths fits_signed_64_bits N W 0 (answer r))
     (ecredits (400 * (N + m0 + 1) * (Discrete.log (Suc m0) + 1) + 80 * N + 25 * m0 + 10 * m1 + 25 * M + 1700
        + (SC * scales + sum_list (map tw (snd scaling))))))"
     by (rule scaled_prog_correct[OF reach m])
@@ -1350,7 +1350,7 @@ sepref_def scaled_impl is "uncurry13 scaled_prog"
     *\<^sub>a vid_assn\<^sup>k *\<^sub>a vid_assn\<^sup>k *\<^sub>a vid_assn\<^sup>k \<rightarrow>\<^sub>a vid_assn \<times>\<^sub>a light_kbuf"
   unfolding scaled_prog_def
   apply (annot_with rl: neww)
-  apply (annot_snat_const "TYPE(64)") apply (annot_sint_const "TYPE(64)") by sepref
+  apply (annot_snat_const "TYPE(64)") apply (annot_sint_const "TYPE(64)") by sepref_solver
 
 sepref_def compact_impl is "uncurry13 compact_prog"
   :: "vid_assn\<^sup>k *\<^sub>a light_vbuf\<^sup>k *\<^sub>a light_vbuf\<^sup>k *\<^sub>a light_vbuf\<^sup>k *\<^sub>a light_vbuf\<^sup>k *\<^sub>a light_vbuf\<^sup>k

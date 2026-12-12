@@ -14,19 +14,18 @@ lemma hinted_set: "es\<noteq>[] \<Longrightarrow> set(hinted_arcs es ids)=set es
 lemma hinted_length[simp]: "length(hinted_arcs es ids)=length es + length ids"
   by (simp add: hinted_arcs_def add.commute)
 lemma hinted_walk:
-  "es\<noteq>[] \<Longrightarrow> SSSP_Spec.walk (hinted_arcs es ids) u p v=SSSP_Spec.walk es u p v"
+  "es\<noteq>[] \<Longrightarrow> is_arc_walk (hinted_arcs es ids) u p v=is_arc_walk es u p v"
   by (induction p arbitrary: u) (auto simp: hinted_set split: prod.splits)
 theorem hinted_result:
-  "es\<noteq>[] \<Longrightarrow> sssp_correct n (hinted_arcs es ids) s r=sssp_correct n es s r"
-  by (simp add: sssp_correct_def reachable_negative_cycle_def reachable_def is_distance_def hinted_walk split: result.splits option.splits)
+  "es\<noteq>[] \<Longrightarrow> correct_shortest_paths fits_signed_64_bits n (hinted_arcs es ids) s r=correct_shortest_paths fits_signed_64_bits n es s r"
+  by (simp add: correct_shortest_paths_def correct_distance_label_def reachable_negative_cycle_def reachable_def is_shortest_distance_def hinted_walk split: shortest_path_result.splits option.splits)
 lemma hinted_wf:
-  "es\<noteq>[] \<Longrightarrow> wf_graph n (hinted_arcs es ids)=wf_graph n es"
-  by (simp add: wf_graph_def hinted_set)
+  "es\<noteq>[] \<Longrightarrow> valid_input_graph n (hinted_arcs es ids)=valid_input_graph n es"
+  by (simp add: valid_input_graph_def hinted_set)
 
 theorem hinted_sparse_result:
-  "es\<noteq>[] \<Longrightarrow> sparse_correct n (hinted_arcs es ids) s r=sparse_correct n es s r"
-  by (cases r; simp add: sparse_correct_def hinted_result reachable_negative_cycle_def
-        reachable_def[abs_def] is_distance_def hinted_walk split: prod.splits)
+  "es\<noteq>[] \<Longrightarrow> correct_sparse_encoding n (hinted_arcs es ids) s r=correct_sparse_encoding n es s r"
+  by (cases r) (simp_all add: correct_sparse_encoding_def hinted_result)
 
 lemma sweep_join:
   "probe_sweep (xs@ys) ds = (case probe_sweep xs ds of None \<Rightarrow> None | Some(d,ch) \<Rightarrow>
@@ -60,37 +59,37 @@ definition tight_edges where
 lemma tight_walk_bound:
   assumes feasible: "\<And>u v w a. (u,v,w)\<in>set es \<Longrightarrow> ds!u=Some a \<Longrightarrow>
       \<exists>b. ds!v=Some b \<and> b\<le>a+w"
-    and path: "SSSP_Spec.walk es u ps v" and start: "ds!u=Some a"
-  shows "\<exists>b. ds!v=Some b \<and> b\<le>a+weight ps \<and>
-      (b=a+weight ps \<longrightarrow> SSSP_Spec.walk (tight_edges ds es) u ps v)"
+    and path: "is_arc_walk es u ps v" and start: "ds!u=Some a"
+  shows "\<exists>b. ds!v=Some b \<and> b\<le>a+walk_weight ps \<and>
+      (b=a+walk_weight ps \<longrightarrow> is_arc_walk (tight_edges ds es) u ps v)"
 using path start proof (induction ps arbitrary: u a)
-  case Nil then show ?case by (simp add: weight_def)
+  case Nil then show ?case by (simp add: walk_weight_def)
 next
   case (Cons e ps)
   obtain x y w where e: "e=(x,y,w)" by (cases e)
-  have mem: "(u,y,w)\<in>set es" and x: "x=u" and tail: "SSSP_Spec.walk es y ps v"
+  have mem: "(u,y,w)\<in>set es" and x: "x=u" and tail: "is_arc_walk es y ps v"
     using Cons.prems by (auto simp: e)
   obtain d where d: "ds!y=Some d" "d\<le>a+w" using feasible[OF mem Cons.prems(2)] by blast
-  obtain b where b: "ds!v=Some b" "b\<le>d+weight ps"
-      "b=d+weight ps \<longrightarrow> SSSP_Spec.walk (tight_edges ds es) y ps v"
+  obtain b where b: "ds!v=Some b" "b\<le>d+walk_weight ps"
+      "b=d+walk_weight ps \<longrightarrow> is_arc_walk (tight_edges ds es) y ps v"
     using Cons.IH[OF tail d(1)] by blast
-  have sum: "weight (e#ps)=w+weight ps" by (simp add: e weight_def)
-  have tight: "SSSP_Spec.walk (tight_edges ds es) u (e#ps) v" if eq: "b=a+weight(e#ps)"
+  have sum: "walk_weight (e#ps)=w+walk_weight ps" by (simp add: e walk_weight_def)
+  have tight: "is_arc_walk (tight_edges ds es) u (e#ps) v" if eq: "b=a+walk_weight(e#ps)"
   proof -
-    have "d=a+w" "b=d+weight ps" using eq sum b(2) d(2) by linarith+
+    have "d=a+w" "b=d+walk_weight ps" using eq sum b(2) d(2) by linarith+
     thus ?thesis using b(3) d(1) mem Cons.prems(2) by (simp add: e x tight_edges_def)
   qed
   show ?case using b(1,2) d(2) sum tight by (intro exI[of _ b]; auto; linarith)
 qed
 
 theorem shortest_vertex_has_tight_walk:
-  assumes source: "ds!s=Some 0" and label: "ds!v=Some d" and shortest: "is_distance es s v d"
+  assumes source: "ds!s=Some 0" and label: "ds!v=Some d" and shortest: "is_shortest_distance es s v d"
     and feasible: "\<And>u v w a. (u,v,w)\<in>set es \<Longrightarrow> ds!u=Some a \<Longrightarrow>
       \<exists>b. ds!v=Some b \<and> b\<le>a+w"
   shows "reachable (tight_edges ds es) s v"
 proof -
-  obtain ps where ps: "SSSP_Spec.walk es s ps v" "weight ps=d"
-    using shortest unfolding is_distance_def by blast
+  obtain ps where ps: "is_arc_walk es s ps v" "walk_weight ps=d"
+    using shortest unfolding is_shortest_distance_def by blast
   show ?thesis using tight_walk_bound[where ds=ds and es=es and u=s and ps=ps and v=v and a=0, OF feasible ps(1) source] ps(2) label
     unfolding reachable_def by (auto intro!: exI[of _ ps])
 qed
@@ -101,7 +100,7 @@ definition tree_labels where
 fun tight_order where
   "tight_order ds S [] = True"
 | "tight_order ds S ((u,v,w)#ps) = (u<length ds \<and> v<length ds \<and> u\<in>S \<and> v\<notin>S \<and>
-    (\<exists>a. ds!u=Some a \<and> ds!v=Some(a+w) \<and> in_int64(a+w)) \<and> tight_order ds (insert v S) ps)"
+    (\<exists>a. ds!u=Some a \<and> ds!v=Some(a+w) \<and> fits_signed_64_bits(a+w)) \<and> tight_order ds (insert v S) ps)"
 
 lemma tight_order_sweep:
   assumes tree: "tight_order ds S ps"
@@ -112,7 +111,7 @@ using tree proof (induction ps arbitrary: S)
 next
   case (Cons e ps)
   obtain u v w where e: "e=(u,v,w)" by (cases e)
-  obtain a where edge: "u<length ds" "v<length ds" "u\<in>S" "v\<notin>S" "ds!u=Some a" "ds!v=Some(a+w)" "in_int64(a+w)"
+  obtain a where edge: "u<length ds" "v<length ds" "u\<in>S" "v\<notin>S" "ds!u=Some a" "ds!v=Some(a+w)" "fits_signed_64_bits(a+w)"
     and tail: "tight_order ds (insert v S) ps" using Cons.prems by (auto simp: e)
   have upd: "(tree_labels ds S)[v:=Some(a+w)]=tree_labels ds (insert v S)"
     by (rule nth_equalityI) (use edge in \<open>auto simp: tree_labels_def nth_list_update\<close>)
@@ -127,7 +126,7 @@ theorem tight_tree_certificate:
     and covers: "\<And>v d. v<n \<Longrightarrow> ds!v=Some d \<Longrightarrow> v\<in>insert s (set(map (fst o snd) (take (length ids) (hinted_arcs es ids))))"
     and eligible: "n-1\<le>length(hinted_arcs es ids)"
     and safe: "\<And>u v w a. (u,v,w)\<in>set es \<Longrightarrow> ds!u=Some a \<Longrightarrow>
-       in_int64(a+w) \<and> (\<exists>b. ds!v=Some b \<and> b\<le>a+w)"
+       fits_signed_64_bits(a+w) \<and> (\<exists>b. ds!v=Some b \<and> b\<le>a+w)"
   shows "dense_attempt n (hinted_arcs es ids) s = Some(Distances ds)"
 proof -
   let ?p="take (length ids) (hinted_arcs es ids)"
@@ -149,7 +148,7 @@ proof -
       case None then show ?thesis by (simp add: e probe_relax_def)
     next
       case (Some a)
-      obtain b where b: "ds!v=Some b" "b\<le>a+w" "in_int64(a+w)"
+      obtain b where b: "ds!v=Some b" "b\<le>a+w" "fits_signed_64_bits(a+w)"
         using safe[OF member[unfolded e] Some] by blast
       show ?thesis using Some b by (simp add: e probe_relax_def Let_def)
     qed

@@ -44,7 +44,7 @@ proof -
   have finite: "finite ?Q" by (rule finite_subset[of _ "{..<N}"]) auto
   have mem: "(k,v) \<in> set h" using ne hk nth_mem[of 0 h] by auto
   have v: "v < N" "seen ! v = t" using F(5) mem by auto
-  obtain p where p: "walk A c p v" "weight p = k" using current F(6) v by auto
+  obtain p where p: "is_arc_walk A c p v" "walk_weight p = k" using current F(6) v by auto
   have vQ: "v \<in> ?Q" using \<delta>_le[OF p(1)] p(2) v by simp
   have fresh: "v \<notin> ?P" using current mem F(13) by (auto simp: bsettled_def)
   have incl: "?P \<subseteq> ?Q"

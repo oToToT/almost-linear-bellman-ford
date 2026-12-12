@@ -4,8 +4,7 @@ begin
 
 text \<open>
   A graph in compressed sparse rows: the edges of vertex \<open>u\<close> are \<open>[st ! u, st ! (u + 1))\<close>,
-  with heads \<open>to\<close> and weights \<open>w\<close>. This is the compacted graph of \<open>src/almost_linear.cpp\<close>
-  (lines 97--139), whose out-edges of a vertex are consecutive edge ids.
+  with heads \<open>to\<close> and weights \<open>w\<close>. This is the compacted graph of \<open>src/mikan.cpp\<close>, whose out-edges of a vertex are consecutive edge ids.
 \<close>
 
 definition csr :: "nat \<Rightarrow> nat list \<Rightarrow> nat list \<Rightarrow> int list \<Rightarrow> bool" where
@@ -23,7 +22,7 @@ lemma in_arcs:
   unfolding arcs_def by auto
 
 text \<open>
-  The scan (lines 141--162). Vertices are visited in \<open>ord\<close>; a reached vertex relaxes its
+  The scan. Vertices are visited in \<open>ord\<close>; a reached vertex relaxes its
   out-edges, overwriting a head that is unreached or worse. Labels are exact integers here;
   the implementation bounds them to stay within 128 bits.
 \<close>
@@ -64,13 +63,13 @@ text \<open>
 
 definition scan_inv :: "nat \<Rightarrow> arc list \<Rightarrow> scan_state \<Rightarrow> bool" where
   "scan_inv n A s \<longleftrightarrow> length (fst s) = n \<and> length (snd s) = n \<and> snd s ! 0 \<and> fst s ! 0 \<le> 0
-     \<and> (\<forall>v<n. snd s ! v \<longrightarrow> (\<exists>p. walk A 0 p v \<and> weight p = fst s ! v))"
+     \<and> (\<forall>v<n. snd s ! v \<longrightarrow> (\<exists>p. is_arc_walk A 0 p v \<and> walk_weight p = fst s ! v))"
 
-lemma walk_snoc_arc: "walk A u p v \<Longrightarrow> (v, x, c) \<in> set A \<Longrightarrow> walk A u (p @ [(v, x, c)]) x"
+lemma walk_snoc_arc: "is_arc_walk A u p v \<Longrightarrow> (v, x, c) \<in> set A \<Longrightarrow> is_arc_walk A u (p @ [(v, x, c)]) x"
   by (induction p arbitrary: u) auto
 
-lemma weight_snoc: "weight (p @ [(v, x, c)]) = weight p + c"
-  by (simp add: weight_def)
+lemma weight_snoc: "walk_weight (p @ [(v, x, c)]) = walk_weight p + c"
+  by (simp add: walk_weight_def)
 
 lemma relax_edge_inv:
   assumes "scan_inv n A s" "csr n st to w" "u < n" "snd s ! u" "e \<in> set (out_edges st u)"
@@ -89,9 +88,9 @@ proof -
   have arc: "(u, v, w ! e) \<in> set A"
     unfolding A in_arcs v_def using assms(3,5) by blast
   have I: "length lab = n" "length fin = n" "fin ! 0" "lab ! 0 \<le> 0"
-    "\<And>x. x < n \<Longrightarrow> fin ! x \<Longrightarrow> \<exists>p. walk A 0 p x \<and> weight p = lab ! x"
+    "\<And>x. x < n \<Longrightarrow> fin ! x \<Longrightarrow> \<exists>p. is_arc_walk A 0 p x \<and> walk_weight p = lab ! x"
     using assms(1) unfolding scan_inv_def s by auto
-  obtain p where p: "walk A 0 p u" "weight p = lab ! u"
+  obtain p where p: "is_arc_walk A 0 p u" "walk_weight p = lab ! u"
     using I(5) assms(3,4) s by auto
   show ?thesis
   proof (cases "\<not> fin ! v \<or> lab ! u + w ! e < lab ! v")
@@ -102,7 +101,7 @@ proof -
     case True
     have r: "relax_edge to w u e s = (lab[v := lab ! u + w ! e], fin[v := True])"
       using True by (simp add: relax_edge_def s v_def[symmetric] Let_def)
-    have walk_v: "walk A 0 (p @ [(u, v, w ! e)]) v" "weight (p @ [(u, v, w ! e)]) = lab ! u + w ! e"
+    have walk_v: "is_arc_walk A 0 (p @ [(u, v, w ! e)]) v" "walk_weight (p @ [(u, v, w ! e)]) = lab ! u + w ! e"
       using walk_snoc_arc[OF p(1) arc] p(2) weight_snoc by auto
     have zero: "lab[v := lab ! u + w ! e] ! 0 \<le> 0"
     proof (cases "v = 0")
@@ -112,7 +111,7 @@ proof -
       case False
       then show ?thesis using I(4) by simp
     qed
-    have reach: "\<exists>q. walk A 0 q x \<and> weight q = lab[v := lab ! u + w ! e] ! x"
+    have reach: "\<exists>q. is_arc_walk A 0 q x \<and> walk_weight q = lab[v := lab ! u + w ! e] ! x"
       if "x < n" "fin[v := True] ! x" for x
     proof (cases "x = v")
       case True
@@ -152,12 +151,12 @@ lemma scan_run_inv:
 proof -
   have only0: "v = 0" if "v < n" "(replicate n False)[0 := True] ! v" for v
     using that by (cases "v = 0") (auto simp: nth_list_update)
-  have reach0: "\<exists>p. walk A 0 p v \<and> weight p = replicate n 0 ! v"
+  have reach0: "\<exists>p. is_arc_walk A 0 p v \<and> walk_weight p = replicate n 0 ! v"
     if "v < n" "(replicate n False)[0 := True] ! v" for v
   proof -
     have "v = 0" using only0 that by blast
     then show ?thesis
-      using that(1) by (intro exI[of _ "[]"]) (simp add: weight_def)
+      using that(1) by (intro exI[of _ "[]"]) (simp add: walk_weight_def)
   qed
   have "scan_inv n A (scan_state0 n)"
     unfolding scan_inv_def scan_state0_def fst_conv snd_conv
@@ -176,22 +175,22 @@ proof -
     unfolding scan_run_def using assms(3) by blast
 qed
 
-text \<open>Feasible labels lie below every walk: \<open>lab v \<le> lab u + weight p\<close>.\<close>
+text \<open>Feasible labels lie below every walk: \<open>lab v \<le> lab u + walk_weight p\<close>.\<close>
 
 lemma feasible_walk:
-  assumes "\<And>a b c. (a, b, c) \<in> set A \<Longrightarrow> lab ! b \<le> lab ! a + c" "walk A u p v"
-  shows "lab ! v \<le> lab ! u + weight p"
+  assumes "\<And>a b c. (a, b, c) \<in> set A \<Longrightarrow> lab ! b \<le> lab ! a + c" "is_arc_walk A u p v"
+  shows "lab ! v \<le> lab ! u + walk_weight p"
   using assms(2)
 proof (induction p arbitrary: u)
   case Nil
-  then show ?case by (simp add: weight_def)
+  then show ?case by (simp add: walk_weight_def)
 next
   case (Cons arc p)
   obtain a b c where [simp]: "arc = (a, b, c)" by (cases arc)
-  from Cons.prems have "(a, b, c) \<in> set A" "a = u" "walk A b p v" by auto
-  then have "lab ! v \<le> lab ! b + weight p" "lab ! b \<le> lab ! u + c"
+  from Cons.prems have "(a, b, c) \<in> set A" "a = u" "is_arc_walk A b p v" by auto
+  then have "lab ! v \<le> lab ! b + walk_weight p" "lab ! b \<le> lab ! u + c"
     using Cons.IH assms(1) by auto
-  then show ?case by (simp add: weight_def)
+  then show ?case by (simp add: walk_weight_def)
 qed
 
 theorem scan_correct:
@@ -199,7 +198,7 @@ theorem scan_correct:
     and into: "\<And>v. v < n \<Longrightarrow> v \<noteq> 0 \<Longrightarrow> \<exists>u<n. \<exists>e\<in>set (out_edges st u). to ! e = v"
     and ok: "scan_ok n st to w (scan_run n st to w ord)"
   defines "A \<equiv> arcs n st to w" and "s \<equiv> scan_run n st to w ord"
-  shows "\<forall>v<n. is_distance A 0 v (fst s ! v)" "\<not> reachable_negative_cycle A 0"
+  shows "\<forall>v<n. is_shortest_distance A 0 v (fst s ! v)" "\<not> reachable_negative_cycle A 0"
 proof -
   have I: "scan_inv n A s"
     unfolding s_def A_def by (rule scan_run_inv[OF csr n ord refl])
@@ -218,15 +217,15 @@ proof -
       using abc unfolding A_def in_arcs by blast
     then show ?thesis using ok unfolding scan_ok_def edge_ok_def s_def by blast
   qed
-  show "\<forall>v<n. is_distance A 0 v (fst s ! v)"
+  show "\<forall>v<n. is_shortest_distance A 0 v (fst s ! v)"
   proof (intro allI impI)
     fix v assume v: "v < n"
-    obtain p where p: "walk A 0 p v" "weight p = fst s ! v"
+    obtain p where p: "is_arc_walk A 0 p v" "walk_weight p = fst s ! v"
       using I fin[OF v] v unfolding scan_inv_def by blast
-    have "fst s ! v \<le> weight q" if "walk A 0 q v" for q
+    have "fst s ! v \<le> walk_weight q" if "is_arc_walk A 0 q v" for q
       using feasible_walk[OF feas that] I unfolding scan_inv_def by auto
-    then show "is_distance A 0 v (fst s ! v)"
-      unfolding is_distance_def using p by auto
+    then show "is_shortest_distance A 0 v (fst s ! v)"
+      unfolding is_shortest_distance_def using p by auto
   qed
   show "\<not> reachable_negative_cycle A 0"
     unfolding reachable_negative_cycle_def
@@ -245,14 +244,14 @@ definition bounded :: "nat \<Rightarrow> scan_state \<Rightarrow> bool" where
   "bounded k s \<longleftrightarrow> (\<forall>x\<in>set (fst s). \<bar>x\<bar> \<le> int k * 2 ^ 63)"
 
 definition wbounded :: "int list \<Rightarrow> bool" where
-  "wbounded w \<longleftrightarrow> (\<forall>x\<in>set w. in_int64 x)"
+  "wbounded w \<longleftrightarrow> (\<forall>x\<in>set w. fits_signed_64_bits x)"
 
 lemma wbounded_abs:
   assumes "wbounded w" "e < length w"
   shows "\<bar>w ! e\<bar> \<le> 2 ^ 63"
 proof -
-  have "in_int64 (w ! e)" using assms unfolding wbounded_def by simp
-  then show ?thesis by (simp add: in_int64_def int64_min_def int64_max_def abs_le_iff)
+  have "fits_signed_64_bits (w ! e)" using assms unfolding wbounded_def by simp
+  then show ?thesis by (simp add: fits_signed_64_bits_def abs_le_iff)
 qed
 
 lemma bounded_mono: "bounded k s \<Longrightarrow> k \<le> k' \<Longrightarrow> bounded k' s"

@@ -42,34 +42,45 @@ lemma sound: "tagged c=(Some p,t) \<Longrightarrow> feasible H.G.E c V p"
 lemma complete: "restricted H.G.E c \<Longrightarrow> (\<And>u v. (u,v)\<in>H.G.E \<Longrightarrow> -2\<le>c u v) \<Longrightarrow> fst(tagged c)\<noteq>None"
   using oracle_complete by (simp add: E)
 
-definition answer where "answer=(case fst(compact_integer_graph.result H.input N W w T tagged) of
-    None \<Rightarrow> Some Negative_Cycle | Some p \<Rightarrow> map_option (Distances o map Some) (H.finish_heap p))"
+text \<open>The staged and band solvers provide different corrections. Once a
+  correction is sound and complete, both use the same scaling loop and
+  heap pass to return unbounded shortest distances.\<close>
 
-text \<open>Outputs here are mathematical integers of either sign. They can exceed
-  every fixed machine range. The public fixed-width interface performs a
-  separate narrowing check.\<close>
-theorem staged_sssp_correct:
-  obtains r where "answer=Some r"
-    "(case r of Negative_Cycle \<Rightarrow> reachable_negative_cycle H.input 0 | Overflow \<Rightarrow> False
-      | Distances ds \<Rightarrow> \<not>reachable_negative_cycle H.input 0 \<and> length ds=N \<and>
-       (\<forall>v<N. \<exists>x. ds!v=Some x \<and> is_distance H.input 0 v x))"
-proof -
-  let ?run="compact_integer_graph.result H.input N W w T tagged"
-  show thesis
-  proof (cases "fst ?run")
-    case None
-    have "reachable_negative_cycle H.input 0"
-      by (rule H.G.original_distances(1)[where correct=tagged]; (rule sound | rule complete | fact None | assumption)+)
-    then show thesis using None by (intro that[of Negative_Cycle]) (simp_all add: answer_def)
-  next
-    case (Some p)
-    have nz: "0\<le>z" if edge: "(u,v,z)\<in>set(map (residue_graph.tilt p H.G.a) H.input)" for u v z
-      by (rule H.G.final_lengths[where correct=tagged]; (rule sound | rule complete | fact Some | fact edge | assumption)+)
-    obtain xs where res: "H.finish_heap p=Some xs" "length xs=N" "\<not>reachable_negative_cycle H.input 0"
-       "\<And>v. v<N \<Longrightarrow> is_distance H.input 0 v (xs!v)" by (rule H.finish_heap_exact[OF nz]; blast)
-    show thesis by (rule that[of "Distances(map Some xs)"]) (use res in \<open>simp_all add: answer_def Some\<close>)
-  qed
+definition solve_with_correction where
+  "solve_with_correction correction =
+     (case fst (H.G.result correction) of
+        None \<Rightarrow> Some Negative_Cycle
+      | Some prices \<Rightarrow> map_option (Distances o map Some) (H.finish_heap prices))"
+
+lemma solve_with_correction_correct:
+  assumes success: "\<And>c p t. correction c = (Some p,t) \<Longrightarrow> feasible H.G.E c V p"
+      and progress: "\<And>c. restricted H.G.E c \<Longrightarrow>
+        (\<And>u v. (u,v) \<in> H.G.E \<Longrightarrow> -2 \<le> c u v) \<Longrightarrow> fst (correction c) \<noteq> None"
+  shows "\<exists>r. solve_with_correction correction = Some r \<and> correct_unbounded_shortest_paths N H.input 0 r"
+proof (cases "fst (H.G.result correction)")
+  case None
+  have "reachable_negative_cycle H.input 0"
+    by (rule H.G.original_distances(1)[OF success progress None])
+  with None show ?thesis by (simp add: solve_with_correction_def correct_shortest_paths_def)
+next
+  case (Some prices)
+  have nonnegative: "0 \<le> z"
+    if edge: "(u,v,z) \<in> set (map (residue_graph.tilt prices H.G.a) H.input)" for u v z
+    by (rule H.G.final_lengths[OF success progress Some edge])
+  obtain distances where
+    "H.finish_heap prices = Some distances" "length distances = N"
+    "\<not> reachable_negative_cycle H.input 0"
+    "\<And>v. v < N \<Longrightarrow> is_shortest_distance H.input 0 v (distances ! v)"
+    by (rule H.finish_heap_exact[OF nonnegative]; blast)
+  with Some show ?thesis
+    by (simp add: solve_with_correction_def correct_shortest_paths_def correct_distance_label_def)
 qed
+
+definition answer where "answer = solve_with_correction tagged"
+
+theorem staged_sssp_correct:
+  "\<exists>r. answer = Some r \<and> correct_unbounded_shortest_paths N H.input 0 r"
+  unfolding answer_def by (rule solve_with_correction_correct[OF sound complete])
 
 end
 end

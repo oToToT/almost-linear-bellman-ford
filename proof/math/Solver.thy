@@ -88,9 +88,9 @@ lemma solve_compacted_with_correct:
       scaling_graph N st to ids rst rto rids ef et w ord \<Longrightarrow>
       (\<And>v. v<N \<Longrightarrow> reachable (arcs N st to (scaling_graph.w0 to ids w)) 0 v) \<Longrightarrow>
       \<exists>r. f N st to ids rst rto rids ef et w ord = Some r \<and>
-        sssp_correct N (arcs N st to (scaling_graph.w0 to ids w)) 0 r"
+        correct_shortest_paths fits_signed_64_bits N (arcs N st to (scaling_graph.w0 to ids w)) 0 r"
   shows "\<exists>ns A r. solve_compacted_with f = Some (ns,r) \<and> compact_graph n es source ns A
-                  \<and> sssp_correct (length ns) A 0 r"
+                  \<and> correct_shortest_paths fits_signed_64_bits (length ns) A 0 r"
 proof -
   obtain seen ord where dfs: "dfs = Some ([],seen,ord)" and I: "dfs_inv ([],seen,ord)"
     by (rule dfs_final)
@@ -106,11 +106,11 @@ proof -
   interpret C: compact_graph n es source ?ns ?cs by (rule records_rep[OF distinct ne first live])
   have entry: "(?ef ! i, ?et ! i, ?w ! i) = ?cs ! i" if "i < length ?cs" for i
     using that by (simp add: case_prod_beta)
-  have facts: "?ef ! i < ?N" "?et ! i < ?N" "in_int64 (?w ! i)" if i: "i < length ?cs" for i
+  have facts: "?ef ! i < ?N" "?et ! i < ?N" "fits_signed_64_bits (?w ! i)" if i: "i < length ?cs" for i
   proof -
     have mem: "(?ef ! i,?et ! i,?w ! i) \<in> set ?cs" using entry[OF i] nth_mem[OF i] by simp
     note l = C.lift_edge[OF mem]
-    show "?ef ! i < ?N" "?et ! i < ?N" "in_int64 (?w ! i)" using l wf unfolding wf_graph_def by fastforce+
+    show "?ef ! i < ?N" "?et ! i < ?N" "fits_signed_64_bits (?w ! i)" using l wf unfolding valid_input_graph_def by fastforce+
   qed
   interpret F: adjacency ?N ?ef ?et by unfold_locales (simp_all only: length_map; assumption | rule facts)+
   interpret B: adjacency ?N ?et ?ef by unfold_locales (simp_all only: length_map; assumption | rule facts)+
@@ -159,7 +159,7 @@ proof -
     show "0 < ?N" "?N < 2^62" "Suc (length F.dest) < 2^62" "length B.dest < 2^62"
       using bounds F.id_len B.id_len by simp_all
     show "\<And>i. i < length ?w \<Longrightarrow> - (2^63) \<le> ?w ! i \<and> ?w ! i < 2^63"
-      using facts(3) by (simp only: length_map in_int64_def int64_min_def int64_max_def; fastforce)
+      using facts(3) by (simp only: length_map fits_signed_64_bits_def; fastforce)
   qed
   have W: "set S.W = set ?cs"
   proof (rule set_eqI)
@@ -189,7 +189,7 @@ proof -
     unfolding compact_graph_def W using C.compact_graph_axioms unfolding compact_graph_def .
   interpret G: compact_graph n es source ?ns S.W by (rule rep)
   obtain r where run: "f ?N F.st F.dest F.ids B.st B.dest B.ids ?ef ?et ?w ?ord = Some r"
-    and correct: "sssp_correct ?N S.W 0 r"
+    and correct: "correct_shortest_paths fits_signed_64_bits ?N S.W 0 r"
     using core[OF S.scaling_graph_axioms] G.all_compact_reachable by blast
   have "solve_compacted_with f = Some (?ns,r)"
     unfolding solve_compacted_with_def dfs compact_run_with_def packed_adjacency_def
@@ -200,7 +200,7 @@ qed
 lemma solve_compacted_correct:
   assumes fits: compact_fits
   shows "\<exists>ns A r. solve_compacted = Some (ns,r) \<and> compact_graph n es source ns A
-                  \<and> sssp_correct (length ns) A 0 r"
+                  \<and> correct_shortest_paths fits_signed_64_bits (length ns) A 0 r"
 proof -
   have eq: "solve_compacted = solve_compacted_with scaling_graph.compact_solve"
     by (simp only: solve_compacted_def solve_compacted_with_def compact_run_def compact_run_with_def)
@@ -210,17 +210,17 @@ proof -
     assume graph: "scaling_graph N st to ids rst rto rids ef et w ord"
     interpret S: scaling_graph N st to ids rst rto rids ef et w ord by (rule graph)
     assume reach: "\<And>v. v<N \<Longrightarrow> reachable (arcs N st to (scaling_graph.w0 to ids w)) 0 v"
-    show "\<exists>r. S.compact_solve=Some r \<and> sssp_correct N (arcs N st to (scaling_graph.w0 to ids w)) 0 r"
+    show "\<exists>r. S.compact_solve=Some r \<and> correct_shortest_paths fits_signed_64_bits N (arcs N st to (scaling_graph.w0 to ids w)) 0 r"
       by (rule S.compact_solve_correct[OF reach])
   qed
 qed
 
 theorem solve_correct:
   assumes compact_fits
-  shows "\<exists>r. solve = Some r \<and> sssp_correct n es source r"
+  shows "\<exists>r. solve = Some r \<and> correct_shortest_paths fits_signed_64_bits n es source r"
 proof -
   obtain ns A r where run: "solve_compacted = Some (ns,r)" and rep: "compact_graph n es source ns A"
-    and correct: "sssp_correct (length ns) A 0 r" using solve_compacted_correct[OF assms] by blast
+    and correct: "correct_shortest_paths fits_signed_64_bits (length ns) A 0 r" using solve_compacted_correct[OF assms] by blast
   interpret G: compact_graph n es source ns A by (rule rep)
   show ?thesis using G.restore_correct[OF correct] by (simp add: solve_def run)
 qed

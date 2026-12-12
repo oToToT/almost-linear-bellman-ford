@@ -374,8 +374,8 @@ lemma closure_level_bounds:
 proof -
   interpret D: dial K down "key0_of ls" low nbk using dial_ok[OF ls] by (simp add: key0_of_def)
   obtain key where c: "length key = K"
-    "\<And>i. i < K \<Longrightarrow> \<exists>s p. s < K \<and> SSSP_Spec.walk (dial.carcs K down) s p i \<and> key ! i = key0_of ls ! s + weight p"
-    "\<And>i s p. i < K \<Longrightarrow> s < K \<Longrightarrow> SSSP_Spec.walk (dial.carcs K down) s p i \<Longrightarrow> key ! i \<le> key0_of ls ! s + weight p"
+    "\<And>i. i < K \<Longrightarrow> \<exists>s p. s < K \<and> is_arc_walk (dial.carcs K down) s p i \<and> key ! i = key0_of ls ! s + walk_weight p"
+    "\<And>i s p. i < K \<Longrightarrow> s < K \<Longrightarrow> is_arc_walk (dial.carcs K down) s p i \<Longrightarrow> key ! i \<le> key0_of ls ! s + walk_weight p"
     "length (closure ls) = n"
     "\<And>u. u < n \<Longrightarrow> closure ls ! u \<le> ls ! u"
     "\<And>u i. u < n \<Longrightarrow> i < K \<Longrightarrow> orig ! i = u \<Longrightarrow> closure ls ! u \<le> key ! i + off ! i"
@@ -386,19 +386,19 @@ proof -
       by (rule p(1)[of key]; (rule p(2-8)); assumption?)
     done
   note witness=c(2) and len=c(4) and upper=c(5) and attained=c(7)
-  have nonneg: "SSSP_Spec.walk D.carcs s p v \<Longrightarrow> 0\<le>weight p" for s p v
+  have nonneg: "is_arc_walk D.carcs s p v \<Longrightarrow> 0\<le>walk_weight p" for s p v
   proof (induction p arbitrary: s)
-    case Nil then show ?case by (simp add: weight_def)
+    case Nil then show ?case by (simp add: walk_weight_def)
   next
     case (Cons e p)
     obtain x y w where e: "e=(x,y,w)" by (cases e)
-    have a: "x<K" "(y,w)\<in>set (down!x)" and walk: "SSSP_Spec.walk D.carcs y p v"
+    have a: "x<K" "(y,w)\<in>set (down!x)" and walk: "is_arc_walk D.carcs y p v"
       using Cons.prems by (auto simp: e D.in_carcs)
-    show ?case using Cons.IH[OF walk] D.arcs_ok[OF a] by (simp add: e weight_def)
+    show ?case using Cons.IH[OF walk] D.arcs_ok[OF a] by (simp add: e walk_weight_def)
   qed
   have lower: "low\<le>key!i+off!i" if i: "i<K" for i
   proof -
-    obtain s p where w: "s<K" "SSSP_Spec.walk D.carcs s p i" "key!i=key0_of ls!s+weight p"
+    obtain s p where w: "s<K" "is_arc_walk D.carcs s p i" "key!i=key0_of ls!s+walk_weight p"
       using witness[OF i] by blast
     show ?thesis using nonneg[OF w(2)] D.key0_rng[OF w(1)] off_range[OF i] w(3) by linarith
   qed

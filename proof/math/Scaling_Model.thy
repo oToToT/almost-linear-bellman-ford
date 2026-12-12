@@ -3,7 +3,7 @@ theory Scaling_Model
 begin
 
 text \<open>
-  The scaling loop of \<open>Scaling::solve\<close> (\<open>src/almost_linear.cpp\<close>, lines 491--516). Weights are
+  The scaling loop of \<open>Scaling::solve\<close> (\<open>src/mikan.cpp\<close>). Weights are
   multiplied by \<open>2^shift\<close>, \<open>shift = bits n + 1\<close>. From the scale \<open>bits(negative) + shift\<close> down
   to 0, prices double, the capped costs \<open>min limit (\<lfloor>W / 2^j\<rfloor> + 2 + p u - p v)\<close> are formed,
   and \<open>potential\<close> on all vertices corrects the prices. Edges are indexed by id: \<open>ef\<close>, \<open>et\<close>
@@ -31,7 +31,7 @@ definition limit :: int where "limit = 4 * int N + 4"
 definition costs :: "nat \<Rightarrow> int list \<Rightarrow> int list" where
   "costs j pr = map (\<lambda>i. min limit (sw ! i div 2 ^ j + 2 + pr ! (ef ! i) - pr ! (et ! i))) [0..<M]"
 
-text \<open>\<open>price[order[i]] += correction[i]\<close> (line 512).\<close>
+text \<open>\<open>price[order[i]] += correction[i]\<close>.\<close>
 
 definition add_corr :: "int list \<Rightarrow> int list \<Rightarrow> int list" where
   "add_corr pr corr = fold (\<lambda>i p. p[order ! i := p ! (order ! i) + corr ! i]) [0..<N] pr"
@@ -199,8 +199,8 @@ subsection \<open>The loop\<close>
 
 text \<open>
   Entering the scale \<open>k - 1\<close>, the reduced costs of scale \<open>k\<close> are non-negative (\<open>red_ok k\<close>).
-  Doubling the prices then gives costs of at least \<open>-2\<close> at scale \<open>k - 1\<close>, so the check of
-  line 509 passes, and the correction makes the reduced costs of scale \<open>k - 1\<close> non-negative.
+  Doubling the prices then gives costs of at least \<open>-2\<close> at scale \<open>k - 1\<close>, so the check
+  passes and the correction makes the reduced costs of scale \<open>k - 1\<close> non-negative.
   After \<open>t\<close> scales the prices lie in \<open>[-2n(2^t - 1), 0]\<close>.
 \<close>
 
@@ -545,7 +545,7 @@ proof -
   finally show ?thesis .
 qed
 
-text \<open>The final Dijkstra (lines 518--536) runs on the out-CSR with weights and prices.\<close>
+text \<open>The final Dijkstra runs on the out-CSR with weights and prices.\<close>
 
 definition sc :: "int list" where "sc = map (\<lambda>e. sw ! (eid0 ! e)) [0..<length to0]"
 definition w0 :: "int list" where "w0 = map (\<lambda>e. w ! (eid0 ! e)) [0..<length to0]"
@@ -601,18 +601,18 @@ qed
 text \<open>A walk of the relation is a walk of the arcs, its cost the weight times \<open>2^shift\<close>.\<close>
 
 lemma walk_conv:
-  "Correctness.walk Eg C \<Longrightarrow> \<exists>p. SSSP_Spec.walk W (hd C) p (last C) \<and> cost Wf C = 2 ^ shift * weight p"
+  "Correctness.walk Eg C \<Longrightarrow> \<exists>p. is_arc_walk W (hd C) p (last C) \<and> cost Wf C = 2 ^ shift * walk_weight p"
 proof (induction C rule: rev_induct)
   case Nil then show ?case by (simp add: Correctness.walk_def)
 next
   case (snoc y C)
   show ?case
   proof (cases "C = []")
-    case True then show ?thesis by (intro exI[of _ "[]"]) (simp add: weight_def)
+    case True then show ?thesis by (intro exI[of _ "[]"]) (simp add: walk_weight_def)
   next
     case ne: False
     have wC: "Correctness.walk Eg C" "(last C, y) \<in> Eg" using snoc.prems walk_snoc[OF ne] by auto
-    obtain p where p: "SSSP_Spec.walk W (hd C) p (last C)" "cost Wf C = 2 ^ shift * weight p"
+    obtain p where p: "is_arc_walk W (hd C) p (last C)" "cost Wf C = 2 ^ shift * walk_weight p"
       using snoc.IH[OF wC(1)] by blast
     obtain i where i: "i < M" "ef ! i = last C" "et ! i = y" using wC(2) by (auto simp: Eg_iff)
     obtain e where e: "e \<in> set (out_edges st0 (ef ! i))" "eid0 ! e = i" using all0 i(1) by (auto simp: M_def)
@@ -620,12 +620,12 @@ next
     note E = e0[OF fN e(1)]
     have el: "e < length to0" using out_lt[of st0 "ef ! i" e] csr0 fN e(1) by simp
     have arc: "(last C, y, w0 ! e) \<in> set W" using fN e(1) E e(2) i el by (auto simp: in_arcs w0_def)
-    have "SSSP_Spec.walk W (hd C) (p @ [(last C, y, w0 ! e)]) y" using p(1) arc by (simp add: walk_snoc_iff)
-    moreover have "cost Wf (C @ [y]) = 2 ^ shift * weight (p @ [(last C, y, w0 ! e)])"
+    have "is_arc_walk W (hd C) (p @ [(last C, y, w0 ! e)]) y" using p(1) arc by (simp add: walk_snoc_iff)
+    moreover have "cost Wf (C @ [y]) = 2 ^ shift * walk_weight (p @ [(last C, y, w0 ! e)])"
     proof -
       have "Wf (last C) y = w ! i * 2 ^ shift" using i eix[OF i(1)] by (simp add: Wf_def sw_def M_def)
       moreover have "w0 ! e = w ! i" using el e(2) by (simp add: w0_def)
-      ultimately show ?thesis using cost_snoc[OF ne, of Wf y] p(2) by (simp add: weight_snoc weight_def algebra_simps)
+      ultimately show ?thesis using cost_snoc[OF ne, of Wf y] p(2) by (simp add: weight_snoc walk_weight_def algebra_simps)
     qed
     ultimately show ?thesis using ne by (intro exI[of _ "p @ [(last C, y, w0 ! e)]"]) simp
   qed
@@ -637,13 +637,13 @@ lemma nonneg_of:
   unfolding nonneg_def
 proof (intro allI impI, elim conjE)
   fix C assume C: "Correctness.walk Eg C" "2 \<le> length C" "hd C = last C"
-  obtain p where p: "SSSP_Spec.walk W (hd C) p (last C)" "cost Wf C = 2 ^ shift * weight p"
+  obtain p where p: "is_arc_walk W (hd C) p (last C)" "cost Wf C = 2 ^ shift * walk_weight p"
     using walk_conv[OF C(1)] by blast
   obtain x y rest where xy: "C = x # y # rest" using C(2) by (cases C; cases "tl C") auto
   have "(x, y) \<in> Eg" using C(1) xy by (simp add: Correctness.walk_def)
   then have "x < N" using ends by (auto simp: Eg_iff M_def)
   then have "reachable W 0 (hd C)" using reach xy by simp
-  then have "0 \<le> weight p" using nc p(1) C(3) unfolding reachable_negative_cycle_def by force
+  then have "0 \<le> walk_weight p" using nc p(1) C(3) unfolding reachable_negative_cycle_def by force
   then show "0 \<le> cost Wf C" using p(2) by simp
 qed
 

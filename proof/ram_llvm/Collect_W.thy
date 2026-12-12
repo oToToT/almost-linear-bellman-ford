@@ -1,6 +1,6 @@
 section \<open>The collection over the centers in LLVM\<close>
 theory Collect_W
-  imports Trial_W Mikan_RAM.Collect_Mag
+  imports Trial_W Mikan_Verified.Solver_Refinement Mikan_RAM.Collect_Mag
 begin
 
 text \<open>The collection of cuts over the centers of one call, \<open>rcollect\<close> of \<open>Collect_RAM\<close>,
@@ -145,7 +145,7 @@ sepref_def wcbody_impl is "uncurry18 (PR_CONST (wcbody TYPE('l::len2)))"
       *\<^sub>a (wcs_assn TYPE('l))\<^sup>d \<rightarrow>\<^sub>a wcs_assn TYPE('l)"
   unfolding PR_CONST_def wcbody_def
   apply (annot_snat_const "TYPE('l)")
-  by sepref
+  by sepref_solver
 
 sepref_def wcloop_impl is "uncurry18 (PR_CONST (wcloop TYPE('l::len2)))"
   :: "(snat_assn' TYPE('l))\<^sup>k *\<^sub>a (array_assn (snat_assn' TYPE('l)))\<^sup>k

@@ -853,7 +853,7 @@ sepref_def scaling_loop_impl is "uncurry25 scaling_loop"
     \<rightarrow>\<^sub>a vid_assn \<times>\<^sub>a bool1_assn \<times>\<^sub>a wide_buf \<times>\<^sub>a light_kbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_vbuf
       \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_kbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a vid_assn"
   unfolding scaling_loop_def scale_step_def scaling_cond_def potential_call_def
-  apply (annot_snat_const "TYPE(64)") by sepref
+  apply (annot_snat_const "TYPE(64)") by sepref_solver
 
 sepref_def scaling_until_impl is "uncurry (uncurry25 scaling_until)"
   :: "vid_assn\<^sup>k *\<^sub>a vid_assn\<^sup>k *\<^sub>a light_vbuf\<^sup>k *\<^sub>a light_vbuf\<^sup>k *\<^sub>a light_vbuf\<^sup>k *\<^sub>a light_vbuf\<^sup>k *\<^sub>a light_vbuf\<^sup>k
@@ -864,6 +864,6 @@ sepref_def scaling_until_impl is "uncurry (uncurry25 scaling_until)"
     \<rightarrow>\<^sub>a vid_assn \<times>\<^sub>a bool1_assn \<times>\<^sub>a wide_buf \<times>\<^sub>a light_kbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_vbuf
       \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_kbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a vid_assn"
   unfolding scaling_until_def scale_step_def scaling_test_def potential_call_def
-  apply (annot_snat_const "TYPE(64)") by sepref
+  apply (annot_snat_const "TYPE(64)") by sepref_solver
 
 end

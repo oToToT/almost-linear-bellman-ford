@@ -306,7 +306,7 @@ text \<open>The same comparison for the steps of \<open>rpublic\<close> on a val
   weights at least \<open>-W\<close>, \<open>W = weight_bound A\<close>.\<close>
 
 corollary rpublic_below_duong:
-  assumes valid: "word_input n A s" and n16: "16 \<le> n"
+  assumes valid: "valid_unbounded_input n A s" and n16: "16 \<le> n"
   shows "real (ttime (rpublic n A s)) * log 2 (log 2 (real n)) \<le> 2^66 * duong_bound n (length A) (weight_bound A)"
 proof -
   have W1: "1 \<le> weight_bound A" using weight_extent(1)[of A] by simp

@@ -62,11 +62,11 @@ proof -
   interpret C: compact_graph n es source ?ns cs unfolding cs_def by (rule records_rep[OF distinct ne first live])
   have entry: "(?ef ! i, ?et ! i, ?w ! i) = cs ! i" if "i < length cs" for i
     using that by (simp add: case_prod_beta)
-  have facts: "?ef ! i < ?N" "?et ! i < ?N" "in_int64 (?w ! i)" if i: "i < length cs" for i
+  have facts: "?ef ! i < ?N" "?et ! i < ?N" "fits_signed_64_bits (?w ! i)" if i: "i < length cs" for i
   proof -
     have mem: "(?ef ! i,?et ! i,?w ! i) \<in> set cs" using entry[OF i] nth_mem[OF i] by simp
     note l = C.lift_edge[OF mem]
-    show "?ef ! i < ?N" "?et ! i < ?N" "in_int64 (?w ! i)" using l wf unfolding wf_graph_def by fastforce+
+    show "?ef ! i < ?N" "?et ! i < ?N" "fits_signed_64_bits (?w ! i)" using l wf unfolding valid_input_graph_def by fastforce+
   qed
   interpret F: adjacency ?N ?ef ?et by unfold_locales (simp_all only: length_map; assumption | rule facts)+
   interpret B: adjacency ?N ?et ?ef by unfold_locales (simp_all only: length_map; assumption | rule facts)+
@@ -102,7 +102,7 @@ proof -
     show "0 < ?N" "?N < 2^62" "Suc (length F.dest) < 2^62" "length B.dest < 2^62"
       using bounds F.id_len B.id_len by simp_all
     show "\<And>i. i < length ?w \<Longrightarrow> - (2^63) \<le> ?w ! i \<and> ?w ! i < 2^63"
-      using facts(3) by (simp only: length_map in_int64_def int64_min_def int64_max_def; fastforce)
+      using facts(3) by (simp only: length_map fits_signed_64_bits_def; fastforce)
   qed
   interpret S: scaling_graph ?N st0 to0 i0 st1 to1 i1 ?ef ?et ?w ord' by (rule S)
   have w0: "S.w0 = map (\<lambda>e. ?w ! (i0 ! e)) [0..<length to0]" by (simp add: S.w0_def)
@@ -790,8 +790,8 @@ lemma public_answer_other: "s \<noteq> 0 \<Longrightarrow> public_answer (s, k, 
   by (simp add: public_answer_def answer_def)
 
 lemma public_other_intro:
-  "s \<noteq> 0 \<Longrightarrow> sparse_correct n A src (sparse_restore ns (answer (s, out)))
-    \<Longrightarrow> sparse_correct n A src (public_answer (s, k, vs, ds))"
+  "s \<noteq> 0 \<Longrightarrow> correct_sparse_encoding n A src (sparse_restore ns (answer (s, out)))
+    \<Longrightarrow> correct_sparse_encoding n A src (public_answer (s, k, vs, ds))"
   by (simp add: public_answer_other[of s k vs ds ns out])
 
 lemma SPECT_emb_mono_cost: "(\<And>x. P x \<Longrightarrow> Q x) \<Longrightarrow> T \<le> T' \<Longrightarrow> SPECT (emb P T) \<le> SPECT (emb Q T')"
@@ -849,7 +849,7 @@ lemma compact_step:
     and od: "od = map (compact_id (rev seen)) ord" and q: "q = length (records (rev seen))"
   defines "cs \<equiv> records (rev seen)"
   shows "compact_prog (length seen) st0 to0 i0 st1 to1 i1 (tails cs) (targets cs) (weights cs) od q q q
-    \<le> SPECT (emb (\<lambda>r. sparse_correct n es source (sparse_restore (rev seen) (answer r))
+    \<le> SPECT (emb (\<lambda>r. correct_sparse_encoding n es source (sparse_restore (rev seen) (answer r))
           \<and> (fst r = 0 \<longrightarrow> length (snd r) = length seen))
         (ecredits (288725124540000 * almost_linear (3 * capacity))))"
 proof -
@@ -909,14 +909,14 @@ proof -
     then have "almost_linear (?N + length to0 + length to1) \<le> almost_linear (3 * capacity)" by (rule almost_linear_mono)
     then show ?thesis using P.compact_bound_closed by (meson mult_le_mono2 order_trans)
   qed
-  have post: "sparse_correct n es source (sparse_restore ?ns (answer r)) \<and> (fst r = 0 \<longrightarrow> length (snd r) = ?N)"
-    if r: "sssp_correct ?N S.W 0 (answer r)" for r
+  have post: "correct_sparse_encoding n es source (sparse_restore ?ns (answer r)) \<and> (fst r = 0 \<longrightarrow> length (snd r) = ?N)"
+    if r: "correct_shortest_paths fits_signed_64_bits ?N S.W 0 (answer r)" for r
   proof
-    show "sparse_correct n es source (sparse_restore ?ns (answer r))" using C.sparse_restore_correct r by simp
-    show "fst r = 0 \<longrightarrow> length (snd r) = ?N" using r by (cases r) (auto simp: answer_def sssp_correct_def)
+    show "correct_sparse_encoding n es source (sparse_restore ?ns (answer r))" using C.sparse_restore_correct r by simp
+    show "fst r = 0 \<longrightarrow> length (snd r) = ?N" using r by (cases r) (auto simp: answer_def correct_shortest_paths_def)
   qed
-  have mono: "SPECT (emb (\<lambda>r. sssp_correct ?N S.W 0 (answer r)) (ecredits P.compact_bound))
-    \<le> SPECT (emb (\<lambda>r. sparse_correct n es source (sparse_restore ?ns (answer r)) \<and> (fst r = 0 \<longrightarrow> length (snd r) = ?N))
+  have mono: "SPECT (emb (\<lambda>r. correct_shortest_paths fits_signed_64_bits ?N S.W 0 (answer r)) (ecredits P.compact_bound))
+    \<le> SPECT (emb (\<lambda>r. correct_sparse_encoding n es source (sparse_restore ?ns (answer r)) \<and> (fst r = 0 \<longrightarrow> length (snd r) = ?N))
         (ecredits (288725124540000 * almost_linear (3 * capacity))))"
     by (rule SPECT_emb_mono_cost[OF post ecredits_mono[OF bound]])
   show ?thesis by (rule order.trans[OF CP mono])
@@ -927,7 +927,7 @@ theorem public_rest_correct:
   assumes run: "dfs = Some ([], seen, ord)" and R: "traversal_result seen ord (d, names, finish, marks)"
     and B: "buffer_prefix (length es) (records (rev seen)) q bp" and size: "length es < 2 ^ 50"
   shows "public_rest keys names d finish directory marks (length es) bp q
-    \<le> SPECT (emb (\<lambda>r. sparse_correct n es source (public_answer r) \<and> public_ok r) (ecredits (public_bound capacity)))"
+    \<le> SPECT (emb (\<lambda>r. correct_sparse_encoding n es source (public_answer r) \<and> public_ok r) (ecredits (public_bound capacity)))"
 proof -
   note I = dfs_final_invariant[OF run]
   note D = dfs_reachable[OF I]
@@ -963,7 +963,7 @@ proof -
       (ecredits (d * (11 * bit_length capacity + 30) + 20)))" if "cap = capacity" for cap
     using order_prog_correct[OF run R] that by simp
   have CS: "compact_prog d a0 c0 b0 a1 c1 b1 (tails cs) (targets cs) (weights cs) od' q q q
-      \<le> SPECT (emb (\<lambda>r. sparse_correct n es source (sparse_restore ?ns (answer r)) \<and> (fst r = 0 \<longrightarrow> length (snd r) = d))
+      \<le> SPECT (emb (\<lambda>r. correct_sparse_encoding n es source (sparse_restore ?ns (answer r)) \<and> (fst r = 0 \<longrightarrow> length (snd r) = d))
           (ecredits (288725124540000 * almost_linear (3 * capacity))))"
     if "packed_adjacency d (tails cs) (targets cs) = (a0, b0, c0)" "packed_adjacency d (targets cs) (tails cs) = (a1, b1, c1)"
       "od' = map (compact_id ?ns) ord"
@@ -1067,7 +1067,7 @@ context dfs_workspace
 begin
 
 definition solved_assn where
-  "solved_assn r = (EXS x. \<up>(sparse_correct n es source (public_answer x) \<and> public_ok x) \<and>* public_result_assn x r)"
+  "solved_assn r = (EXS x. \<up>(correct_sparse_encoding n es source (public_answer x) \<and> public_ok x) \<and>* public_result_assn x r)"
 
 theorem mikan_solve_impl_correct:
   assumes run: "dfs = Some ([], seen, ord)" and size: "length es < 2 ^ 50"

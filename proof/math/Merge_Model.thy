@@ -3,7 +3,7 @@ theory Merge_Model
 begin
 
 text \<open>
-  \<open>merge\<close> of \<open>src/almost_linear.cpp\<close> (lines 343--431). Vertices of the piece are indexed by
+  \<open>merge\<close> of \<open>src/mikan.cpp\<close>. Vertices of the piece are indexed by
   their position in \<open>vs\<close>. Child \<open>j\<close> (a non-empty piece of the cover, in order) contributes a
   copy of each of its vertices, with offset \<open>shift j + y\<close> for its label \<open>y\<close>. An edge \<open>u \<rightarrow> w\<close> of
   the piece links each copy of \<open>u\<close> to the copy of \<open>w\<close> of the largest colour not above its own.
@@ -23,7 +23,7 @@ definition m :: nat where "m = length children"
 definition cvs :: "nat \<Rightarrow> nat list" where "cvs j = fst (children ! j)"
 definition cys :: "nat \<Rightarrow> int list" where "cys j = snd (children ! j)"
 
-text \<open>The running shift after child \<open>j\<close> (line 352).\<close>
+text \<open>The running shift after child \<open>j\<close>.\<close>
 
 definition shift :: "nat \<Rightarrow> int" where
   "shift j = (\<Sum>j'\<leftarrow>[0..<Suc j]. 2 * int (length (cvs j')) + 2)"
@@ -42,7 +42,7 @@ definition off :: "int list" where
 
 definition K :: nat where "K = length orig"
 
-text \<open>The copies of each index, in increasing colour (lines 355--356).\<close>
+text \<open>The copies of each index, in increasing colour.\<close>
 
 definition copies :: "nat \<Rightarrow> (nat \<times> nat) list" where
   "copies u = map (\<lambda>i. (col ! i, i)) (filter (\<lambda>i. orig ! i = u) [0..<K])"
@@ -52,7 +52,7 @@ definition member :: "nat \<Rightarrow> bool" where "member w \<longleftrightarr
 definition region_edges :: "nat \<Rightarrow> nat list" where
   "region_edges u = filter (\<lambda>e. member (to ! e)) (out_edges st (vs ! u))"
 
-text \<open>The copy of \<open>v\<close> of the largest colour at most \<open>c\<close> (lines 369--372).\<close>
+text \<open>The copy of \<open>v\<close> of the largest colour at most \<open>c\<close>.\<close>
 
 definition target :: "nat \<Rightarrow> nat \<Rightarrow> nat option" where
   "target v c = (let hs = filter (\<lambda>(c', i). c' \<le> c) (copies v) in if hs = [] then None else Some (snd (last hs)))"
@@ -365,7 +365,7 @@ lemma region_edge: "u < n \<Longrightarrow> e \<in> set (region_edges u) \<Longr
   by (simp add: region_edges_def member_def)
 
 text \<open>The arcs of the copy graph are not negative: within a child its labels form a feasible
-  potential, and a step down in colour is paid for by the shift (line 373).\<close>
+  potential, and a step down in colour is paid for by the shift.\<close>
 
 lemma arcs_of_props:
   assumes f: "from < K" and tl: "(t, l) \<in> set (arcs_of from)"
@@ -463,8 +463,8 @@ definition key0_of :: "int list \<Rightarrow> int list" where
 lemma closure_props:
   assumes ls: "length ls = n" "\<And>u. u < n \<Longrightarrow> floor \<le> ls ! u \<and> ls ! u \<le> 0"
   obtains key where "length key = K"
-    "\<And>i. i < K \<Longrightarrow> \<exists>s p. s < K \<and> walk (dial.carcs K down) s p i \<and> key ! i = key0_of ls ! s + weight p"
-    "\<And>i s p. i < K \<Longrightarrow> s < K \<Longrightarrow> walk (dial.carcs K down) s p i \<Longrightarrow> key ! i \<le> key0_of ls ! s + weight p"
+    "\<And>i. i < K \<Longrightarrow> \<exists>s p. s < K \<and> is_arc_walk (dial.carcs K down) s p i \<and> key ! i = key0_of ls ! s + walk_weight p"
+    "\<And>i s p. i < K \<Longrightarrow> s < K \<Longrightarrow> is_arc_walk (dial.carcs K down) s p i \<Longrightarrow> key ! i \<le> key0_of ls ! s + walk_weight p"
     "length (closure ls) = n"
     "\<And>u. u < n \<Longrightarrow> closure ls ! u \<le> ls ! u"
     "\<And>u i. u < n \<Longrightarrow> i < K \<Longrightarrow> orig ! i = u \<Longrightarrow> closure ls ! u \<le> key ! i + off ! i"
@@ -472,7 +472,7 @@ lemma closure_props:
 proof -
   interpret D: dial K down "key0_of ls" low nbk using dial_ok[OF ls] by (simp add: key0_of_def)
   obtain key bk j where r: "D.drun = Some (key, bk, j)" "length key = K"
-    "\<forall>v<K. D.achieved key v \<and> (\<forall>s p. s < K \<longrightarrow> walk D.carcs s p v \<longrightarrow> key ! v \<le> key0_of ls ! s + weight p)"
+    "\<forall>v<K. D.achieved key v \<and> (\<forall>s p. s < K \<longrightarrow> is_arc_walk D.carcs s p v \<longrightarrow> key ! v \<le> key0_of ls ! s + walk_weight p)"
     using D.drun_result by blast
   have cl: "closure ls = map (\<lambda>u. fold (\<lambda>i acc. min acc (key ! i + off ! i)) (map snd (copies u)) (ls ! u)) [0..<n]"
     using r(1) by (simp add: closure_def key0_of_def[symmetric] D.drun_def)
@@ -481,9 +481,9 @@ proof -
   show ?thesis
   proof (rule that)
     show "length key = K" by (rule r(2))
-    show "\<exists>s p. s < K \<and> walk D.carcs s p i \<and> key ! i = key0_of ls ! s + weight p" if "i < K" for i
+    show "\<exists>s p. s < K \<and> is_arc_walk D.carcs s p i \<and> key ! i = key0_of ls ! s + walk_weight p" if "i < K" for i
       using r(3) that unfolding D.achieved_def by blast
-    show "key ! i \<le> key0_of ls ! s + weight p" if "i < K" "s < K" "walk D.carcs s p i" for i s p
+    show "key ! i \<le> key0_of ls ! s + walk_weight p" if "i < K" "s < K" "is_arc_walk D.carcs s p i" for i s p
       using r(3) that by blast
     show "length (closure ls) = n" by (simp add: cl)
     fix u assume u: "u < n"

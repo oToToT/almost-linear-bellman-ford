@@ -7,8 +7,8 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 tools="$root/.tools"
 isabelle="$tools/Isabelle2025-2.app/bin/isabelle"
-jobs=${Mikan_ISABELLE_JOBS:-2}
-threads=${Mikan_ISABELLE_THREADS:-4}
+jobs=${MIKAN_ISABELLE_JOBS:-2}
+threads=${MIKAN_ISABELLE_THREADS:-4}
 
 if [ ! -x "$isabelle" ]; then
   echo "Isabelle2025-2 is not installed. Run proof/graph_library/setup.sh first." >&2

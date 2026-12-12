@@ -6,7 +6,8 @@ text \<open>The specializations below unfold the defining equations of the publi
   functions.\<close>
 setup \<open>fn thy => Code.declare_default_eqns_global
   (map (fn c => (code_definition thy c, true))
-    [@{const_name staged_sssp.answer}, @{const_name compact_integer_graph.result},
+    [@{const_name staged_sssp.answer}, @{const_name staged_sssp.solve_with_correction},
+     @{const_name compact_integer_graph.result},
      @{const_name word_rows.correct}, @{const_name word_rows.costs},
      @{const_name word_rows.edges}, @{const_name word_rows.levels},
      @{const_name word_rows.masses}, @{const_name residue_csr.finish_heap},

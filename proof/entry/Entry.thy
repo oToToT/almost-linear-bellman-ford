@@ -74,7 +74,7 @@ lemma below_2_64: "(n::nat) < 18446744073709551616 \<longleftrightarrow> n \<le>
   by arith
 
 definition input_ok :: "nat \<Rightarrow> arc list \<Rightarrow> nat \<Rightarrow> bool" where
-  "input_ok n es src \<longleftrightarrow> n < 2 ^ 64 \<and> src < n \<and> length es < 2 ^ 50 \<and> wf_graph n es"
+  "input_ok n es src \<longleftrightarrow> n < 2 ^ 64 \<and> src < n \<and> length es < 2 ^ 50 \<and> valid_input_graph n es"
 
 text \<open>Status 0: valid input. 3: the source is not a vertex. 5: too many edges. 4: an edge with an
   endpoint outside the graph. The solver returns 0 (distances), 1 (negative cycle) or 2 (overflow);
@@ -83,7 +83,7 @@ text \<open>Status 0: valid input. 3: the source is not a vertex. 5: too many ed
 
 definition check_status :: "nat \<Rightarrow> arc list \<Rightarrow> nat \<Rightarrow> nat" where
   "check_status n es src = (if \<not> (n < 2 ^ 64 \<and> src < n) then 3 else if 2 ^ 50 \<le> length es then 5
-     else if wf_graph n es then 0 else 4)"
+     else if valid_input_graph n es then 0 else 4)"
 
 lemma check_status_ok: "check_status n es src = 0 \<longleftrightarrow> input_ok n es src"
   by (auto simp: check_status_def input_ok_def)
@@ -115,30 +115,30 @@ definition validate :: "(nat \<times> nat \<times> int) list \<Rightarrow> nat \
        }) (RETURN 3)
    }"
 
-lemma wf_graph_take_Suc:
+lemma valid_input_graph_take_Suc:
   assumes "i < length es"
-  shows "wf_graph n (take (Suc i) es) \<longleftrightarrow> wf_graph n (take i es)
-    \<and> (case es ! i of (u, v, w) \<Rightarrow> u < n \<and> v < n \<and> in_int64 w)"
-  using assms by (auto simp: wf_graph_def take_Suc_conv_app_nth split: prod.splits)
+  shows "valid_input_graph n (take (Suc i) es) \<longleftrightarrow> valid_input_graph n (take i es)
+    \<and> (case es ! i of (u, v, w) \<Rightarrow> u < n \<and> v < n \<and> fits_signed_64_bits w)"
+  using assms by (auto simp: valid_input_graph_def take_Suc_conv_app_nth split: prod.splits)
 
 lemma validate_correct:
   assumes m: "m = length es" "m < max_snat 64"
   shows "validate es m n src \<le> SPECT (emb (\<lambda>c. c = check_status n es src) (ecredits (20 * m + 20)))"
 proof -
-  let ?I = "\<lambda>i ok. ok \<longleftrightarrow> wf_graph n (take i es)"
+  let ?I = "\<lambda>i ok. ok \<longleftrightarrow> valid_input_graph n (take i es)"
   let ?C = "mop_array_nth_cost + Abstract_Cost.cost ''icmp_ult'' (2::nat) + Abstract_Cost.cost ''icmp_sle'' 2
     + Abstract_Cost.cost ''and'' 4"
   have loop: "for_loop 0 m (valid_step es n) True \<le> SPECT (emb (?I m) (lift_acost (row_loop_cost m ?C)))"
   proof (rule row_loop_rule[OF m(2), where I="?I"])
-    show "?I 0 True" by (simp add: wf_graph_def)
+    show "?I 0 True" by (simp add: valid_input_graph_def)
     show "wfR2 ?C" by (simp add: wfR2_add)
   next
     fix i ok assume i: "i < m" and I: "?I i ok"
     obtain u v w where e: "es ! i = (u, v, w)" by (cases "es ! i")
     have il: "i < length es" using i m by simp
     have step: "(ok \<and> (u < n \<and> v < n) \<and> - 9223372036854775808 \<le> w \<and> w \<le> 9223372036854775807)
-        \<longleftrightarrow> wf_graph n (take (Suc i) es)"
-      using I wf_graph_take_Suc[OF il, of n] e by (auto simp: in_int64_def int64_min_def int64_max_def)
+        \<longleftrightarrow> valid_input_graph n (take (Suc i) es)"
+      using I valid_input_graph_take_Suc[OF il, of n] e by (auto simp: fits_signed_64_bits_def)
     show "valid_step es n i ok \<le> SPECT (emb (?I (Suc i)) (lift_acost ?C))"
       unfolding valid_step_def SPECc2_def mop_array_nth_def mop_list_get_def
       apply (rule gwp_specifies_I)
@@ -366,7 +366,7 @@ definition solve_pre :: "nat \<Rightarrow> arc list \<Rightarrow> nat \<Rightarr
   "solve_pre n es m src \<longleftrightarrow> input_ok n es src \<and> m = length es"
 
 definition solve_spec :: "nat \<Rightarrow> arc list \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> (nat \<times> nat \<times> nat list \<times> int list, ecost) nrest" where
-  "solve_spec n es m src = SPECT (emb (\<lambda>x. sparse_correct n es src (public_answer x) \<and> public_ok x)
+  "solve_spec n es m src = SPECT (emb (\<lambda>x. correct_sparse_encoding n es src (public_answer x) \<and> public_ok x)
      (ecredits (solve_total m)))"
 
 text \<open>The solver ignores the vertex count; the refinement mentions it for the specification.\<close>
@@ -460,7 +460,7 @@ theorem dense_probe_valid:
       \<and> (snd (snd r) \<longrightarrow> probe_valid n (fst r) (fst (snd r)))) (lift_acost (dense_probe_cost n m)))"
 proof -
   have init: "probe_valid n (replicate n 0) ((replicate n False)[source:=True])"
-    by (simp add: probe_valid_def in_int64_def int64_min_def int64_max_def)
+    by (simp add: probe_valid_def fits_signed_64_bits_def)
   note run = passes_valid[OF init, of "[False,True,False]"]
   show ?thesis unfolding dense_probe_prog_def SPECc2_def mop_array_new_def mop_list_init_def mop_array_upd_def mop_list_set_def
     apply (rule gwp_specifies_I)
@@ -495,7 +495,7 @@ lemma (in input_graph) entry_probe_outcome:
   assumes size: "length es < max_snat 64"
   shows "entry_probe n (length es) source es \<le> SPECT (emb (\<lambda>(lab, fin, solved).
       (solved \<longleftrightarrow> dense_attempt n es source \<noteq> None) \<and> (solved \<longrightarrow>
-      length lab = n \<and> length fin = n \<and> sssp_correct n es source (Distances (dense_decode n (lab, fin)))))
+      length lab = n \<and> length fin = n \<and> correct_shortest_paths fits_signed_64_bits n es source (Distances (dense_decode n (lab, fin)))))
     (ecredits (2 * n + 99 * length es + 34)))"
 proof -
   interpret P: probe_arrays n es by unfold_locales (use wf size in auto)
@@ -511,7 +511,7 @@ proof -
         have v: "probe_valid n l f" using H True r by simp
         have hit: "dense_attempt n es source = Some (Distances (probe_decode l f))"
           using H True r by (simp add: probe_return_def)
-        have "sssp_correct n es source (Distances (probe_decode l f))" by (rule dense_attempt_sound[OF hit])
+        have "correct_shortest_paths fits_signed_64_bits n es source (Distances (probe_decode l f))" by (rule dense_attempt_sound[OF hit])
         moreover have "probe_decode l f = dense_decode n (l, f)" using v by (simp add: probe_decode_def probe_valid_def)
         ultimately show ?thesis using v r True hit by (simp add: probe_valid_def)
       next
@@ -524,7 +524,7 @@ qed
 lemma (in input_graph) entry_probe_correct:
   assumes size: "length es < max_snat 64"
   shows "entry_probe n (length es) source es \<le> SPECT (emb (\<lambda>(lab, fin, solved). solved \<longrightarrow>
-      length lab = n \<and> length fin = n \<and> sssp_correct n es source (Distances (dense_decode n (lab, fin))))
+      length lab = n \<and> length fin = n \<and> correct_shortest_paths fits_signed_64_bits n es source (Distances (dense_decode n (lab, fin))))
     (ecredits (2 * n + 99 * length es + 34)))"
   by (rule order.trans[OF entry_probe_outcome[OF size] SPECT_emb_mono]) auto
 
@@ -608,16 +608,16 @@ definition dense_entry :: "arc list \<Rightarrow> nat \<Rightarrow> nat \<Righta
 
 definition sparse_entry_post :: "nat \<Rightarrow> arc list \<Rightarrow> nat \<Rightarrow> nat \<times> nat \<times> nat list \<times> int list \<Rightarrow> bool" where
   "sparse_entry_post n es src x \<longleftrightarrow> (if input_ok n es src
-     then fst x \<le> 2 \<and> sparse_correct n es src (public_answer x) \<and> public_ok x
+     then fst x \<le> 2 \<and> correct_sparse_encoding n es src (public_answer x) \<and> public_ok x
      else x = (check_status n es src, 0, [], []))"
 
 definition dense_entry_post :: "nat \<Rightarrow> arc list \<Rightarrow> nat \<Rightarrow> nat \<times> int list \<times> bool list \<Rightarrow> bool" where
   "dense_entry_post n es src x \<longleftrightarrow> (case x of (c, lab, fin) \<Rightarrow>
      if input_ok n es src then
-       (c = 0 \<and> length lab = n \<and> length fin = n \<and> sssp_correct n es src (Distances (dense_decode n (lab, fin))))
-       \<or> (c = 1 \<and> lab = [] \<and> fin = [] \<and> sssp_correct n es src Negative_Cycle)
-       \<or> (c = 2 \<and> lab = [] \<and> fin = [] \<and> sssp_correct n es src Overflow)
-       \<or> (c = 6 \<and> lab = [] \<and> fin = [] \<and> 2 ^ 63 \<le> n \<and> (\<exists>xs. sparse_correct n es src (Sparse_Distances xs)))
+       (c = 0 \<and> length lab = n \<and> length fin = n \<and> correct_shortest_paths fits_signed_64_bits n es src (Distances (dense_decode n (lab, fin))))
+       \<or> (c = 1 \<and> lab = [] \<and> fin = [] \<and> correct_shortest_paths fits_signed_64_bits n es src Negative_Cycle)
+       \<or> (c = 2 \<and> lab = [] \<and> fin = [] \<and> correct_shortest_paths fits_signed_64_bits n es src Overflow)
+       \<or> (c = 6 \<and> lab = [] \<and> fin = [] \<and> 2 ^ 63 \<le> n \<and> (\<exists>xs. correct_sparse_encoding n es src (Sparse_Distances xs)))
      else c = check_status n es src \<and> lab = [] \<and> fin = [])"
 
 definition sparse_bound :: "nat \<Rightarrow> nat" where
@@ -643,7 +643,7 @@ proof -
     using that m by (simp add: input_ok_def max_snat_def; arith)
   have PROBE: "entry_probe n m src es \<le> SPECT (emb (\<lambda>(lab, fin, solved).
       (solved \<longleftrightarrow> dense_attempt n es src \<noteq> None) \<and> (solved \<longrightarrow>
-      length lab = n \<and> length fin = n \<and> sssp_correct n es src (Distances (dense_decode n (lab, fin)))))
+      length lab = n \<and> length fin = n \<and> correct_shortest_paths fits_signed_64_bits n es src (Distances (dense_decode n (lab, fin)))))
     (ecredits (101 * m + 36)))" if ok: "input_ok n es src" and elig: "n\<le>m+1"
   proof -
     interpret G: input_graph n es src by unfold_locales (use ok in \<open>auto simp: input_ok_def\<close>)
@@ -653,9 +653,9 @@ proof -
       by (rule order.trans[OF G.entry_probe_outcome[OF small] SPECT_emb_mono_cost[OF _ ecredits_mono[OF budget]]])
   qed
   have PACK: "pack_probe n lab fin \<le> SPECT (emb (\<lambda>(k,vs,ds).
-       sparse_correct n es src (public_answer (0,k,vs,ds)) \<and> public_ok (0,k,vs,ds)) (ecredits (50 * m + 80)))"
+       correct_sparse_encoding n es src (public_answer (0,k,vs,ds)) \<and> public_ok (0,k,vs,ds)) (ecredits (50 * m + 80)))"
     if ok: "input_ok n es src" and elig: "n\<le>m+1" and valid: "length lab=n" "length fin=n"
-        "sssp_correct n es src (Distances (dense_decode n (lab,fin)))" for lab fin
+        "correct_shortest_paths fits_signed_64_bits n es src (Distances (dense_decode n (lab,fin)))" for lab fin
   proof -
     interpret G: input_graph n es src by unfold_locales (use ok in \<open>auto simp: input_ok_def\<close>)
     have n: "n<max_snat 64" using fits[OF ok] elig by simp
@@ -664,7 +664,7 @@ proof -
       apply (rule order.trans[OF lift_le_ecredits ecredits_mono])
       subgoal by (simp add: pack_probe_cost_def row_loop_cost_def for_it_cost_def for_exit_cost_def llvm_currencies_def)
       using elig k by (simp add: pack_probe_cost_def credit_sums; arith)
-    have result: "sparse_correct n es src (Sparse_Distances (zip (live_prefix fin n) (map ((!) lab) (live_prefix fin n))))"
+    have result: "correct_sparse_encoding n es src (Sparse_Distances (zip (live_prefix fin n) (map ((!) lab) (live_prefix fin n))))"
       by (rule G.packed_probe_correct) (use valid(3) in \<open>simp only: fst_conv snd_conv\<close>)
     show ?thesis
       apply (rule order.trans[OF pack_probe_correct[OF valid(2,1) n] SPECT_emb_mono_cost[OF _ P]])
@@ -676,7 +676,7 @@ proof -
     apply (refine_vcg \<open>-\<close> rules: gwp_use_spec[OF validate_correct[OF m]] gwp_use_spec[OF empty_sparse_correct]
         gwp_use_spec[OF norm_status_correct] gwp_use_spec[OF PROBE] gwp_use_spec[OF PACK] gwp_use_spec[OF no_probe_correct])
     apply (all \<open>(use m fits in \<open>auto simp: check_status_ok solve_pre_def small_arcs_def input_ok_def max_snat_def
-        wf_graph_def; arith\<close>; fail)?\<close>)
+        valid_input_graph_def; arith\<close>; fail)?\<close>)
     apply (all \<open>(rule emb_leI)?\<close>)
     apply (all \<open>(use m in \<open>auto simp: sparse_entry_post_def check_status_ok public_norm public_answer_def public_ok_def\<close>; fail)?\<close>)
     apply (all \<open>credits_sum4\<close>)
@@ -704,15 +704,15 @@ lemma dense_entry_correct:
   shows "dense_entry es m n src \<le> SPECT (emb (dense_entry_post n es src) (ecredits (dense_bound n m)))"
 proof -
   have PROBE: "entry_probe n m src es \<le> SPECT (emb (\<lambda>(lab, fin, solved). solved \<longrightarrow>
-      length lab = n \<and> length fin = n \<and> sssp_correct n es src (Distances (dense_decode n (lab, fin))))
+      length lab = n \<and> length fin = n \<and> correct_shortest_paths fits_signed_64_bits n es src (Distances (dense_decode n (lab, fin))))
     (ecredits (2 * n + 99 * m + 34)))" if ok: "input_ok n es src" and small: "n < 2 ^ 63"
   proof -
     interpret G: input_graph n es src by unfold_locales (use ok in \<open>auto simp: input_ok_def\<close>)
     show ?thesis using G.entry_probe_correct m by simp
   qed
   have FILL: "dense_fill n k vs ds \<le> SPECT (emb (\<lambda>r. length (fst r) = n \<and> length (snd r) = n
-      \<and> sssp_correct n es src (Distances (dense_decode n r))) (ecredits (22 * n + 30)))"
-    if small: "n < 2 ^ 63" and c: "sparse_correct n es src (public_answer (s, k, vs, ds))"
+      \<and> correct_shortest_paths fits_signed_64_bits n es src (Distances (dense_decode n r))) (ecredits (22 * n + 30)))"
+    if small: "n < 2 ^ 63" and c: "correct_sparse_encoding n es src (public_answer (s, k, vs, ds))"
       and p: "public_ok (s, k, vs, ds)" and z: "s = 0" for s k vs ds
   proof -
     have a: "public_answer (s, k, vs, ds) = Sparse_Distances (zip vs ds)" using z by (simp add: public_answer_def)
@@ -728,7 +728,7 @@ proof -
       proof -
         assume H: "length (fst r) = n \<and> length (snd r) = n \<and> dense_decode n r = map (map_of (zip vs ds)) [0..<n]"
         then have "dense_decode n r = map (map_of (zip vs ds)) [0..<n]" by blast
-        then have "sssp_correct n es src (Distances (dense_decode n r))" using D(3) by (simp only:)
+        then have "correct_shortest_paths fits_signed_64_bits n es src (Distances (dense_decode n r))" using D(3) by (simp only:)
         then show ?thesis using H by blast
       qed
       using kn by (intro ecredits_mono) simp
@@ -740,9 +740,9 @@ proof -
         gwp_use_spec[OF FILL] gwp_use_spec[OF empty_dense_correct] gwp_use_spec[OF norm_status_correct]
         gwp_use_spec[OF no_probe_correct])
     apply (all \<open>(use m in \<open>auto simp: check_status_ok solve_pre_def small_arcs_def input_ok_def max_snat_def
-        wf_graph_def\<close>; fail)?\<close>)
+        valid_input_graph_def\<close>; fail)?\<close>)
     apply ((rule emb_leI, (use m in \<open>auto simp: dense_entry_post_def check_status_ok public_answer_def
-        sparse_correct_def split: if_splits\<close>; fail), (credits_sum4, simp add: dense_bound_def))
+        correct_sparse_encoding_def split: if_splits\<close>; fail), (credits_sum4, simp add: dense_bound_def))
       | (use m in \<open>auto simp: check_status_ok\<close>; fail))+
     done
 qed

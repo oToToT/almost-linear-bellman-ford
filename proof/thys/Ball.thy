@@ -310,8 +310,8 @@ lemma key_nonneg:
 proof -
   note F = binv_facts[OF assms(1)]
   have "v < N" "seen ! v = t" using F(5) assms(2) by auto
-  then obtain p where p: "walk A c p v" "weight p = lab ! v" using F(6) by blast
-  have "0 \<le> weight p" by (rule A_walk_nonneg[OF p(1)])
+  then obtain p where p: "is_arc_walk A c p v" "walk_weight p = lab ! v" using F(6) by blast
+  have "0 \<le> walk_weight p" by (rule A_walk_nonneg[OF p(1)])
   then show ?thesis using p(2) assms(3) by simp
 qed
 

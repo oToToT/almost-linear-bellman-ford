@@ -22,19 +22,19 @@ lemma relax_preserves_earlier:
        split: option.splits if_splits; fastforce)
 
 locale ordered_scan_input = input_graph +
-  assumes sums_fit: "\<And>p v. SSSP_Spec.walk es source p v \<Longrightarrow> in_int64 (weight p)"
+  assumes sums_fit: "\<And>p v. is_arc_walk es source p v \<Longrightarrow> fits_signed_64_bits (walk_weight p)"
 begin
 
 lemma safe_relax:
   assumes W: "witnessed ds" and edge: "(u,v,w)\<in>set es"
   shows "\<exists>ds' ch. probe_relax (u,v,w) ds=Some (ds',ch)"
 proof -
-  have u: "u<n" using edge wf unfolding wf_graph_def by fastforce
-  have fit: "in_int64 (a+w)" if tail: "ds!u=Some a" for a
+  have u: "u<n" using edge wf unfolding valid_input_graph_def by fastforce
+  have fit: "fits_signed_64_bits (a+w)" if tail: "ds!u=Some a" for a
   proof -
-    obtain p where p: "SSSP_Spec.walk es source p u" "weight p=a" using W u tail unfolding witnessed_def by blast
-    have walk: "SSSP_Spec.walk es source (p@[(u,v,w)]) v" by (rule walk_snoc_arc[OF p(1) edge])
-    show ?thesis using sums_fit[OF walk] p(2) by (simp add: weight_def)
+    obtain p where p: "is_arc_walk es source p u" "walk_weight p=a" using W u tail unfolding witnessed_def by blast
+    have walk: "is_arc_walk es source (p@[(u,v,w)]) v" by (rule walk_snoc_arc[OF p(1) edge])
+    show ?thesis using sums_fit[OF walk] p(2) by (simp add: walk_weight_def)
   qed
   show ?thesis by (cases "ds!u") (auto simp: probe_relax_def Let_def fit split: if_splits)
 qed
@@ -50,7 +50,7 @@ next
   case (Cons e xs)
   obtain a b z where e: "e=(a,b,z)" by (cases e)
   have edge: "e\<in>set es" using Cons.prems by simp
-  have b: "b<length ds" using edge wf Cons.prems(1) by (auto simp: e wf_graph_def witnessed_def)
+  have b: "b<length ds" using edge wf Cons.prems(1) by (auto simp: e valid_input_graph_def witnessed_def)
   obtain ds' f g where steps: "probe_relax e ds=Some(ds',f)" "probe_sweep xs ds'=Some(out,g)"
     using Cons.prems(3) by (auto split: option.splits prod.splits)
   have fe': "probe_feasible ds' (u,v,w)" by (rule relax_preserves_earlier[OF steps(1)[unfolded e] _ b Cons.prems(5)])
@@ -69,7 +69,7 @@ next
   case (Cons e xs)
   obtain u v w where e: "e=(u,v,w)" by (cases e)
   have edge: "e\<in>set es" and sub: "set xs\<subseteq>set es" using Cons.prems(2) by auto
-  have v: "v<length ds" using edge wf Cons.prems(1) by (auto simp: e wf_graph_def witnessed_def)
+  have v: "v<length ds" using edge wf Cons.prems(1) by (auto simp: e valid_input_graph_def witnessed_def)
   have order: "u\<noteq>v" "\<forall>(a,b,z)\<in>set xs. b\<noteq>u" "sweep_ordered xs" using Cons.prems(3) by (auto simp: e)
   obtain ds' ch where step: "probe_relax e ds=Some(ds',ch)" using safe_relax[OF Cons.prems(1) edge[unfolded e]] unfolding e by blast
   have fe: "probe_feasible ds' (u,v,w)" by (rule relax_establishes[OF step[unfolded e] order(1) v])
@@ -101,8 +101,8 @@ theorem ordered_probe_finishes:
 proof -
   let ?ds = "(replicate n None)[source:=Some (0::int)]"
   have W: "witnessed ?ds" using valid
-    by (auto simp: witnessed_def nth_list_update in_int64_def int64_min_def int64_max_def
-      intro!: exI[of _ "[]"] simp: weight_def)
+    by (auto simp: witnessed_def nth_list_update fits_signed_64_bits_def
+      intro!: exI[of _ "[]"] simp: walk_weight_def)
   obtain out ch where run: "probe_sweep es ?ds=Some(out,ch)" and fe: "\<forall>e\<in>set es. probe_feasible out e"
     using forward_feasible[OF W subset_refl order] by blast
   have W': "witnessed out" by (rule sweep_witness[OF W subset_refl run])

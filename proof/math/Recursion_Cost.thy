@@ -3,8 +3,8 @@ theory Recursion_Cost
 begin
 
 text \<open>
-  The volume and depth of the recursion in \<open>potential\<close> (\<open>src/almost_linear.cpp\<close>), and the
-  total cost of one scaling round. Line numbers refer to that file.
+  The volume and depth of the recursion in \<open>potential\<close> (\<open>src/mikan.cpp\<close>), and the
+  total cost of one scaling round.
 
   The recursion is modelled as a tree of calls. A call that splits must satisfy the
   conditions that the C++ code checks before it returns a cover, stated with the same
@@ -22,7 +22,7 @@ text \<open>
 
 section \<open>Integer functions used by the code\<close>
 
-text \<open>\<open>bits\<close> at line 26 of \<open>src/almost_linear.cpp\<close>.\<close>
+text \<open>\<open>bits\<close> counts the significant bits of a natural number.\<close>
 
 fun bits :: "nat \<Rightarrow> nat" where
   "bits x = (if x = 0 then 0 else Suc (bits (x div 2)))"
@@ -91,7 +91,7 @@ lemma bits_le_log_plus_one:
   shows "real (bits x) \<le> log 2 (real x) + 1"
   using bits_minus_one_le_log[OF assms] bits_pos[OF assms] by simp
 
-text \<open>\<open>fraction\<close> at line 172: \<open>\<lfloor>value \<cdot> numerator / denominator\<rfloor>\<close> without overflow.\<close>
+text \<open>\<open>fraction\<close> computes \<open>\<lfloor>value \<cdot> numerator / denominator\<rfloor>\<close> without overflow.\<close>
 
 definition fraction :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat" where
   "fraction v a b = v div b * a + v mod b * a div b"
@@ -397,8 +397,7 @@ qed
 section \<open>Recursion trees\<close>
 
 text \<open>
-  One call \<open>potential(P, d)\<close>: its vertex set, its parameter \<open>d\<^sub>P\<close> (after \<open>d = min(d, 4n)\<close>,
-  line 438), and the calls it makes on the pieces of its cover. Empty pieces, which the
+  One call \<open>potential(P, d)\<close>: its vertex set, its parameter \<open>d\<^sub>P\<close> (after \<open>d = min(d, 4n)\<close>), and the calls it makes on the pieces of its cover. Empty pieces, which the
   code skips, may appear as leaves.
 \<close>
 
@@ -488,8 +487,7 @@ qed
 section \<open>The cover conditions\<close>
 
 text \<open>
-  The universe \<open>U\<close> is the set of reachable vertices, \<open>mass v = 1 + deg\<^sup>+ v + deg\<^sup>- v\<close>
-  (line 478), and \<open>L\<close> is the code's \<open>log_mass\<close> (line 479), of which we only need
+  The universe \<open>U\<close> is the set of reachable vertices, \<open>mass v = 1 + deg\<^sup>+ v + deg\<^sup>- v\<close>, and \<open>L\<close> is the code's \<open>log_mass\<close>, of which we only need
   \<open>vol U \<le> 2 ^ L\<close>.
 \<close>
 
@@ -508,13 +506,13 @@ definition h :: nat where
   "h = 384 * L"
 
 text \<open>
-  A light cover on one side (lines 296 to 318). Piece \<open>i < k\<close> is the pad of the \<open>i\<close>-th
+  A light cover on one side. Piece \<open>i < k\<close> is the pad of the \<open>i\<close>-th
   accepted ball, whose core is \<open>core i\<close>, and the last piece is the rest. The checks are:
-  \<^item> \<open>vol (core i) < (vol P + 7) div 8\<close>: the shell before the light one was not heavy (266);
-  \<^item> the light test itself (262);
-  \<^item> \<open>(vol P + 3) div 4 \<le> \<Sum> vol (core i)\<close>: the loop stops once a quarter is removed (311).
-  Disjointness holds because each ball skips the vertices already banned on its side (234).
-  An in-cover is returned reversed (line 314), which changes neither sums nor membership.
+  \<^item> \<open>vol (core i) < (vol P + 7) div 8\<close>: the shell before the light one was not heavy;
+  \<^item> the light test itself;
+  \<^item> \<open>(vol P + 3) div 4 \<le> \<Sum> vol (core i)\<close>: the loop stops once a quarter is removed.
+  Disjointness holds because each ball skips the vertices already banned on its side.
+  An in-cover is returned reversed, which changes neither sums nor membership.
 \<close>
 
 definition light_split :: "'v set \<Rightarrow> nat \<Rightarrow> 'v call list \<Rightarrow> bool" where
@@ -530,10 +528,10 @@ definition light_split :: "'v set \<Rightarrow> nat \<Rightarrow> 'v call list \
      \<and> (\<forall>c\<in>set cs. dpar c \<le> d))"
 
 text \<open>
-  A heavy cover (lines 322 to 337), from the out- and in-shells \<open>oc \<subseteq> op\<close> and \<open>ic \<subseteq> ip\<close>
-  returned by \<open>heavy_shell\<close>. The shell bounds are the check at line 282. The core bounds
-  hold because both sides were heavy within radius \<open>d/64\<close> (266) and \<open>heavy_shell\<close>'s core
-  contains that ball, computed without exclusions (275); this is the one condition here
+  A heavy cover, from the out- and in-shells \<open>oc \<subseteq> op\<close> and \<open>ic \<subseteq> ip\<close>
+  returned by \<open>heavy_shell\<close>. The shell test gives the shell bounds. The core bounds
+  hold because both sides were heavy within radius \<open>d/64\<close> and \<open>heavy_shell\<close>'s core
+  contains that ball, computed without exclusions; this is the one condition here
   that the refinement has to derive rather than read off a check.
 \<close>
 
@@ -547,8 +545,7 @@ definition heavy_split :: "'v set \<Rightarrow> nat \<Rightarrow> 'v call list \
      \<and> dpar c0 \<le> d \<and> dpar c1 \<le> d div 2 \<and> dpar c2 \<le> d)"
 
 text \<open>
-  A well-formed recursion. A call recurses only if \<open>2 \<le> d\<close> and \<open>P\<close> is non-empty
-  (line 458), and the root has \<open>d = 4n\<close> (line 514), so every \<open>d\<close> is at most \<open>4 \<cdot> card U\<close>.
+  A well-formed recursion. A call recurses only if \<open>2 \<le> d\<close> and \<open>P\<close> is non-empty, and the root has \<open>d = 4n\<close>, so every \<open>d\<close> is at most \<open>4 \<cdot> card U\<close>.
 \<close>
 
 inductive wf :: "'v call \<Rightarrow> bool" where
@@ -1318,8 +1315,8 @@ proof -
 qed
 
 text \<open>
-  The same bound with the code's own \<open>L\<close> (line 479) and round cap
-  \<open>B = 128 \<cdot> shell_count\<close> (lines 469 and 477), so \<open>R = B + 1\<close>. Writing
+  The same bound with the code's own \<open>L\<close> and round cap
+  \<open>B = 128 \<cdot> shell_count\<close>, so \<open>R = B + 1\<close>. Writing
   \<open>V = vol U = n + 2m\<close>, one round costs \<open>O(V \<cdot> lg\<^sup>2 V)\<close>.
 \<close>
 

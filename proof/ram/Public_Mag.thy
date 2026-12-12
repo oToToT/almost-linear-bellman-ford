@@ -230,12 +230,12 @@ subsection \<open>The core on the compact arcs\<close>
 context unbounded_compaction
 begin
 
-interpretation S: staged_sssp rN rst rto rid "tails C" "targets C" rW rraw edgeweight rT by (rule band_rows_staged)
+interpretation S: staged_sssp rN rst rto rid "tails C" "targets C" rW rraw edgeweight rT by (rule compact_rows(1))
 
 interpretation R: band_scaling_ram rN rst rto rid "tails C" "targets C" rW rraw edgeweight rT rr rr rkw "level_table rr (2 ^ rkw)"
     "btab_dp (Suc rvol)" rvol "weights C" "word_rows.masses rN rst" rvol "band_levels rvol" "band_bits rvol"
     S.H.G.saved "rH - S.H.G.saved" "bits rW + (rH - S.H.G.saved)"
-proof (intro band_scaling_ram.intro[OF band_rows_staged] nat_keys.intro band_scaling_ram_axioms.intro)
+proof (intro band_scaling_ram.intro[OF compact_rows(1)] nat_keys.intro band_scaling_ram_axioms.intro)
   show "0 < rr" by simp
   show "rkw \<le> rr * rr" using Suc_sqrt_power2_gt[of rkw] by (simp add: power2_eq_square)
   show "rN < 2 ^ rkw" by (rule less_two_power_bits)
@@ -607,17 +607,17 @@ text \<open>The word size: with \<open>U = mag A\<close>, every value \<open>rpu
   \<open>2\<^sup>6\<^sup>2 (n + |A| + U + 2)\<^sup>4\<close>.\<close>
 
 theorem rpublic_mag: "tmag (rpublic n A s) \<le> 2 ^ 62 * (n + length A + mag A + 2) ^ 4"
-proof (cases "word_input n A s")
+proof (cases "valid_unbounded_input n A s")
   case False
   then show ?thesis by (simp add: rpublic_def)
 next
   case valid: True
   let ?X = "n + length A + mag A + 2"
   let ?M = "2 ^ 62 * ?X ^ 4"
-  have ends: "\<And>x. x \<in> set A \<Longrightarrow> fst x < n \<and> fst (snd x) < n" using valid by (auto simp: word_input_def list_all_iff)
+  have ends: "\<And>x. x \<in> set A \<Longrightarrow> fst x < n \<and> fst (snd x) < n" using valid by (auto simp: valid_unbounded_input_def list_all_iff)
   have kf: "\<And>x. x \<in> set A \<Longrightarrow> fst x < n" using ends by blast
   interpret G: input_graph n "erase_weights A" s
-    by unfold_locales (use valid in \<open>auto simp: wf_graph_def word_input_def erased_edge list_all_iff in_int64_def int64_min_def int64_max_def\<close>)
+    by (rule erased_input_graph[OF valid])
   let ?adj = "bucket fst (\<lambda>(_, v, _). v) n A" and ?adjw = "bucket fst (\<lambda>(_, v, z). (v, z)) n A"
   have adj: "length ?adj = n" "\<And>u. u < n \<Longrightarrow> ?adj ! u = G.heads u"
     by (simp_all add: bucket_length bucket_nth[OF kf] dfs_data.heads_def erase_weights_def filter_map comp_def case_prod_unfold)
@@ -727,7 +727,7 @@ next
     then obtain j where j: "j < length ?ns" "?ns ! j = v" by blast
     show "?cid ! v < length ds" using cid[OF j(1)] j l by simp
   qed
-  have G1: "mag (word_input n A s) \<le> ?M" by simp
+  have G1: "mag (valid_unbounded_input n A s) \<le> ?M" by simp
   have G2: "tmag (tbucket fst (\<lambda>(_, v, _). v) n A) \<le> ?M" "tmag (tbucket fst (\<lambda>(_, v, z). (v, z)) n A) \<le> ?M"
     using B1 B2 XM by linarith+
   have G3: "tmag (tdfs ?adj n s) \<le> ?M" using DF(1) XM by linarith
@@ -746,9 +746,9 @@ text \<open>The RAM program meets the public contract of \<open>band_public\<clo
   and every value it writes has \<open>O(log (n + |A| + U))\<close> bits.\<close>
 
 corollary rpublic_word_ram:
-  "(\<exists>r. tval (rpublic n A s) = Some r) \<longleftrightarrow> word_input n A s"
-  "tval (rpublic n A s) = Some r \<Longrightarrow> word_result n A s r"
-  "word_input n A s \<Longrightarrow> real (ttime (rpublic n A s)) \<le> public_bound n (length A) (weight_bound A)"
+  "(\<exists>r. tval (rpublic n A s) = Some r) \<longleftrightarrow> valid_unbounded_input n A s"
+  "tval (rpublic n A s) = Some r \<Longrightarrow> correct_unbounded_shortest_paths n A s r"
+  "valid_unbounded_input n A s \<Longrightarrow> real (ttime (rpublic n A s)) \<le> public_bound n (length A) (weight_bound A)"
   "tmag (rpublic n A s) \<le> 2 ^ 62 * (n + length A + mag A + 2) ^ 4"
   using rpublic_correct[of n A s] rpublic_mag[of n A s] by blast+
 

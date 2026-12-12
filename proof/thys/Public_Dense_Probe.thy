@@ -11,7 +11,7 @@ theorem dense_probe_public:
   shows "dense_probe_prog n (length es) source es
     \<le> SPECT (emb (\<lambda>r. probe_return r = dense_attempt n es source \<and>
        (case probe_return r of None \<Rightarrow> dense_solve = solve
-        | Some ans \<Rightarrow> dense_solve = Some ans \<and> sssp_correct n es source ans))
+        | Some ans \<Rightarrow> dense_solve = Some ans \<and> correct_shortest_paths fits_signed_64_bits n es source ans))
        (lift_acost (dense_probe_cost n (length es))))"
 proof -
   interpret P: probe_arrays n es by unfold_locales (use wf size in auto)

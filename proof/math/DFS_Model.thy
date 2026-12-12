@@ -43,14 +43,14 @@ definition dfs where "dfs = while_option (\<lambda>s. fst s \<noteq> []) dfs_ste
 end
 
 locale input_graph = dfs_data +
-  assumes wf: "wf_graph n es" and valid: "source < n"
+  assumes wf: "valid_input_graph n es" and valid: "source < n"
 begin
 
 lemma head_iff: "v \<in> set (heads u) \<longleftrightarrow> (\<exists>w. (u,v,w) \<in> set es)"
   by (auto simp: heads_def image_iff split: prod.splits)
 
 lemma head_valid: "v \<in> set (heads u) \<Longrightarrow> v < n"
-  using wf unfolding head_iff wf_graph_def by fastforce
+  using wf unfolding head_iff valid_input_graph_def by fastforce
 
 lemma live_head: "reachable es x u \<Longrightarrow> v \<in> set (heads u) \<Longrightarrow> reachable es x v"
   unfolding reachable_def head_iff using walk_snoc_arc by blast
@@ -139,14 +139,14 @@ proof -
   have live: "\<And>v. v \<in> set seen \<Longrightarrow> reachable es source v" and src: "source \<in> set seen"
     and closed: "\<And>u v w. u \<in> set seen \<Longrightarrow> (u,v,w) \<in> set es \<Longrightarrow> v \<in> set seen"
     using I by (auto simp: dfs_inv_def subset_iff head_iff)
-  have ends: "v \<in> set seen" if "SSSP_Spec.walk es u p v" "u \<in> set seen" for u p v
+  have ends: "v \<in> set seen" if "is_arc_walk es u p v" "u \<in> set seen" for u p v
     using that
   proof (induction p arbitrary: u)
     case Nil then show ?case by simp
   next
     case (Cons e p)
     obtain a b w where e: "e = (a,b,w)" by (cases e)
-    have step: "(u,b,w) \<in> set es" "SSSP_Spec.walk es b p v" using Cons.prems(1) by (auto simp: e)
+    have step: "(u,b,w) \<in> set es" "is_arc_walk es b p v" using Cons.prems(1) by (auto simp: e)
     show ?case by (rule Cons.IH[OF step(2) closed[OF Cons.prems(2) step(1)]])
   qed
   show "set seen = {v. reachable es source v}" using live src ends unfolding reachable_def by blast

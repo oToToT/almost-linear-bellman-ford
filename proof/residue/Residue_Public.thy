@@ -14,14 +14,14 @@ theorem direct_residue_correct:
   assumes scan: "row_certificate G.H G.H input=(h,T)"
   shows "(\<exists>xs. direct_residue n st to raw=Some xs) \<longleftrightarrow> list_all (\<lambda>x. 0\<le>G.a*x+2) raw"
     "direct_residue n st to raw=Some xs \<Longrightarrow> length xs=n \<and> \<not>reachable_negative_cycle input 0 \<and>
-       (\<forall>v<n. is_distance input 0 v (xs!v))"
+       (\<forall>v<n. is_shortest_distance input 0 v (xs!v))"
 proof -
   let ?ok="list_all (\<lambda>x. 0\<le>G.a*x+2) raw"
   have saved: "h=G.saved" using row_certificate_exact(2)[OF order_refl scan] by (simp only: G.saved_def)
   have eq: "direct_residue n st to raw=(if ?ok then finish_heap (\<lambda>_.0) else None)"
     by (simp only: direct_residue_def Let_def scan prod.case saved executable_heap)
   have good: "\<exists>xs. finish_heap (\<lambda>_.0)=Some xs \<and> length xs=n \<and> \<not>reachable_negative_cycle input 0 \<and>
-     (\<forall>v<n. is_distance input 0 v (xs!v))" if ok: ?ok
+     (\<forall>v<n. is_shortest_distance input 0 v (xs!v))" if ok: ?ok
   proof (rule finish_heap_exact[where p="\<lambda>_.0"])
     fix u v z assume edge: "(u,v,z)\<in>set(map (residue_graph.tilt (\<lambda>_.0) G.a) input)"
     show "0\<le>z"
@@ -34,7 +34,7 @@ proof -
   qed blast
   show "(\<exists>xs. direct_residue n st to raw=Some xs) \<longleftrightarrow> ?ok" using good by (auto simp: eq)
   show "direct_residue n st to raw=Some xs \<Longrightarrow> length xs=n \<and> \<not>reachable_negative_cycle input 0 \<and>
-       (\<forall>v<n. is_distance input 0 v (xs!v))" using good by (auto simp: eq split: if_splits)
+       (\<forall>v<n. is_shortest_distance input 0 v (xs!v))" using good by (auto simp: eq split: if_splits)
 qed
 end
 
@@ -52,10 +52,10 @@ definition residue_solve where
 
 theorem residue_solve_correct:
   assumes fits: compact_fits
-  shows "\<exists>r. residue_solve=Some r \<and> sssp_correct n es source r"
+  shows "\<exists>r. residue_solve=Some r \<and> correct_shortest_paths fits_signed_64_bits n es source r"
 proof -
   have correct: "\<exists>ns A r. solve_compacted_with residue_core=Some(ns,r) \<and>
-    compact_graph n es source ns A \<and> sssp_correct (length ns) A 0 r"
+    compact_graph n es source ns A \<and> correct_shortest_paths fits_signed_64_bits (length ns) A 0 r"
   proof (rule solve_compacted_with_correct[OF fits])
     fix N st to ids rst rto rids ef et w ord
     assume g: "scaling_graph N st to ids rst rto rids ef et w ord"
@@ -67,11 +67,11 @@ proof -
       by (rule residue_execution.intro[OF g], rule residue_execution_axioms.intro, rule reach)
     have saved: "h=R.H.G.saved" using row_certificate_exact(2)[OF order_refl scan] by (simp only: R.H.G.saved_def)
     show "\<exists>r. residue_core N st to ids rst rto rids ef et w ord=Some r \<and>
-       sssp_correct N S.W 0 r"
+       correct_shortest_paths fits_signed_64_bits N S.W 0 r"
       by (simp only: residue_core_def Let_def scan prod.case saved R.solve_at_saved R.solve_correct)
   qed
   then obtain ns A r where run: "solve_compacted_with residue_core=Some(ns,r)"
-    and rep: "compact_graph n es source ns A" and ok: "sssp_correct (length ns) A 0 r" by blast
+    and rep: "compact_graph n es source ns A" and ok: "correct_shortest_paths fits_signed_64_bits (length ns) A 0 r" by blast
   interpret G: compact_graph n es source ns A by (rule rep)
   show ?thesis using G.restore_correct[OF ok] by (simp add: residue_solve_def run)
 qed
@@ -79,35 +79,35 @@ end
 
 definition residue_sssp where
   "residue_sssp n es src = (if src<n \<and> Suc(length es)<2^62 \<and>
-     list_all (\<lambda>(u,v,w). u<n \<and> v<n \<and> in_int64 w) es
+     list_all (\<lambda>(u,v,w). u<n \<and> v<n \<and> fits_signed_64_bits w) es
     then input_graph.residue_solve n es src else None)"
 
 theorem residue_sssp_correct:
-  "(\<exists>r. residue_sssp n es src=Some r) \<longleftrightarrow> wf_graph n es \<and> src<n \<and> Suc(length es)<2^62"
-  "residue_sssp n es src=Some r \<Longrightarrow> sssp_correct n es src r"
+  "(\<exists>r. residue_sssp n es src=Some r) \<longleftrightarrow> valid_input_graph n es \<and> src<n \<and> Suc(length es)<2^62"
+  "residue_sssp n es src=Some r \<Longrightarrow> correct_shortest_paths fits_signed_64_bits n es src r"
 proof -
-  have check: "list_all (\<lambda>(u,v,w). u<n \<and> v<n \<and> in_int64 w) es = wf_graph n es"
-    by (simp add: list_all_iff wf_graph_def)
-  have valid: "\<exists>r. input_graph.residue_solve n es src=Some r \<and> sssp_correct n es src r"
-     if "wf_graph n es" "src<n" "Suc(length es)<2^62"
+  have check: "list_all (\<lambda>(u,v,w). u<n \<and> v<n \<and> fits_signed_64_bits w) es = valid_input_graph n es"
+    by (simp add: list_all_iff valid_input_graph_def)
+  have valid: "\<exists>r. input_graph.residue_solve n es src=Some r \<and> correct_shortest_paths fits_signed_64_bits n es src r"
+     if "valid_input_graph n es" "src<n" "Suc(length es)<2^62"
   proof -
     interpret G: input_graph n es src by unfold_locales (fact that)+
     show ?thesis by (rule G.residue_solve_correct[OF G.input_fits[OF that(3)]])
   qed
-  have eq: "residue_sssp n es src = (if src<n \<and> Suc(length es)<2^62 \<and> wf_graph n es
+  have eq: "residue_sssp n es src = (if src<n \<and> Suc(length es)<2^62 \<and> valid_input_graph n es
       then input_graph.residue_solve n es src else None)"
     by (simp only: residue_sssp_def check)
-  let ?ok = "src<n \<and> Suc(length es)<2^62 \<and> wf_graph n es"
-  have answer: "\<exists>r. residue_sssp n es src=Some r \<and> sssp_correct n es src r" if ok: ?ok
+  let ?ok = "src<n \<and> Suc(length es)<2^62 \<and> valid_input_graph n es"
+  have answer: "\<exists>r. residue_sssp n es src=Some r \<and> correct_shortest_paths fits_signed_64_bits n es src r" if ok: ?ok
   proof -
-    from ok have a: "wf_graph n es" "src<n" "Suc(length es)<2^62" by blast+
+    from ok have a: "valid_input_graph n es" "src<n" "Suc(length es)<2^62" by blast+
     show ?thesis using valid[OF a] by (simp only: eq if_P[OF ok])
   qed
   have fail: "residue_sssp n es src=None" if "\<not>?ok"
     by (simp only: eq if_not_P[OF that])
-  show "(\<exists>r. residue_sssp n es src=Some r) \<longleftrightarrow> wf_graph n es \<and> src<n \<and> Suc(length es)<2^62"
+  show "(\<exists>r. residue_sssp n es src=Some r) \<longleftrightarrow> valid_input_graph n es \<and> src<n \<and> Suc(length es)<2^62"
     using answer fail by (cases ?ok; fastforce)
-  show "residue_sssp n es src=Some r \<Longrightarrow> sssp_correct n es src r"
+  show "residue_sssp n es src=Some r \<Longrightarrow> correct_shortest_paths fits_signed_64_bits n es src r"
     using answer fail by (cases ?ok; fastforce)
 qed
 

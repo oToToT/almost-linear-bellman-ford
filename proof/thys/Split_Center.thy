@@ -303,13 +303,11 @@ proof -
         apply (refine_vcg \<open>-\<close>)
         subgoal
           apply (rule emb'_leI)
-          subgoal using post by (intro exI[of _ ls] exI[of _ ms] exI[of _ t] exI[of _ pv'] exI[of _ q]
-              exI[of _ code1] exI[of _ cn] exI[of _ pn]) simp
+          subgoal by (intro exI conjI, rule post(1), rule post(2), simp)
           by (simp, credits_bound, simp)
         apply (rule gwp_use_spec[OF center_finish_correct[OF bb]])
         apply (rule emb'_leI)
-        subgoal using post by (intro exI[of _ ls] exI[of _ ms] exI[of _ t] exI[of _ pv'] exI[of _ q]
-            exI[of _ code1] exI[of _ cn] exI[of _ pn]) (simp add: Let_def)
+        subgoal by (intro exI conjI, rule post(1), rule post(2), simp)
         by (simp add: Let_def center_epoch_def, credits_bound, simp)
     qed
     done
@@ -637,7 +635,7 @@ sepref_def center_trials_impl is "uncurry20 center_trials"
     *\<^sub>a light_kbuf\<^sup>d *\<^sub>a light_vbuf\<^sup>d *\<^sub>a vid_assn\<^sup>k
     \<rightarrow>\<^sub>a vid_assn \<times>\<^sub>a light_kbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a vid_assn \<times>\<^sub>a light_vbuf \<times>\<^sub>a vid_assn \<times>\<^sub>a vid_assn"
   unfolding center_trials_def center_cond_def center_step_def center_side1_def center_finish_def
-  apply (annot_snat_const "TYPE(64)") by sepref
+  apply (annot_snat_const "TYPE(64)") by sepref_solver
 
 lemmas (in split_call) center_trials_llvm =
   llvm_costed_refinement[OF center_trials_impl.refine[to_hnr, unfolded APP_def]]

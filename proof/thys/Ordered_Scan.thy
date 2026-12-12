@@ -4,7 +4,7 @@ theory Ordered_Scan
 begin
 
 text \<open>
-  \<open>Graph::ordered_distances\<close> in \<open>src/almost_linear.cpp\<close> (lines 141--162), refining
+  \<open>Graph::ordered_distances\<close> in \<open>src/mikan.cpp\<close>, refining
   \<open>Scan_Model.scan_run\<close>. Labels are 128-bit; the C++ uses 256-bit \<open>Wide\<close> values.
 \<close>
 

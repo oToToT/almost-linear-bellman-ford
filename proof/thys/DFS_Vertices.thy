@@ -43,7 +43,7 @@ lemma (in input_graph) directory_contains:
   assumes "reachable es source v"
   shows "v \<in> set (vertex_directory es source)"
 proof -
-  obtain p where path: "SSSP_Spec.walk es source p v" using assms unfolding reachable_def by blast
+  obtain p where path: "is_arc_walk es source p v" using assms unfolding reachable_def by blast
   show ?thesis
   proof (cases p rule: rev_cases)
     case Nil with path show ?thesis by (simp)

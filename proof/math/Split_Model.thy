@@ -3,8 +3,8 @@ theory Split_Model
 begin
 
 text \<open>
-  \<open>split\<close> of \<open>src/almost_linear.cpp\<close> (lines 286--341), step for step. The banned marks of one
-  call are sets here; the implementation keeps them as epoch arrays. The search labels and
+  The baseline split in \<open>src/mikan.cpp\<close>. The banned marks of one
+  call are sets here. The implementation keeps them as epoch arrays. The search labels and
   \<open>seen\<close> marks are threaded through as in the C++, so that the program refines this function.
   The budget loop gets fuel \<open>bits T + 2\<close>, which the proof shows is never exhausted.
 \<close>
@@ -23,7 +23,7 @@ definition sto :: "nat \<Rightarrow> nat list" where "sto s = (if s = 0 then to0
 definition seid :: "nat \<Rightarrow> nat list" where "seid s = (if s = 0 then eid0 else eid1)"
 
 text \<open>
-  \<open>renew\<close> (line 188): a fresh epoch, clearing the marks only when the counter is exhausted. The
+  \<open>renew\<close>: a fresh epoch, clearing the marks only when the counter is exhausted. The
   counter stops below \<open>2^63\<close> so that it fits a signed 64-bit word.
 \<close>
 
@@ -223,8 +223,8 @@ proof -
     by unfold_locales (use side_csr c cap in auto)
   have d0: "B.\<delta> c = enat 0"
   proof -
-    have "B.\<delta> c \<le> enat (nat (weight []))" by (rule B.\<delta>_le) simp
-    then show ?thesis by (simp add: weight_def zero_enat_def[symmetric])
+    have "B.\<delta> c \<le> enat (nat (walk_weight []))" by (rule B.\<delta>_le) simp
+    then show ?thesis by (simp add: walk_weight_def zero_enat_def[symmetric])
   qed
   note pp = post[unfolded B.ball_post_def]
   have iK: "\<forall>K. inc = Some K \<longrightarrow> int 0 < K" using inc by (auto simp: inc_le_def)
@@ -392,7 +392,7 @@ proof -
   interpret B: bsearch N "sst s" "sto s" "seid s" cst ok mass c cap 0
     by unfold_locales (use side_csr c cap in auto)
   have e: "B.\<delta> x = enat (nat k)" "x < N" using post[unfolded B.ball_post_def] kx by auto
-  then obtain p where p: "walk B.A c p x" using B.\<delta>_attained by blast
+  then obtain p where p: "is_arc_walk B.A c p x" using B.\<delta>_attained by blast
   show "x = c \<or> ok x"
   proof (cases p)
     case Nil then show ?thesis using p by simp
@@ -434,8 +434,8 @@ proof -
   have sorted: "sorted (map fst pts)" "distinct (map snd pts)" using pp by simp_all
   have d0: "B.\<delta> c = enat 0"
   proof -
-    have "B.\<delta> c \<le> enat (nat (weight []))" by (rule B.\<delta>_le) simp
-    then show ?thesis by (simp add: weight_def zero_enat_def[symmetric])
+    have "B.\<delta> c \<le> enat (nat (walk_weight []))" by (rule B.\<delta>_le) simp
+    then show ?thesis by (simp add: walk_weight_def zero_enat_def[symmetric])
   qed
   have compl: "\<forall>x<N. \<forall>d'. B.\<delta> x = enat d' \<longrightarrow> int d' \<le> int (d div 64) \<longrightarrow> (\<forall>K. inc = Some K \<longrightarrow> int d' < K)
       \<longrightarrow> x \<in> snd ` set pts" using pp by (elim conjE) assumption

@@ -55,28 +55,28 @@ qed
 text \<open>Projection of a copy walk.\<close>
 
 lemma project:
-  "SSSP_Spec.walk (dial.carcs K down) s p i \<Longrightarrow> s < K
+  "is_arc_walk (dial.carcs K down) s p i \<Longrightarrow> s < K
    \<Longrightarrow> \<exists>X. Correctness.walk E X \<and> set X \<subseteq> P \<and> hd X = vx s \<and> last X = vx i
-          \<and> cost cw X = weight p - off ! s + off ! i"
+          \<and> cost cw X = walk_weight p - off ! s + off ! i"
 proof (induction p arbitrary: i rule: rev_induct)
   case Nil
   then have "i = s" by simp
-  then show ?case using vx_P[OF Nil.prems(2)] by (intro exI[of _ "[vx s]"]) (simp add: weight_def)
+  then show ?case using vx_P[OF Nil.prems(2)] by (intro exI[of _ "[vx s]"]) (simp add: walk_weight_def)
 next
   case (snoc q p)
   obtain a b l where q: "q = (a, b, l)" by (cases q)
-  have w: "SSSP_Spec.walk (dial.carcs K down) s p a" "(a, b, l) \<in> set (dial.carcs K down)" "b = i"
+  have w: "is_arc_walk (dial.carcs K down) s p a" "(a, b, l) \<in> set (dial.carcs K down)" "b = i"
     using snoc.prems(1) unfolding q walk_snoc_iff by auto
   have a: "a < K" "(b, l) \<in> set (down ! a)" using w(2) carcs_mem by auto
   note av = arc_vertex[OF a]
   obtain X where X: "Correctness.walk E X" "set X \<subseteq> P" "hd X = vx s" "last X = vx a"
-    "cost cw X = weight p - off ! s + off ! a" using snoc.IH[OF w(1) snoc.prems(2)] by blast
+    "cost cw X = walk_weight p - off ! s + off ! a" using snoc.IH[OF w(1) snoc.prems(2)] by blast
   have ne: "X \<noteq> []" using X(1) by (simp add: Correctness.walk_def)
   have "Correctness.walk E (X @ [vx b])" using X(1,4) av(2) ne by (simp add: walk_snoc)
   moreover have "set (X @ [vx b]) \<subseteq> P" using X(2) vx_P[OF av(1)] by simp
   moreover have "hd (X @ [vx b]) = vx s" "last (X @ [vx b]) = vx i" using X(3) ne w(3) by simp_all
-  moreover have "cost cw (X @ [vx b]) = weight (p @ [q]) - off ! s + off ! i"
-    using cost_snoc[OF ne, of cw "vx b"] X(4,5) av(3) w(3) by (simp add: q weight_def)
+  moreover have "cost cw (X @ [vx b]) = walk_weight (p @ [q]) - off ! s + off ! i"
+    using cost_snoc[OF ne, of cw "vx b"] X(4,5) av(3) w(3) by (simp add: q walk_weight_def)
   ultimately show ?case by blast
 qed
 
@@ -121,10 +121,10 @@ text \<open>Lifting a segment walk, starting from the copy of the largest colour
 lemma lift:
   "Correctness.walk E (x # rest) \<Longrightarrow> set (x # rest) \<subseteq> P \<Longrightarrow> seg_from cs' g (x # rest)
    \<Longrightarrow> gmax cs' g x = Some j \<Longrightarrow> t0 < K \<Longrightarrow> col ! t0 = j \<Longrightarrow> vx t0 = x
-   \<Longrightarrow> \<exists>p t. SSSP_Spec.walk (dial.carcs K down) t0 p t \<and> t < K \<and> vx t = last (x # rest)
-         \<and> weight p = cost cw (x # rest) + off ! t0 - off ! t"
+   \<Longrightarrow> \<exists>p t. is_arc_walk (dial.carcs K down) t0 p t \<and> t < K \<and> vx t = last (x # rest)
+         \<and> walk_weight p = cost cw (x # rest) + off ! t0 - off ! t"
 proof (induction rest arbitrary: x g j t0)
-  case Nil then show ?case by (intro exI[of _ "[]"] exI[of _ t0]) (simp add: weight_def)
+  case Nil then show ?case by (intro exI[of _ "[]"] exI[of _ t0]) (simp add: walk_weight_def)
 next
   case (Cons y rest)
   have xy: "(x, y) \<in> E" "Correctness.walk E (y # rest)" using Cons.prems(1) by simp_all
@@ -145,12 +145,12 @@ next
     using er t1(1) e(2) Cons.prems(6) by (force simp: arcs_of_def)
   then have arc: "(t0, t1, cw x y + off ! t0 - off ! t1) \<in> set (dial.carcs K down)"
     using carcs_mem down_nth[OF Cons.prems(5)] Cons.prems(5) cw by simp
-  obtain p t where pt: "SSSP_Spec.walk (dial.carcs K down) t1 p t" "t < K" "vx t = last (y # rest)"
-    "weight p = cost cw (y # rest) + off ! t1 - off ! t"
+  obtain p t where pt: "is_arc_walk (dial.carcs K down) t1 p t" "t < K" "vx t = last (y # rest)"
+    "walk_weight p = cost cw (y # rest) + off ! t1 - off ! t"
     using Cons.IH[OF xy(2) P2(1) _ j1(1) t1(2) t1(3) t1(4)] sg by blast
-  have "SSSP_Spec.walk (dial.carcs K down) t0 ((t0, t1, cw x y + off ! t0 - off ! t1) # p) t"
+  have "is_arc_walk (dial.carcs K down) t0 ((t0, t1, cw x y + off ! t0 - off ! t1) # p) t"
     using arc pt(1) by simp
-  moreover have "weight ((t0, t1, cw x y + off ! t0 - off ! t1) # p) = cost cw (x # y # rest) + off ! t0 - off ! t"
+  moreover have "walk_weight ((t0, t1, cw x y + off ! t0 - off ! t1) # p) = cost cw (x # y # rest) + off ! t0 - off ! t"
     using pt(4) by (simp add: weight_Cons)
   ultimately show ?case using pt(2,3) by (intro exI[of _ "(t0, t1, cw x y + off ! t0 - off ! t1) # p"] exI[of _ t]) simp
 qed
@@ -160,8 +160,8 @@ theorem closure_valid:
   shows "closure_ok E cw P cs' (lf ls) (lf (closure ls))"
 proof -
   obtain key where c: "length key = K"
-    "\<And>i. i < K \<Longrightarrow> \<exists>s p. s < K \<and> SSSP_Spec.walk (dial.carcs K down) s p i \<and> key ! i = key0_of ls ! s + weight p"
-    "\<And>i s p. i < K \<Longrightarrow> s < K \<Longrightarrow> SSSP_Spec.walk (dial.carcs K down) s p i \<Longrightarrow> key ! i \<le> key0_of ls ! s + weight p"
+    "\<And>i. i < K \<Longrightarrow> \<exists>s p. s < K \<and> is_arc_walk (dial.carcs K down) s p i \<and> key ! i = key0_of ls ! s + walk_weight p"
+    "\<And>i s p. i < K \<Longrightarrow> s < K \<Longrightarrow> is_arc_walk (dial.carcs K down) s p i \<Longrightarrow> key ! i \<le> key0_of ls ! s + walk_weight p"
     "length (closure ls) = n"
     "\<And>u. u < n \<Longrightarrow> closure ls ! u \<le> ls ! u"
     "\<And>u i. u < n \<Longrightarrow> i < K \<Longrightarrow> orig ! i = u \<Longrightarrow> closure ls ! u \<le> key ! i + off ! i"
@@ -179,10 +179,10 @@ proof -
     have xP: "x \<in> P" using X xr by simp
     obtain t0 where t0: "target (index ! x) (length cs' - 1) = Some t0" "t0 < K" "col ! t0 = j" "vx t0 = x"
       using target_gmax[OF xP j] by blast
-    obtain p t where pt: "SSSP_Spec.walk (dial.carcs K down) t0 p t" "t < K" "vx t = last X"
-      "weight p = cost cw X + off ! t0 - off ! t"
+    obtain p t where pt: "is_arc_walk (dial.carcs K down) t0 p t" "t < K" "vx t = last X"
+      "walk_weight p = cost cw X + off ! t0 - off ! t"
       using lift[of x rest "length cs' - 1" j t0] X xr sg j t0(2-4) by auto
-    have kt: "key ! t \<le> key0_of ls ! t0 + weight p" by (rule c(3)[OF pt(2) t0(2) pt(1)])
+    have kt: "key ! t \<le> key0_of ls ! t0 + walk_weight p" by (rule c(3)[OF pt(2) t0(2) pt(1)])
     have ot: "orig ! t < n" "orig ! t = index ! (last X)" using copy_vertex[OF pt(2)] vx_P[OF pt(2)] pt(3) by auto
     have "closure ls ! (orig ! t) \<le> key ! t + off ! t" by (rule c(6)[OF ot(1) pt(2) refl])
     moreover have "orig ! t0 = index ! x" using vx_P[OF t0(2)] t0(4) by simp
@@ -198,10 +198,10 @@ proof -
       case False
       then obtain i where i: "i < K" "orig ! i = index ! v" "closure ls ! (index ! v) = key ! i + off ! i"
         using c(7)[OF u(1)] by blast
-      obtain s p where sp: "s < K" "SSSP_Spec.walk (dial.carcs K down) s p i" "key ! i = key0_of ls ! s + weight p"
+      obtain s p where sp: "s < K" "is_arc_walk (dial.carcs K down) s p i" "key ! i = key0_of ls ! s + walk_weight p"
         using c(2)[OF i(1)] by blast
       obtain X where X: "Correctness.walk E X" "set X \<subseteq> P" "hd X = vx s" "last X = vx i"
-        "cost cw X = weight p - off ! s + off ! i" using project[OF sp(2,1)] by blast
+        "cost cw X = walk_weight p - off ! s + off ! i" using project[OF sp(2,1)] by blast
       have vi: "vx i = v" using i(2) u(2) by (simp add: vx_def)
       have "lf ls (hd X) = ls ! (orig ! s)" using X(3) vx_P[OF sp(1)] by (simp add: lf_def)
       then have "lf ls (hd X) + cost cw X = lf (closure ls) v"

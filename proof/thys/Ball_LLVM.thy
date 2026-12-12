@@ -31,7 +31,7 @@ sepref_def ball_settle_impl is "uncurry12 ball_arrays.bsettle_prog"
   apply (annot_snat_const "TYPE(64)")
   apply (annot_sint_const "TYPE(64)")
 
-  by sepref
+  by sepref_solver
 
 sepref_register ball_arrays.bsettle_prog
 lemma ball_guard:
@@ -56,7 +56,7 @@ sepref_def ball_impl is "uncurry14 ball_arrays.ball_prog"
   unfolding ball_arrays.ball_prog_def ball_arrays.bloop_prog_def ball_guard ball_arrays.bbody_def
   apply (annot_snat_const "TYPE(64)")
   apply (annot_sint_const "TYPE(64)")
-  by sepref
+  by sepref_solver
 
 declare ball_push_impl_def [llvm_inline] ball_pop_impl_def [llvm_inline] ball_settle_impl_def [llvm_inline]
 

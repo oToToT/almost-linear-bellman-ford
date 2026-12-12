@@ -301,7 +301,7 @@ proof -
   have "length (heads v) = length (filter (\<lambda>e. fst e = v) es)" for v
     by (simp add: heads_def case_prod_unfold)
   then have "(\<Sum>v<n. length (heads v)) = (\<Sum>v<n. length (filter (\<lambda>e. fst e = v) es))" by simp
-  also have "\<dots> = length es" using wf by (intro bucket_count) (auto simp: wf_graph_def)
+  also have "\<dots> = length es" using wf by (intro bucket_count) (auto simp: valid_input_graph_def)
   finally show ?thesis .
 qed
 
@@ -614,7 +614,7 @@ lemma weighted_records_ram:
   shows "fst (compact_fold n ns cid adjw) = weighted_records A ns"
 proof -
   have ends: "u < n \<and> v < n" if "(u, v, z) \<in> set A" for u v z
-    using wf that unfolding wf_graph_def by (force simp: erased_edge)
+    using wf that unfolding valid_input_graph_def by (force simp: erased_edge)
   have hd: "fst p < n" if i: "i < length ns" and p: "p \<in> set (adjw ! (ns ! i))" for i p
   proof -
     have u: "ns ! i < n" using rng i by simp
@@ -871,7 +871,7 @@ qed
 
 subsection \<open>Undoing the renaming, and the bit table\<close>
 
-definition rrestore :: "nat \<Rightarrow> bool list \<Rightarrow> nat list \<Rightarrow> result \<Rightarrow> result" where
+definition rrestore :: "nat \<Rightarrow> bool list \<Rightarrow> nat list \<Rightarrow> shortest_path_result \<Rightarrow> shortest_path_result" where
   "rrestore n mk cid r = (case r of Distances ds \<Rightarrow> Distances (map (\<lambda>v. if mk ! v then ds ! (cid ! v) else None) [0..<n]) | x \<Rightarrow> x)"
 
 lemma rrestore:

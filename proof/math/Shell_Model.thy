@@ -3,7 +3,7 @@ theory Shell_Model
 begin
 
 text \<open>
-  The shell searches of \<open>src/almost_linear.cpp\<close> (lines 253--285) on the sorted points of a ball.
+  The shell searches of \<open>src/mikan.cpp\<close> on the sorted points of a ball.
   \<open>light_shell\<close> tries the radii \<open>r j = \<lfloor>d j / 64S\<rfloor>\<close> for \<open>j = 0..S\<close>; it stops when the ball is
   incomplete at \<open>r j\<close>, when the shell \<open>(r (j-1), r j]\<close> adds little mass (light), or when the
   ball holds an eighth of the total (heavy). The growth bound says that one of these happens:

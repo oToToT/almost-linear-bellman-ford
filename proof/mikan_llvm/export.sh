@@ -16,7 +16,7 @@ trap 'rm -f -- "$scratch"' EXIT
 cd -- "$root"
 MIKAN_LLVM_OUTPUT=$scratch proof/isabelle.sh process \
     -d .tools/afp-2022/thys -d proof/third_party/isabelle_llvm_time/thys -d proof \
-    -l Mikan_MIKAN_LLVM -o threads=2 -o parallel_proofs=0 -T proof/mikan_llvm/Mikan_Export
+    -l Mikan_LLVM -o threads=2 -o parallel_proofs=0 -T proof/mikan_llvm/Mikan_Export
 test -s "$scratch"
 mv -- "$scratch" "$out"
 printf 'Exported %s\n' "$out"

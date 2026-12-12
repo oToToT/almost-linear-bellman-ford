@@ -7,7 +7,7 @@ type_synonym probe_labels = "int option list"
 
 definition probe_relax :: "arc \<Rightarrow> probe_labels \<Rightarrow> (probe_labels \<times> bool) option" where
   "probe_relax e ds = (case e of (u,v,w) \<Rightarrow> (case ds ! u of None \<Rightarrow> Some (ds,False)
-   | Some d \<Rightarrow> let z = d+w in if \<not> in_int64 z then None
+   | Some d \<Rightarrow> let z = d+w in if \<not> fits_signed_64_bits z then None
       else if (case ds ! v of None \<Rightarrow> True | Some old \<Rightarrow> z < old)
            then Some (ds[v := Some z],True) else Some (ds,False)))"
 

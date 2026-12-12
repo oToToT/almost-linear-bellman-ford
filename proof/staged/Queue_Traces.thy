@@ -17,19 +17,19 @@ abbreviation "qinit \<equiv> ((replicate N (0::int))[s:=0],(replicate N (0::nat)
 definition points where "points = fst (snd (snd (snd (the (Q.queue_search qinit)))))"
 
 lemma arc_walk_in_ball:
-  assumes w: "SSSP_Spec.walk Q.A x p y" and x: "x\<in>U"
-  shows "y\<in>oriented_ball E c U x outward (nat(weight p))"
+  assumes w: "is_arc_walk Q.A x p y" and x: "x\<in>U"
+  shows "y\<in>oriented_ball E c U x outward (nat(walk_weight p))"
   using w x
 proof (induction p arbitrary: x)
   case Nil then show ?case using ball_contains_center[where E=E and c=c] by simp
 next
   case (Cons a p)
   obtain u v k where a: "a=(u,v,k)" by (cases a)
-  have uv: "u=x" "(u,v,k)\<in>set Q.A" "SSSP_Spec.walk Q.A v p y" using Cons.prems by (auto simp: a)
+  have uv: "u=x" "(u,v,k)\<in>set Q.A" "is_arc_walk Q.A v p y" using Cons.prems by (auto simp: a)
   note arc=arcs[OF Cons.prems(2), of v k]
   have v: "v\<in>U" and k: "k=int(nat(if outward then c x v else c v x))" using arc uv by auto
-  have tail: "y\<in>oriented_ball E c U v outward (nat(weight p))" using Cons.IH[OF uv(3) v] .
-  have wt: "nat(weight (a#p))=nat k+nat(weight p)" using k Q.A_walk_nonneg[OF uv(3)] by (simp add: a weight_Cons nat_add_distrib)
+  have tail: "y\<in>oriented_ball E c U v outward (nat(walk_weight p))" using Cons.IH[OF uv(3) v] .
+  have wt: "nat(walk_weight (a#p))=nat k+nat(walk_weight p)" using k Q.A_walk_nonneg[OF uv(3)] by (simp add: a weight_Cons nat_add_distrib)
   interpret V: directed_balls "walk_radius E c U" by (rule walk_radius_directed)
   have edge: "walk_radius E c U i (nat(c i j)) j" if "i\<in>U" "j\<in>U" "(i,j)\<in>E" for i j
     unfolding walk_radius_def by (intro exI[of _ "[i,j]"]) (use that in auto)
@@ -41,23 +41,23 @@ next
   next
     case False
     have step: "walk_radius E c U v (nat k) x" using edge[OF v Cons.prems(2)] uv arc k False by auto
-    have yr: "walk_radius E c U y (nat(weight p)) v" using tail by (simp add: oriented_ball_def False)
-    have reach: "walk_radius E c U y (nat(weight p)+nat k) x" by (rule V.compose[OF yr step])
+    have yr: "walk_radius E c U y (nat(walk_weight p)) v" using tail by (simp add: oriented_ball_def False)
+    have reach: "walk_radius E c U y (nat(walk_weight p)+nat k) x" by (rule V.compose[OF yr step])
     show ?thesis using tail reach by (auto simp: wt oriented_ball_def False add.commute)
   qed
 qed
 
 lemma ball_has_arc_walk:
   assumes walk: "Correctness.walk E R" and inU: "set R\<subseteq>U"
-  shows "\<exists>p. (if outward then SSSP_Spec.walk Q.A (hd R) p (last R)
-           else SSSP_Spec.walk Q.A (last R) p (hd R)) \<and> weight p=int(posc c R)"
+  shows "\<exists>p. (if outward then is_arc_walk Q.A (hd R) p (last R)
+           else is_arc_walk Q.A (last R) p (hd R)) \<and> walk_weight p=int(posc c R)"
   using walk inU
 proof (induction R rule: induct_list012)
-  case (2 x) then show ?case by (intro exI[of _ "[]"]) (simp add: weight_def)
+  case (2 x) then show ?case by (intro exI[of _ "[]"]) (simp add: walk_weight_def)
 next
   case (3 x y ys)
-  obtain p where p: "(if outward then SSSP_Spec.walk Q.A y p (last(y#ys)) else SSSP_Spec.walk Q.A (last(y#ys)) p y)"
-    "weight p=int(posc c (y#ys))" using 3 by (auto simp only: walk_simps list.sel set_ConsD; force)
+  obtain p where p: "(if outward then is_arc_walk Q.A y p (last(y#ys)) else is_arc_walk Q.A (last(y#ys)) p y)"
+    "walk_weight p=int(posc c (y#ys))" using 3 by (auto simp only: walk_simps list.sel set_ConsD; force)
   let ?k="int(nat(c x y))"
   have u: "x\<in>U" "y\<in>U" and e: "(x,y)\<in>E" using "3.prems" by auto
   have last: "last(x#y#ys)=last(y#ys)" by simp
@@ -69,7 +69,7 @@ next
   next
     case False
     have arc: "(y,x,?k)\<in>set Q.A" using arcs[OF u(2), of x ?k] False e u by simp
-    show ?thesis by (intro exI[of _ "p@[(y,x,?k)]"]) (use p False arc in \<open>simp add: walk_snoc_iff weight_snoc weight_def last add.commute\<close>)
+    show ?thesis by (intro exI[of _ "p@[(y,x,?k)]"]) (use p False arc in \<open>simp add: walk_snoc_iff weight_snoc walk_weight_def last add.commute\<close>)
   qed
 qed simp
 
@@ -83,7 +83,7 @@ proof (rule set_eqI)
     then obtain R where R: "Correctness.walk E R" "set R\<subseteq>U" "posc c R\<le>r"
       "if outward then hd R=s \<and> last R=y else hd R=y \<and> last R=s"
       by (auto simp: oriented_ball_def walk_radius_def split: if_splits)
-    obtain p where p: "SSSP_Spec.walk Q.A s p y" "weight p=int(posc c R)"
+    obtain p where p: "is_arc_walk Q.A s p y" "walk_weight p=int(posc c R)"
       using ball_has_arc_walk[OF R(1,2)] R(4) by (cases outward) auto
     have "Q.\<delta> y\<le>enat(posc c R)" using Q.\<delta>_le[OF p(1)] p(2) by simp
     also have "\<dots>\<le>enat r" using R(3) by simp
@@ -91,7 +91,7 @@ proof (rule set_eqI)
   next
     assume y: "y\<in>{y\<in>U. Q.\<delta> y\<le>enat r}"
     then obtain k where k: "Q.\<delta> y=enat k" "k\<le>r" by (cases "Q.\<delta> y") auto
-    obtain p where p: "SSSP_Spec.walk Q.A s p y" "nat(weight p)=k" using Q.\<delta>_attained[OF k(1)] by blast
+    obtain p where p: "is_arc_walk Q.A s p y" "nat(walk_weight p)=k" using Q.\<delta>_attained[OF k(1)] by blast
     show "y\<in>oriented_ball E c U s outward r" using arc_walk_in_ball[OF p(1) source] p(2) k(2) radius_mono unfolding oriented_ball_def by auto
   qed
 qed

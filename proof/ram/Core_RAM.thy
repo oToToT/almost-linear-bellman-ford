@@ -12,7 +12,7 @@ text \<open>
 context band_scaling_ram
 begin
 
-definition rcore :: "int list \<Rightarrow> result tick" where
+definition rcore :: "int list \<Rightarrow> shortest_path_result tick" where
   rcore_flat: "rcore Tl = do {
      qo \<leftarrow> rresult;
      (case qo of None \<Rightarrow> tret Negative_Cycle
@@ -70,7 +70,7 @@ proof -
   proof (cases "fst ?run")
     case None
     have "tval rresult = None" using RR(1) None by simp
-    then show ?thesis using None by (simp add: rcore_def band_answer_def)
+    then show ?thesis using None by (simp add: rcore_def band_answer_def solve_with_correction_def)
   next
     case (Some p)
     have nz: "0\<le>z" if edge: "(u,v,z)\<in>set(map (residue_graph.tilt p H.G.a) H.input)" for u v z
@@ -98,7 +98,7 @@ proof -
       show ?thesis using Tl npos by (simp add: R.decode_def)
     qed
     have val: "Some (tval (rcore Tl)) = band_answer"
-      using q fh dec Some by (simp add: rcore_def band_answer_def aE[symmetric] gE[symmetric])
+      using q fh dec Some by (simp add: rcore_def band_answer_def solve_with_correction_def aE[symmetric] gE[symmetric])
     have "ttime (rcore Tl) = ttime rresult + (1 + 1 + (2 * length raw + 1) +
         ttime (tdrun N (st True) (to True) H.scaled (H.price p)) + (20 * N + 1))"
       using q by (simp add: rcore_def aE[symmetric])

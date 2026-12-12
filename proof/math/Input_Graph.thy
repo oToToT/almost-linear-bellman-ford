@@ -56,7 +56,7 @@ proof -
     using live_head[of source "ns ! i" v] nth_mem[OF that(1)] live that(2) by blast
   show ?thesis
   proof unfold_locales
-    show "wf_graph n es" "source < n" by (rule wf, rule valid)
+    show "valid_input_graph n es" "source < n" by (rule wf, rule valid)
     show "distinct ns" "ns \<noteq> []" "ns ! 0 = source" by (rule distinct, rule nz(1), rule nz(2))
     show "\<And>i. i < length ns \<Longrightarrow> reachable es source (ns ! i)" using live nth_mem by blast
     show "i < length ns \<and> j < length ns \<and> (ns ! i, ns ! j,w) \<in> set es"

@@ -70,7 +70,7 @@ text \<open>Return the label vector produced by the same stale-entry heap loop
 theorem finish_heap_exact:
   assumes feasible: "\<And>u v z. (u,v,z)\<in>set(map (residue_graph.tilt p G.a) input) \<Longrightarrow> 0\<le>z"
   obtains xs where "finish_heap p=Some xs" "length xs=n" "\<not>reachable_negative_cycle input 0"
-    "\<And>v. v<n \<Longrightarrow> is_distance input 0 v (xs!v)"
+    "\<And>v. v<n \<Longrightarrow> is_shortest_distance input 0 v (xs!v)"
 proof -
   interpret R: residue_graph input n T p G.a G.g by (rule G.residue_model)
   have pre: "nonnegative_csr n st to scaled (price p)"
@@ -88,13 +88,13 @@ proof -
     and inv: "dinv n st to scaled (price p) (lab,fin,[])" by (rule drun_final_unbounded[OF pre])
   let ?xs="map (\<lambda>v. R.decode 0 v (lab!v)) [0..<n]"
   have answer: "finish_heap p=Some ?xs" by (simp add: finish_heap_def run)
-  have exact: "is_distance input 0 v (?xs!v)" if v: "v<n" for v
+  have exact: "is_shortest_distance input 0 v (?xs!v)" if v: "v<n" for v
   proof -
-    obtain path where path: "SSSP_Spec.walk input 0 path v" using G.reach[OF v] unfolding reachable_def by blast
+    obtain path where path: "is_arc_walk input 0 path v" using G.reach[OF v] unfolding reachable_def by blast
     have rr: "reachable R.rs 0 v" unfolding reachable_def by (rule exI, rule R.forward[OF path, THEN conjunct1])
     have flag: "fin!v" using dijkstra_final_unbounded(1)[OF pre inv v, unfolded heap_lengths] rr by simp
-    have dist: "is_distance R.rs 0 v (lab!v)" by (rule dijkstra_final_unbounded(2)[OF pre inv v flag, unfolded heap_lengths])
-    have "is_distance input 0 v (R.decode 0 v (lab!v))" by (rule R.residue_distance; (fact feasible | fact G.src | fact dist))
+    have dist: "is_shortest_distance R.rs 0 v (lab!v)" by (rule dijkstra_final_unbounded(2)[OF pre inv v flag, unfolded heap_lengths])
+    have "is_shortest_distance input 0 v (R.decode 0 v (lab!v))" by (rule R.residue_distance; (fact feasible | fact G.src | fact dist))
     then show ?thesis using v by simp
   qed
   have no: "\<not>reachable_negative_cycle input 0" by (rule R.original_cycles; (fact feasible | fact G.src))
@@ -104,7 +104,7 @@ qed
 theorem direct_heap:
   assumes small: "G.a * int W \<le> 2"
   obtains xs where "finish_heap (\<lambda>_.0)=Some xs" "length xs=n" "\<not>reachable_negative_cycle input 0"
-    "\<And>v. v<n \<Longrightarrow> is_distance input 0 v (xs!v)"
+    "\<And>v. v<n \<Longrightarrow> is_shortest_distance input 0 v (xs!v)"
 proof -
   have nz: "0\<le>G.a*z+2+0-0" if "(u,v,z)\<in>set input" for u v z
   proof -

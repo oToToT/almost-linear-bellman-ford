@@ -11,7 +11,7 @@ definition probe_decode where
   "probe_decode lab fin = map (\<lambda>v. if fin!v then Some (lab!v) else None) [0..<length lab]"
 
 definition probe_valid where
-  "probe_valid n lab fin \<longleftrightarrow> length lab=n \<and> length fin=n \<and> (\<forall>x\<in>set lab. in_int64 x)"
+  "probe_valid n lab fin \<longleftrightarrow> length lab=n \<and> length fin=n \<and> (\<forall>x\<in>set lab. fits_signed_64_bits x)"
 
 lemma probe_nth:
   "v < length lab \<Longrightarrow> probe_decode lab fin ! v = (if fin!v then Some (lab!v) else None)"
@@ -22,8 +22,8 @@ lemma probe_update:
   shows "probe_decode (lab[v:=x]) (fin[v:=True]) = (probe_decode lab fin)[v:=Some x]"
   by (rule nth_equalityI) (use assms in \<open>simp_all add: probe_decode_def nth_list_update\<close>)
 
-lemma probe_range: "in_int64 x \<longleftrightarrow> x \<in> sints 64"
-  by (simp add: in_int64_def int64_min_def int64_max_def max_sint_def min_sint_def; arith)
+lemma probe_range: "fits_signed_64_bits x \<longleftrightarrow> x \<in> sints 64"
+  by (simp add: fits_signed_64_bits_def max_sint_def min_sint_def; arith)
 
 definition probe_fits where
   "probe_fits d w = doN {
@@ -42,12 +42,12 @@ definition probe_fits where
 abbreviation "probe_fit_charge \<equiv> cost ''icmp_slt'' (1::nat) + cost ''if'' 1 + cost ''sub'' 1 + cost ''icmp_sle'' 1"
 
 lemma probe_fits_correct:
-  assumes "in_int64 d" "in_int64 w"
-  shows "probe_fits d w \<le> SPECT (emb (\<lambda>b. b = in_int64 (d+w)) (lift_acost probe_fit_charge))"
+  assumes "fits_signed_64_bits d" "fits_signed_64_bits w"
+  shows "probe_fits d w \<le> SPECT (emb (\<lambda>b. b = fits_signed_64_bits (d+w)) (lift_acost probe_fit_charge))"
   unfolding probe_fits_def SPECc2_def
   apply (rule gwp_specifies_I)
   apply (refine_vcg \<open>-\<close>)
-  using assms by (auto simp: probe_range[symmetric] in_int64_def int64_min_def int64_max_def
+  using assms by (auto simp: probe_range[symmetric] fits_signed_64_bits_def
     emb'_def lift_acost_propagate lift_acost_cost sym_cost_simps)
 
 definition probe_edge where
@@ -89,15 +89,15 @@ definition record_edge where
 
 lemma probe_edge_correct:
   assumes I: "probe_valid n lab fin" and j: "j < length es" and arc: "es!j=(u,v,w)"
-    and ends: "u<n" "v<n" and w: "in_int64 w"
+    and ends: "u<n" "v<n" and w: "fits_signed_64_bits w"
   shows "probe_edge es j (lab,fin,ch,True) \<le> SPECT (emb (\<lambda>s.
      probe_state_ok n s \<and> observed s = record_edge (u,v,w) (probe_decode lab fin) ch)
      (lift_acost probe_edge_charge))"
 proof -
   let ?z = "lab!u+w"
-  have bounds: "length lab=n" "length fin=n" "in_int64 (lab!u)"
+  have bounds: "length lab=n" "length fin=n" "fits_signed_64_bits (lab!u)"
     using I ends(1) nth_mem[of u lab] by (auto simp: probe_valid_def)
-  have valid: "probe_valid n (lab[v:=?z]) (fin[v:=True])" if "in_int64 ?z"
+  have valid: "probe_valid n (lab[v:=?z]) (fin[v:=True])" if "fits_signed_64_bits ?z"
     using that I set_update_subset_insert[of lab v ?z] by (auto simp: probe_valid_def)
   have update: "probe_decode (lab[v:=?z]) (fin[v:=True]) = (probe_decode lab fin)[v:=Some ?z]"
     by (rule probe_update) (use bounds ends in auto)
@@ -178,7 +178,7 @@ definition probe_sweep_cost where
 
 locale probe_arrays =
   fixes n :: nat and es :: "arc list"
-  assumes well_formed: "wf_graph n es" and size: "length es < max_snat 64"
+  assumes well_formed: "valid_input_graph n es" and size: "length es < max_snat 64"
 begin
 
 abbreviation "m \<equiv> length es"
@@ -196,7 +196,7 @@ proof -
   have j: "?j<m" using live by auto
   have entry: "xs!i=es!?j" using live by (simp add: xs rev_nth split: if_splits)
   obtain u v w where arc: "es!?j=(u,v,w)" by (cases "es!?j")
-  have bounds: "u<n" "v<n" "in_int64 w" using well_formed nth_mem[OF j] by (auto simp: wf_graph_def arc)
+  have bounds: "u<n" "v<n" "fits_signed_64_bits w" using well_formed nth_mem[OF j] by (auto simp: valid_input_graph_def arc)
   have valid: "probe_valid n lab fin" and old:
     "follow_sweep (drop i xs) (Some (probe_decode lab fin,ch)) = probe_sweep xs ds0"
     using I unfolding invariant_def by (simp_all add: probe_state_ok_def observed_def)

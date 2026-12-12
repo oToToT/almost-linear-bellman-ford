@@ -3,7 +3,7 @@ theory Ball_Model
 begin
 
 text \<open>
-  The ball search of \<open>src/almost_linear.cpp\<close> (lines 213--244): Dijkstra from a centre \<open>c\<close> over
+  The ball search of \<open>src/mikan.cpp\<close>: Dijkstra from a centre \<open>c\<close> over
   one side of the graph, restricted to admissible vertices \<open>ok\<close> (in the region and not
   banned), with lengths \<open>max 0 cost\<close>, ignoring labels above \<open>cap\<close>. It stops before settling a
   vertex whose mass exceeds the remaining budget and records that key as \<open>incomplete_at\<close>.
@@ -45,17 +45,17 @@ lemma blen_nonneg: "0 \<le> blen e" by (simp add: blen_def)
 lemma A_props: "(a, b, l) \<in> set A \<Longrightarrow> a < N \<and> b < N \<and> ok b \<and> 0 \<le> l"
   using heads out_edge_bound blen_nonneg by (fastforce simp: in_A)
 
-lemma A_walk_nonneg: "walk A x p y \<Longrightarrow> 0 \<le> weight p"
+lemma A_walk_nonneg: "is_arc_walk A x p y \<Longrightarrow> 0 \<le> walk_weight p"
 proof (induction p arbitrary: x)
-  case Nil then show ?case by (simp add: weight_def)
+  case Nil then show ?case by (simp add: walk_weight_def)
 next
   case (Cons q p)
   obtain a b l where q: "q = (a, b, l)" by (cases q)
-  have "0 \<le> l" "0 \<le> weight p" using Cons A_props[of a b l] by (auto simp: q)
+  have "0 \<le> l" "0 \<le> walk_weight p" using Cons A_props[of a b l] by (auto simp: q)
   then show ?case by (simp add: q weight_Cons)
 qed
 
-lemma A_walk_ok: "walk A x p y \<Longrightarrow> p \<noteq> [] \<Longrightarrow> ok y \<and> y < N"
+lemma A_walk_ok: "is_arc_walk A x p y \<Longrightarrow> p \<noteq> [] \<Longrightarrow> ok y \<and> y < N"
 proof (induction p arbitrary: x)
   case Nil then show ?case by simp
 next
@@ -72,16 +72,16 @@ qed
 text \<open>The exact distance from the centre, \<open>\<infinity>\<close> when no walk exists.\<close>
 
 definition \<delta> :: "nat \<Rightarrow> enat" where
-  "\<delta> v = (INF p \<in> {p. walk A c p v}. enat (nat (weight p)))"
+  "\<delta> v = (INF p \<in> {p. is_arc_walk A c p v}. enat (nat (walk_weight p)))"
 
-lemma \<delta>_le: "walk A c p v \<Longrightarrow> \<delta> v \<le> enat (nat (weight p))"
+lemma \<delta>_le: "is_arc_walk A c p v \<Longrightarrow> \<delta> v \<le> enat (nat (walk_weight p))"
   unfolding \<delta>_def by (rule INF_lower) simp
 
 lemma \<delta>_attained:
   assumes "\<delta> v = enat k"
-  shows "\<exists>p. walk A c p v \<and> nat (weight p) = k"
+  shows "\<exists>p. is_arc_walk A c p v \<and> nat (walk_weight p) = k"
 proof -
-  define S where "S = (\<lambda>p. enat (nat (weight p))) ` {p. walk A c p v}"
+  define S where "S = (\<lambda>p. enat (nat (walk_weight p))) ` {p. is_arc_walk A c p v}"
   have d: "\<delta> v = Inf S" by (simp add: \<delta>_def S_def)
   have "S \<noteq> {}" using assms d by (auto simp: Inf_enat_def)
   then have "Inf S \<in> S" unfolding Inf_enat_def by (auto intro: LeastI)
@@ -95,10 +95,10 @@ proof (cases "\<delta> x")
   case infinity then show ?thesis by simp
 next
   case (enat k)
-  obtain p where p: "walk A c p x" "nat (weight p) = k" using \<delta>_attained[OF enat] by blast
-  have "walk A c (p @ [(x, y, l)]) y" using p(1) assms by (simp add: walk_snoc_iff)
-  then have "\<delta> y \<le> enat (nat (weight p + l))" using \<delta>_le weight_snoc by fastforce
-  moreover have "nat (weight p + l) = nat (weight p) + nat l"
+  obtain p where p: "is_arc_walk A c p x" "nat (walk_weight p) = k" using \<delta>_attained[OF enat] by blast
+  have "is_arc_walk A c (p @ [(x, y, l)]) y" using p(1) assms by (simp add: walk_snoc_iff)
+  then have "\<delta> y \<le> enat (nat (walk_weight p + l))" using \<delta>_le weight_snoc by fastforce
+  moreover have "nat (walk_weight p + l) = nat (walk_weight p) + nat l"
     using A_walk_nonneg[OF p(1)] A_props[OF assms] by (simp add: nat_add_distrib)
   ultimately show ?thesis using p(2) enat by simp
 qed
@@ -125,7 +125,7 @@ text \<open>Shared by the main invariant and by the one used while a vertex rela
 definition core_inv :: "int list \<Rightarrow> nat list \<Rightarrow> helem list \<Rightarrow> bool" where
   "core_inv lab seen h \<longleftrightarrow> length lab = N \<and> length seen = N \<and> heap_ok h
    \<and> (\<forall>(k, w) \<in> set h. w < N \<and> seen ! w = t \<and> lab ! w \<le> k \<and> k \<le> cap)
-   \<and> (\<forall>v<N. seen ! v = t \<longrightarrow> (\<exists>p. walk A c p v \<and> weight p = lab ! v))
+   \<and> (\<forall>v<N. seen ! v = t \<longrightarrow> (\<exists>p. is_arc_walk A c p v \<and> walk_weight p = lab ! v))
    \<and> (\<forall>v<N. count (mset h) (lab ! v, v) \<le> 1)
    \<and> seen ! c = t \<and> lab ! c \<le> 0"
 
@@ -159,7 +159,7 @@ proof -
   have r0: "0 \<le> blen e" by (rule blen_nonneg)
   have J': "length lab = N" "length seen = N" "heap_ok h"
     "\<forall>(key, w) \<in> set h. w < N \<and> seen ! w = t \<and> lab ! w \<le> key \<and> key \<le> cap"
-    "\<forall>v<N. seen ! v = t \<longrightarrow> (\<exists>p. walk A c p v \<and> weight p = lab ! v)"
+    "\<forall>v<N. seen ! v = t \<longrightarrow> (\<exists>p. is_arc_walk A c p v \<and> walk_weight p = lab ! v)"
     "\<forall>v<N. count (mset h) (lab ! v, v) \<le> 1" "seen ! c = t" "lab ! c \<le> 0"
     "\<forall>(key, w) \<in> set h. k \<le> key" "S \<subseteq> {..<N}" "\<forall>x<N. bsettled lab seen h x \<longleftrightarrow> x \<in> S"
     "\<forall>x\<in>S. lab ! x \<le> k" "v \<in> S" "lab ! v = k"
@@ -234,12 +234,12 @@ proof -
           using mono[OF tn] l'S[OF that(2)] by fastforce
       qed
     qed
-    have walk_u: "\<exists>p. walk A c p u \<and> weight p = nk"
+    have walk_u: "\<exists>p. is_arc_walk A c p u \<and> walk_weight p = nk"
     proof -
-      obtain p where p: "walk A c p v" "weight p = k" using J'(5,14) fv v by auto
+      obtain p where p: "is_arc_walk A c p v" "walk_weight p = k" using J'(5,14) fv v by auto
       have "(v, u, blen e) \<in> set A" using v e True by (auto simp: in_A u_def)
-      then have "walk A c (p @ [(v, u, blen e)]) u" using p(1) by (simp add: walk_snoc_iff)
-      moreover have "weight (p @ [(v, u, blen e)]) = nk" using p(2) weight_snoc by (simp add: nk_def)
+      then have "is_arc_walk A c (p @ [(v, u, blen e)]) u" using p(1) by (simp add: walk_snoc_iff)
+      moreover have "walk_weight (p @ [(v, u, blen e)]) = nk" using p(2) weight_snoc by (simp add: nk_def)
       ultimately show ?thesis by blast
     qed
     have sett: "bsettled lab' seen' h' x \<longleftrightarrow> bsettled lab seen h x" if "x \<noteq> u" for x
@@ -262,10 +262,10 @@ proof -
     moreover have "\<forall>(key, w) \<in> set h'. w < N \<and> seen' ! w = t \<and> lab' ! w \<le> key \<and> key \<le> cap"
       using hent by auto
     moreover have "\<forall>(key, w) \<in> set h'. k \<le> key" using hent by auto
-    moreover have "\<forall>y<N. seen' ! y = t \<longrightarrow> (\<exists>p. walk A c p y \<and> weight p = lab' ! y)"
+    moreover have "\<forall>y<N. seen' ! y = t \<longrightarrow> (\<exists>p. is_arc_walk A c p y \<and> walk_weight p = lab' ! y)"
     proof (intro allI impI)
       fix y assume y: "y < N" "seen' ! y = t"
-      show "\<exists>p. walk A c p y \<and> weight p = lab' ! y"
+      show "\<exists>p. is_arc_walk A c p y \<and> walk_weight p = lab' ! y"
       proof (cases "y = u")
         case True then show ?thesis using walk_u l'u by simp
       next
@@ -375,7 +375,7 @@ lemma bwalk_settled:
   assumes I: "core_inv lab seen h"
     and B: "\<forall>x<N. bsettled lab seen h x \<longrightarrow> (\<forall>e \<in> set (out_edges st x). edges_ok lab seen x e)"
     and K: "\<forall>(key, w) \<in> set h. K \<le> key"
-  shows "walk A c p y \<Longrightarrow> weight p < K \<Longrightarrow> weight p \<le> cap \<Longrightarrow> bsettled lab seen h y \<and> lab ! y \<le> weight p"
+  shows "is_arc_walk A c p y \<Longrightarrow> walk_weight p < K \<Longrightarrow> walk_weight p \<le> cap \<Longrightarrow> bsettled lab seen h y \<and> lab ! y \<le> walk_weight p"
 proof (induction p arbitrary: y rule: rev_induct)
   case Nil
   have I': "seen ! c = t" "lab ! c \<le> 0" using I by (simp_all add: core_inv_def)
@@ -384,24 +384,24 @@ proof (induction p arbitrary: y rule: rev_induct)
   proof
     assume "(lab ! c, c) \<in> set h"
     then have "K \<le> lab ! c" using K by auto
-    then show False using Nil.prems(2) I'(2) by (simp add: weight_def)
+    then show False using Nil.prems(2) I'(2) by (simp add: walk_weight_def)
   qed
-  then show ?case using y I' by (simp add: bsettled_def weight_def)
+  then show ?case using y I' by (simp add: bsettled_def walk_weight_def)
 next
   case (snoc q p)
   obtain a b l where q: "q = (a, b, l)" by (cases q)
-  have w: "walk A c p a" "(a, b, l) \<in> set A" "b = y"
+  have w: "is_arc_walk A c p a" "(a, b, l) \<in> set A" "b = y"
     using snoc.prems(1) unfolding q walk_snoc_iff by auto
   then obtain e where e: "a < N" "e \<in> set (out_edges st a)" "ok (to ! e)" "b = to ! e" "l = blen e"
     by (auto simp: in_A)
   have l0: "0 \<le> l" using e(5) blen_nonneg by simp
-  have wq: "weight (p @ [q]) = weight p + l" by (simp add: q weight_def)
-  have IH: "bsettled lab seen h a \<and> lab ! a \<le> weight p"
+  have wq: "walk_weight (p @ [q]) = walk_weight p + l" by (simp add: q walk_weight_def)
+  have IH: "bsettled lab seen h a \<and> lab ! a \<le> walk_weight p"
     using snoc.IH[OF w(1)] snoc.prems(2,3) wq l0 by simp
   have "edges_ok lab seen a e" using B IH e(1,2) by blast
   then have Bb: "seen ! b = t \<and> lab ! b \<le> lab ! a + l"
     using e IH snoc.prems(3) wq unfolding edges_ok_def by auto
-  have lb: "lab ! b \<le> weight (p @ [q])" using Bb IH wq by simp
+  have lb: "lab ! b \<le> walk_weight (p @ [q])" using Bb IH wq by simp
   moreover have "(lab ! b, b) \<notin> set h"
   proof
     assume "(lab ! b, b) \<in> set h"
@@ -433,12 +433,12 @@ proof -
       "\<forall>(k, x) \<in> set pts. lab ! x = k \<and> k \<le> cap" "sorted (map fst pts)"
       "bud + sum_list (map (\<lambda>(k, x). mass ! x) pts) = b0"
     using I unfolding binv_def by auto
-  have W: "\<forall>v<N. seen ! v = t \<longrightarrow> (\<exists>p. walk A c p v \<and> weight p = lab ! v)" using C by (simp add: core_inv_def)
+  have W: "\<forall>v<N. seen ! v = t \<longrightarrow> (\<exists>p. is_arc_walk A c p v \<and> walk_weight p = lab ! v)" using C by (simp add: core_inv_def)
   have exact: "x < N \<and> 0 \<le> k \<and> k \<le> cap \<and> \<delta> x = enat (nat k)" if kx: "(k, x) \<in> set pts" for k x
   proof -
     have x: "x < N" "bsettled lab seen h x" using P(2) kx by (force simp: image_iff)+
     have lk: "lab ! x = k" "k \<le> cap" using P(3) kx by auto
-    obtain p where p: "walk A c p x" "weight p = k" using W x by (auto simp: bsettled_def lk(1)[symmetric])
+    obtain p where p: "is_arc_walk A c p x" "walk_weight p = k" using W x by (auto simp: bsettled_def lk(1)[symmetric])
     have k0: "0 \<le> k" using A_walk_nonneg[OF p(1)] p(2) by simp
     have up: "\<delta> x \<le> enat (nat k)" using \<delta>_le[OF p(1)] p(2) by simp
     have low: "enat (nat k) \<le> \<delta> x"
@@ -446,15 +446,15 @@ proof -
       case infinity then show ?thesis by simp
     next
       case (enat d)
-      obtain q where q: "walk A c q x" "nat (weight q) = d" using \<delta>_attained[OF enat] by blast
-      have q0: "0 \<le> weight q" by (rule A_walk_nonneg[OF q(1)])
+      obtain q where q: "is_arc_walk A c q x" "nat (walk_weight q) = d" using \<delta>_attained[OF enat] by blast
+      have q0: "0 \<le> walk_weight q" by (rule A_walk_nonneg[OF q(1)])
       show ?thesis
       proof (rule ccontr)
         assume "\<not> enat (nat k) \<le> \<delta> x"
-        then have lt: "weight q < k" using enat q(2) q0 k0 by simp
-        have Kf: "\<forall>(key, w) \<in> set h. weight q + 1 \<le> key"
+        then have lt: "walk_weight q < k" using enat q(2) q0 k0 by simp
+        have Kf: "\<forall>(key, w) \<in> set h. walk_weight q + 1 \<le> key"
           using D x lt lk(1) by fastforce
-        have "lab ! x \<le> weight q" using bwalk_settled[OF C B Kf q(1)] lt lk by simp
+        have "lab ! x \<le> walk_weight q" using bwalk_settled[OF C B Kf q(1)] lt lk by simp
         then show False using lt lk(1) by simp
       qed
     qed
@@ -463,10 +463,10 @@ proof -
   have complete: "x \<in> snd ` set pts"
     if x: "x < N" "\<delta> x = enat d" "int d \<le> cap" "\<forall>K. inc = Some K \<longrightarrow> int d < K" for x d
   proof -
-    obtain q where q: "walk A c q x" "nat (weight q) = d" using \<delta>_attained[OF x(2)] by blast
-    have q0: "0 \<le> weight q" by (rule A_walk_nonneg[OF q(1)])
-    have wq: "weight q = int d" using q(2) q0 by simp
-    have Kq: "\<forall>(key, w) \<in> set h. weight q + 1 \<le> key"
+    obtain q where q: "is_arc_walk A c q x" "nat (walk_weight q) = d" using \<delta>_attained[OF x(2)] by blast
+    have q0: "0 \<le> walk_weight q" by (rule A_walk_nonneg[OF q(1)])
+    have wq: "walk_weight q = int d" using q(2) q0 by simp
+    have Kq: "\<forall>(key, w) \<in> set h. walk_weight q + 1 \<le> key"
     proof (cases inc)
       case None then show ?thesis using none by simp
     next
@@ -485,7 +485,7 @@ lemma binv_facts:
   assumes "binv b0 (lab, seen, h, pts, bud, inc)"
   shows "inc = None" "length lab = N" "length seen = N" "heap_ok h"
     "\<forall>(k, w) \<in> set h. w < N \<and> seen ! w = t \<and> lab ! w \<le> k \<and> k \<le> cap"
-    "\<forall>v<N. seen ! v = t \<longrightarrow> (\<exists>p. walk A c p v \<and> weight p = lab ! v)"
+    "\<forall>v<N. seen ! v = t \<longrightarrow> (\<exists>p. is_arc_walk A c p v \<and> walk_weight p = lab ! v)"
     "\<forall>v<N. count (mset h) (lab ! v, v) \<le> 1" "seen ! c = t" "lab ! c \<le> 0"
     "\<forall>x<N. bsettled lab seen h x \<longrightarrow> (\<forall>e \<in> set (out_edges st x). edges_ok lab seen x e)"
     "\<forall>x<N. bsettled lab seen h x \<longrightarrow> (\<forall>(k, w) \<in> set h. lab ! x \<le> k)"
@@ -691,7 +691,7 @@ proof -
   next
     case False then show ?thesis using sc[OF that] by (simp add: bsettled_def)
   qed
-  have w0: "\<exists>p. walk A c p c \<and> weight p = 0" by (rule exI[of _ "[]"]) (simp add: weight_def)
+  have w0: "\<exists>p. is_arc_walk A c p c \<and> walk_weight p = 0" by (rule exI[of _ "[]"]) (simp add: walk_weight_def)
   show ?thesis
     unfolding binv_def core_inv_def prod.case
     using lab seen c cap sc ns w0 by (auto simp: heap_ok_def)
@@ -840,7 +840,7 @@ lemma reached_admissible:
   assumes "core_inv lab seen h" "x < N" "seen ! x = t"
   shows "x = c \<or> ok x"
 proof -
-  obtain p where p: "walk A c p x" using assms unfolding core_inv_def by blast
+  obtain p where p: "is_arc_walk A c p x" using assms unfolding core_inv_def by blast
   show ?thesis
   proof (cases p)
     case Nil then show ?thesis using p by simp

@@ -219,7 +219,7 @@ proof -
   interpret B0: bsearch N "sst s" "sto s" "seid s" cst "\<lambda>u. u \<in> P" mass c 0 0
     by unfold_locales (use side_csr cN in auto)
   have sub: "set Bs.A \<subseteq> set B0.A" unfolding Bs.A_def B0.A_def by auto
-  have walks: "SSSP_Spec.walk Bs.A x p y \<Longrightarrow> SSSP_Spec.walk B0.A x p y" for x p y
+  have walks: "is_arc_walk Bs.A x p y \<Longrightarrow> is_arc_walk B0.A x p y" for x p y
   proof (induction p arbitrary: x)
     case Nil then show ?case by simp
   next
@@ -235,30 +235,30 @@ text \<open>A search walk of weight \<open>w\<close> is a walk of \<open>E\<clos
 
 lemma walk_out:
   assumes cN: "c < N"
-  shows "SSSP_Spec.walk (bsearch.A N st0 to0 eid0 cst ok) c p y
-     \<Longrightarrow> \<exists>R. Correctness.walk E R \<and> hd R = c \<and> last R = y \<and> posc cw R = nat (weight p)"
+  shows "is_arc_walk (bsearch.A N st0 to0 eid0 cst ok) c p y
+     \<Longrightarrow> \<exists>R. Correctness.walk E R \<and> hd R = c \<and> last R = y \<and> posc cw R = nat (walk_weight p)"
 proof (induction p arbitrary: y rule: rev_induct)
-  case Nil then show ?case by (intro exI[of _ "[c]"]) (simp add: Correctness.walk_def posc_def weight_def)
+  case Nil then show ?case by (intro exI[of _ "[c]"]) (simp add: Correctness.walk_def posc_def walk_weight_def)
 next
   case (snoc q p)
   interpret Bs: bsearch N st0 to0 eid0 cst ok mass c 0 0 by unfold_locales (use csr0 cN in auto)
   obtain a b l where q: "q = (a, b, l)" by (cases q)
-  have w: "SSSP_Spec.walk Bs.A c p a" "(a, b, l) \<in> set Bs.A" "b = y"
+  have w: "is_arc_walk Bs.A c p a" "(a, b, l) \<in> set Bs.A" "b = y"
     using snoc.prems unfolding q walk_snoc_iff by auto
   obtain e where e: "a < N" "e \<in> set (out_edges st0 a)" "b = to0 ! e" "l = Bs.blen e"
     using w(2) by (auto simp: Bs.in_A)
   have Ee: "(a, b) \<in> E" "cst ! (eid0 ! e) = cw a b" using E0[OF e(1,2)] e(3) by auto
   have l: "nat l = nat (cw a b)" using e(4) Ee(2) by (simp add: Bs.blen_def max_def)
-  obtain R where R: "Correctness.walk E R" "hd R = c" "last R = a" "posc cw R = nat (weight p)"
+  obtain R where R: "Correctness.walk E R" "hd R = c" "last R = a" "posc cw R = nat (walk_weight p)"
     using snoc.IH[OF w(1)] by blast
   have "Correctness.walk E (R @ [b])" "hd (R @ [b]) = c" "last (R @ [b]) = y"
     using R Ee(1) w(3) by (auto simp: Correctness.walk_def edges_of_snoc)
-  moreover have "posc cw (R @ [b]) = nat (weight (p @ [q]))"
+  moreover have "posc cw (R @ [b]) = nat (walk_weight (p @ [q]))"
   proof -
     have Rne: "R \<noteq> []" using R(1) by (simp add: Correctness.walk_def)
     have "posc cw (R @ [b]) = posc cw R + nat (cw a b)" using posc_snoc[OF Rne, of cw b] R(3) by simp
-    moreover have "weight (p @ [q]) = weight p + l" by (simp add: q weight_def)
-    moreover have "0 \<le> weight p" "0 \<le> l" using Bs.A_walk_nonneg[OF w(1)] e(4) Bs.blen_nonneg by auto
+    moreover have "walk_weight (p @ [q]) = walk_weight p + l" by (simp add: q walk_weight_def)
+    moreover have "0 \<le> walk_weight p" "0 \<le> l" using Bs.A_walk_nonneg[OF w(1)] e(4) Bs.blen_nonneg by auto
     ultimately show ?thesis using R(4) l by (simp add: nat_add_distrib)
   qed
   ultimately show ?case by blast
@@ -266,30 +266,30 @@ qed
 
 lemma walk_in:
   assumes cN: "c < N"
-  shows "SSSP_Spec.walk (bsearch.A N st1 to1 eid1 cst ok) c p y
-     \<Longrightarrow> \<exists>R. Correctness.walk E R \<and> hd R = y \<and> last R = c \<and> posc cw R = nat (weight p)"
+  shows "is_arc_walk (bsearch.A N st1 to1 eid1 cst ok) c p y
+     \<Longrightarrow> \<exists>R. Correctness.walk E R \<and> hd R = y \<and> last R = c \<and> posc cw R = nat (walk_weight p)"
 proof (induction p arbitrary: y rule: rev_induct)
-  case Nil then show ?case by (intro exI[of _ "[c]"]) (simp add: Correctness.walk_def posc_def weight_def)
+  case Nil then show ?case by (intro exI[of _ "[c]"]) (simp add: Correctness.walk_def posc_def walk_weight_def)
 next
   case (snoc q p)
   interpret Bs: bsearch N st1 to1 eid1 cst ok mass c 0 0 by unfold_locales (use csr1 cN in auto)
   obtain a b l where q: "q = (a, b, l)" by (cases q)
-  have w: "SSSP_Spec.walk Bs.A c p a" "(a, b, l) \<in> set Bs.A" "b = y"
+  have w: "is_arc_walk Bs.A c p a" "(a, b, l) \<in> set Bs.A" "b = y"
     using snoc.prems unfolding q walk_snoc_iff by auto
   obtain e where e: "a < N" "e \<in> set (out_edges st1 a)" "b = to1 ! e" "l = Bs.blen e"
     using w(2) by (auto simp: Bs.in_A)
   have Ee: "(b, a) \<in> E" "cst ! (eid1 ! e) = cw b a" using E1[OF e(1,2)] e(3) by auto
   have l: "nat l = nat (cw b a)" using e(4) Ee(2) by (simp add: Bs.blen_def max_def)
-  obtain R where R: "Correctness.walk E R" "hd R = a" "last R = c" "posc cw R = nat (weight p)"
+  obtain R where R: "Correctness.walk E R" "hd R = a" "last R = c" "posc cw R = nat (walk_weight p)"
     using snoc.IH[OF w(1)] by blast
   obtain R' where R': "R = a # R'" using R(1,2) by (cases R) (auto simp: Correctness.walk_def)
   have "Correctness.walk E (b # R)" using R(1) R' Ee(1) by simp
   moreover have "hd (b # R) = y" "last (b # R) = c" using w(3) R(3) R' by auto
-  moreover have "posc cw (b # R) = nat (weight (p @ [q]))"
+  moreover have "posc cw (b # R) = nat (walk_weight (p @ [q]))"
   proof -
     have "posc cw (b # R) = nat (cw b a) + posc cw R" using R' by simp
-    moreover have "weight (p @ [q]) = weight p + l" by (simp add: q weight_def)
-    moreover have "0 \<le> weight p" "0 \<le> l" using Bs.A_walk_nonneg[OF w(1)] e(4) Bs.blen_nonneg by auto
+    moreover have "walk_weight (p @ [q]) = walk_weight p + l" by (simp add: q walk_weight_def)
+    moreover have "0 \<le> walk_weight p" "0 \<le> l" using Bs.A_walk_nonneg[OF w(1)] e(4) Bs.blen_nonneg by auto
     ultimately show ?thesis using R(4) l by (simp add: nat_add_distrib)
   qed
   ultimately show ?case by blast
@@ -482,7 +482,8 @@ proof -
   ultimately have vols: "sum (\<lambda>v. mass ! v) (set (map snd (take pn pts))) - sum (\<lambda>v. mass ! v) (set (map snd (take cn pts)))
       \<le> T div (384 * L)" using i(5) by (simp add: h_def)
   show ?thesis
-    using s1 s2 tc w r vols by (intro exI[of _ "nat r1"] exI[of _ "nat r2"]) auto
+    apply (rule exI[of _ "nat r1"], rule exI[of _ "nat r2"])
+    using s1 s2 tc w r vols by auto
 qed
 
 lemma walk_join:
@@ -510,7 +511,7 @@ proof -
   interpret Bs: bsearch N "sst s" "sto s" "seid s" cst "\<lambda>u. u \<in> P \<and> u \<notin> B" mass c 0 0
     by unfold_locales (use side_csr cN in auto)
   obtain k where k: "Bs.\<delta> v = enat k" "k \<le> r" using v by (cases "Bs.\<delta> v") (auto simp: \<delta>s_def)
-  obtain p where p: "SSSP_Spec.walk Bs.A c p v" "nat (weight p) = k" using Bs.\<delta>_attained[OF k(1)] by blast
+  obtain p where p: "is_arc_walk Bs.A c p v" "nat (walk_weight p) = k" using Bs.\<delta>_attained[OF k(1)] by blast
   show "s = 0 \<Longrightarrow> \<exists>R. Correctness.walk E R \<and> hd R = c \<and> last R = v \<and> posc cw R \<le> r"
     using walk_out[OF cN, of "\<lambda>u. u \<in> P \<and> u \<notin> B" p v] p k by (auto simp: sst_def sto_def seid_def Bs.A_def)
   show "s = 1 \<Longrightarrow> \<exists>R. Correctness.walk E R \<and> hd R = v \<and> last R = c \<and> posc cw R \<le> r"
@@ -607,7 +608,7 @@ proof -
     and dps: "\<forall>i<length cover. dpar (cs ! i) \<le> (if snd (cover ! i) then d div 2 else d)"
   have l3: "length cs = 3" using arg_cong[OF pc, of length] by (simp add: cov)
   then obtain c0 c1 c2 where cs: "cs = [c0, c1, c2]"
-    by (metis One_nat_def length_0_conv length_Suc_conv numeral_3_eq_3)
+    by (auto simp only: numeral_3_eq_3 length_Suc_conv length_0_conv)
   have e: "[piece c0, piece c1, piece c2] = HB.cs" using pc sets cs by simp
   have pcs: "piece c0 = HB.op - HB.ic" "piece c1 = HB.op \<inter> HB.ip" "piece c2 = P - HB.oc"
     using arg_cong[OF e, of "\<lambda>l. l ! 0"] arg_cong[OF e, of "\<lambda>l. l ! 1"] arg_cong[OF e, of "\<lambda>l. l ! 2"]

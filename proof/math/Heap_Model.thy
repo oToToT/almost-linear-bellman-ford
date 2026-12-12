@@ -4,8 +4,8 @@ begin
 
 text \<open>
   A binary min-heap on a list, ordered by the key \<open>fst\<close>. It replaces the
-  \<open>std::priority_queue\<close> of \<open>src/almost_linear.cpp\<close> in the ball searches (line 216) and the
-  final Dijkstra (line 519). Both only need some element of least key, so ties are
+  \<open>std::priority_queue\<close> of \<open>src/mikan.cpp\<close> in the ball searches and the
+  final Dijkstra. Both only need some element of least key, so ties are
   broken arbitrarily. Position \<open>i\<close> has parent \<open>(i - 1) div 2\<close>.
 \<close>
 

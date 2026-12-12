@@ -1,6 +1,6 @@
 section \<open>The split of one piece\<close>
 theory Split_Prog
-  imports Mikan_Verified.Split_Center Mikan_Verified.Split_Arrays Mikan_Verified.Heavy_Search
+  imports Nested_Refinement Mikan_Verified.Split_Center Mikan_Verified.Split_Arrays Mikan_Verified.Heavy_Search
 begin
 
 text \<open>
@@ -1077,6 +1077,15 @@ lemma accept_arith:
 abbreviation "visit_pre R s i0 c \<equiv> split_inv R s \<and> fst (snd s) = 0 \<and> fst s = i0 \<and> i0 < length vs \<and> c = vs ! i0
   \<and> c \<notin> sp_B0 s \<and> c \<notin> sp_B1 s"
 
+lemma split_visit_facts:
+  assumes I: "split_inv R s" and s: "s = (i0,0,hc,k0,k1,r0,r1,pads0,pads1,ban0,ban1,lab,seen,e)"
+  shows "marks_ok (lab,seen,e)" "heavy_marks_ok ban0" "heavy_marks_ok ban1" "(sp_B0 s) \<subseteq> P" "(sp_B1 s) \<subseteq> P"
+    "r0 = vm (sp_B0 s)" "r1 = vm (sp_B1 s)" "k0 \<le> i0" "k1 \<le> i0"
+    "pads0 = map lpiece (sp_p0 s) @ replicate (length vs - k0) None" "length (sp_p0 s) = k0"
+    "pads1 = map lpiece (sp_p1 s) @ replicate (length vs - k1) None" "length (sp_p1 s) = k1"
+    "split_loop (drop i0 vs) (sp_sides s) (lab,seen,e) = R"
+  using I unfolding split_inv_alt[OF s] by simp_all
+
 lemma visit_accept0:
   assumes I: "split_inv R s" and s: "s = (i0,0,hc,k0,k1,r0,r1,pads0,pads1,ban0,ban1,lab,seen,e)"
     and i: "i0 < length vs" and c: "c = vs ! i0" "c \<notin> sp_B0 s" "c \<notin> sp_B1 s"
@@ -1093,12 +1102,7 @@ lemma visit_accept0:
 proof -
   let ?m = "(lab,seen,e)" and ?B0 = "sp_B0 s" and ?B1 = "sp_B1 s" and ?p0 = "sp_p0 s" and ?p1 = "sp_p1 s"
   let ?n = "length vs"
-  have inv: "marks_ok ?m" "heavy_marks_ok ban0" "heavy_marks_ok ban1" "?B0 \<subseteq> P" "?B1 \<subseteq> P"
-    "r0 = vm ?B0" "r1 = vm ?B1" "k0 \<le> i0" "k1 \<le> i0"
-    "pads0 = map lpiece ?p0 @ replicate (?n - k0) None" "length ?p0 = k0"
-    "pads1 = map lpiece ?p1 @ replicate (?n - k1) None" "length ?p1 = k1"
-    "split_loop (drop i0 vs) (sp_sides s) ?m = R"
-    using I by (simp_all add: split_inv_def s)
+  note inv = split_visit_facts[OF I s]
   have cP: "c \<in> P" using nth_mem[OF i] c(1) by (simp add: P_def)
   note af = accept_facts[OF inv(1) cP c(2,3) sched]
   have core: "distinct core" "set core \<subseteq> P - ?B0" using af by simp_all
@@ -1172,12 +1176,7 @@ lemma visit_accept1:
 proof -
   let ?m = "(lab,seen,e)" and ?B0 = "sp_B0 s" and ?B1 = "sp_B1 s" and ?p0 = "sp_p0 s" and ?p1 = "sp_p1 s"
   let ?n = "length vs"
-  have inv: "marks_ok ?m" "heavy_marks_ok ban0" "heavy_marks_ok ban1" "?B0 \<subseteq> P" "?B1 \<subseteq> P"
-    "r0 = vm ?B0" "r1 = vm ?B1" "k0 \<le> i0" "k1 \<le> i0"
-    "pads0 = map lpiece ?p0 @ replicate (?n - k0) None" "length ?p0 = k0"
-    "pads1 = map lpiece ?p1 @ replicate (?n - k1) None" "length ?p1 = k1"
-    "split_loop (drop i0 vs) (sp_sides s) ?m = R"
-    using I by (simp_all add: split_inv_def s)
+  note inv = split_visit_facts[OF I s]
   have cP: "c \<in> P" using nth_mem[OF i] c(1) by (simp add: P_def)
   note af = accept_facts[OF inv(1) cP c(2,3) sched]
   have core: "distinct core" "set core \<subseteq> P - ?B1" using af by simp_all
@@ -1249,12 +1248,7 @@ lemma visit_other:
 proof -
   let ?m = "(lab,seen,e)" and ?B0 = "sp_B0 s" and ?B1 = "sp_B1 s" and ?p0 = "sp_p0 s" and ?p1 = "sp_p1 s"
   let ?n = "length vs"
-  have inv: "marks_ok ?m" "heavy_marks_ok ban0" "heavy_marks_ok ban1" "?B0 \<subseteq> P" "?B1 \<subseteq> P"
-    "r0 = vm ?B0" "r1 = vm ?B1" "k0 \<le> i0" "k1 \<le> i0"
-    "pads0 = map lpiece ?p0 @ replicate (?n - k0) None" "length ?p0 = k0"
-    "pads1 = map lpiece ?p1 @ replicate (?n - k1) None" "length ?p1 = k1"
-    "split_loop (drop i0 vs) (sp_sides s) ?m = R"
-    using I by (simp_all add: split_inv_def s)
+  note inv = split_visit_facts[OF I s]
   have cP: "c \<in> P" "c < N" using nth_mem[OF i] c(1) PN by (auto simp: P_def)
   have tc: "try_center (bits T + 2) False False 1 c ?B0 ?B1 ?m = (res, (ls,ms,t))"
     using center_schedule_result[of "bits T + 2" False False 1 c ?B0 ?B1 ?m] sched by simp
@@ -1298,8 +1292,7 @@ lemma split_visit_correct:
     \<le> SPECT (emb' (\<lambda>s'. split_inv R s' \<and> split_pot s' + 20 \<le> split_pot s) (\<lambda>s'. ecredits (split_pot s - split_pot s' - 20)))"
 proof -
   let ?m = "(lab,seen,e)" and ?B0 = "sp_B0 s" and ?B1 = "sp_B1 s"
-  have inv: "marks_ok ?m" "heavy_marks_ok ban0" "heavy_marks_ok ban1" "?B0 \<subseteq> P" "?B1 \<subseteq> P"
-    using I by (simp_all add: split_inv_def s)
+  note inv = split_visit_facts(1-5)[OF I s]
   have cP: "c \<in> P" "c < N" using nth_mem[OF i] c(1) PN by (auto simp: P_def)
   have B0e: "?B0 = {v. v < N \<and> ban0 ! v = 1}" "?B1 = {v. v < N \<and> ban1 ! v = 1}" by (simp_all add: s sp_B0_def sp_B1_def)
   have ctx: "center_ctx c ?B0 ?B1 mem ban0 ban1"
@@ -1846,7 +1839,7 @@ sepref_def heavy_split_impl is "uncurry20 heavy_split"
     *\<^sub>a light_vbuf\<^sup>d *\<^sub>a light_vbuf\<^sup>d *\<^sub>a vid_assn\<^sup>k *\<^sub>a vid_assn\<^sup>k *\<^sub>a light_vbuf\<^sup>k *\<^sub>a vid_assn\<^sup>k
     *\<^sub>a vid_assn\<^sup>k *\<^sub>a light_kbuf\<^sup>d *\<^sub>a light_vbuf\<^sup>d *\<^sub>a vid_assn\<^sup>k
     \<rightarrow>\<^sub>a cover_assn \<times>\<^sub>a vid_assn \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_kbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a vid_assn"
-  unfolding heavy_split_def heavy_side_def heavy_groups_def apply (annot_snat_const "TYPE(64)") by sepref
+  unfolding heavy_split_def heavy_side_def heavy_groups_def apply (annot_snat_const "TYPE(64)") by sepref_nested
 
 sepref_register center_trials split_cond
 sepref_def split_prog_impl is "uncurry19 split_prog"
@@ -1857,6 +1850,6 @@ sepref_def split_prog_impl is "uncurry19 split_prog"
     \<rightarrow>\<^sub>a bool1_assn \<times>\<^sub>a cover_assn \<times>\<^sub>a vid_assn \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a light_vbuf
        \<times>\<^sub>a light_kbuf \<times>\<^sub>a light_vbuf \<times>\<^sub>a vid_assn"
   unfolding split_prog_def split_cond_def split_step_def split_visit_def split_finish_def split_clear_def
-  apply (annot_snat_const "TYPE(64)") by sepref
+  apply (annot_snat_const "TYPE(64)") by sepref_nested
 
 end

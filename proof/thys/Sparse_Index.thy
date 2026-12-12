@@ -204,7 +204,7 @@ lemma (in input_graph) index_tail_fits:
 proof -
   obtain u v w where e: "es!i=(u,v,w)" by (cases "es!i")
   with nth_mem[OF assms(2)] have "(u,v,w)\<in>set es" by simp
-  with wf have "u<n" by (auto simp: wf_graph_def)
+  with wf have "u<n" by (auto simp: valid_input_graph_def)
   with assms(1) show ?thesis by (simp add: e)
 qed
 

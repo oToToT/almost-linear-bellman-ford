@@ -167,12 +167,12 @@ proof -
         unfolding mag_simps(7) using E t l qv g4 by linarith
     qed
     have t6: "mag ?ds \<le> B" using mds B unfolding Bcore_def by linarith
-    have v: "mag (tval (rcore Tl)) \<le> B" unfolding tv mag_result.simps by (rule t6)
+    have v: "mag (tval (rcore Tl)) \<le> B" unfolding tv mag_shortest_path_result.simps by (rule t6)
     have t2: "mag ?a \<le> B" using ma J B unfolding Bcore_def by linarith
     have t3: "mag ?g \<le> B" using g4 B unfolding Bcore_def by linarith
     have t4: "mag ?sc \<le> B" using msc SdB B unfolding Bcore_def by linarith
     have t5: "tmag (tdrun N (st True) (to True) ?sc q) \<le> B" using D(1) B unfolding Bcore_def by linarith
-    have t: "tmag (rcore Tl) \<le> B" unfolding tm max.bounded_iff mag_result.simps using RM(1) t2 t3 t4 t5 t6 by blast
+    have t: "tmag (rcore Tl) \<le> B" unfolding tm max.bounded_iff mag_shortest_path_result.simps using RM(1) t2 t3 t4 t5 t6 by blast
     show ?thesis using t v by simp
   qed
 qed

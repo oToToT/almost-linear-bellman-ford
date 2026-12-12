@@ -8,36 +8,10 @@ text \<open>The dense result: \<open>mikan_solve\<close> returns the reachable v
   the same input.\<close>
 
 lemma dense_of_sparse:
-  assumes c: "sparse_correct n es s (Sparse_Distances (zip vs ds))" and l: "length vs = length ds"
+  assumes c: "correct_sparse_encoding n es s (Sparse_Distances (zip vs ds))" and l: "length vs = length ds"
   shows "distinct vs" "\<forall>v\<in>set vs. v < n"
-    "sssp_correct n es s (Distances (map (map_of (zip vs ds)) [0..<n]))"
-proof -
-  have keys: "map fst (zip vs ds) = vs" using l by simp
-  have C: "\<not> reachable_negative_cycle es s" "distinct vs" "set vs = {v. reachable es s v}"
-      "\<And>v d. (v, d) \<in> set (zip vs ds) \<Longrightarrow> v < n \<and> is_distance es s v d \<and> in_int64 d"
-    using c keys unfolding sparse_correct_def by auto
-  show "distinct vs" by (rule C(2))
-  show "\<forall>v\<in>set vs. v < n"
-  proof
-    fix v assume "v \<in> set vs"
-    then obtain i where i: "i < length vs" "vs ! i = v" by (auto simp: in_set_conv_nth)
-    have "(v, ds ! i) \<in> set (zip vs ds)" using i l by (metis in_set_zip fst_conv snd_conv)
-    then show "v < n" using C(4) by blast
-  qed
-  have point: "case map_of (zip vs ds) v of None \<Rightarrow> \<not> reachable es s v
-      | Some d \<Rightarrow> is_distance es s v d \<and> in_int64 d" for v
-  proof (cases "map_of (zip vs ds) v")
-    case None
-    then have "v \<notin> set vs" using l by (simp add: map_of_zip_is_None)
-    then show ?thesis using None C(3) by simp
-  next
-    case (Some d)
-    then have "(v, d) \<in> set (zip vs ds)" by (rule map_of_SomeD)
-    then show ?thesis using Some C(4) by simp
-  qed
-  show "sssp_correct n es s (Distances (map (map_of (zip vs ds)) [0..<n]))"
-    using C(1) point by (simp add: sssp_correct_def)
-qed
+    "correct_shortest_paths fits_signed_64_bits n es s (Distances (map (map_of (zip vs ds)) [0..<n]))"
+  using c l by (simp_all add: correct_sparse_encoding_def)
 
 text \<open>A vertex ID below \<open>2^63\<close> is also an array index: the word is the same.\<close>
 

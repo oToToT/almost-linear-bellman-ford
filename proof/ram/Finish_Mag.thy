@@ -186,20 +186,20 @@ subsection \<open>Keys\<close>
 
 lemma walk_red_weight_gen:
   assumes pre: "nonnegative_csr n st to sc pr" and S: "\<forall>e<length to. sc ! e \<le> int S"
-  shows "SSSP_Spec.walk (rarcs n st to sc pr) x p y \<Longrightarrow> SSSP_Spec.weight p \<le> int (length p) * (int S + 2) + pr ! x - pr ! y"
+  shows "is_arc_walk (rarcs n st to sc pr) x p y \<Longrightarrow> walk_weight p \<le> int (length p) * (int S + 2) + pr ! x - pr ! y"
 proof (induction p arbitrary: x)
-  case Nil then show ?case by (simp add: weight_def)
+  case Nil then show ?case by (simp add: walk_weight_def)
 next
   case (Cons q p)
   obtain a b c where q: "q = (a, b, c)" by (cases q)
-  have w: "(a, b, c) \<in> set (rarcs n st to sc pr)" "a = x" "SSSP_Spec.walk (rarcs n st to sc pr) b p y"
+  have w: "(a, b, c) \<in> set (rarcs n st to sc pr)" "a = x" "is_arc_walk (rarcs n st to sc pr) b p y"
     using Cons.prems unfolding q by auto
   then obtain e where e: "a < n" "e \<in> set (out_edges st a)" "b = to ! e" "c = red to sc pr a e"
     by (auto simp: in_rarcs)
   have "e < length to" using dpre_head_unbounded[OF pre e(1,2)] by simp
   then have "sc ! e \<le> int S" using S by blast
   then have "c \<le> int S + 2 + pr ! x - pr ! b" using e w(2) by (simp add: red_def)
-  moreover have "SSSP_Spec.weight p \<le> int (length p) * (int S + 2) + pr ! b - pr ! y" by (rule Cons.IH[OF w(3)])
+  moreover have "walk_weight p \<le> int (length p) * (int S + 2) + pr ! b - pr ! y" by (rule Cons.IH[OF w(3)])
   ultimately show ?case by (simp add: q weight_Cons algebra_simps)
 qed
 
@@ -211,12 +211,12 @@ proof -
   note F = dinv_facts[OF I]
   have mem: "(k, u) \<in> set h" using ne hk nth_mem[of 0 h] by auto
   then have u: "u < n" "fin ! u" using F(4) by auto
-  obtain p where p: "SSSP_Spec.walk (rarcs n st to sc pr) 0 p u" "SSSP_Spec.weight p = k" using F(5) u ku by auto
+  obtain p where p: "is_arc_walk (rarcs n st to sc pr) 0 p u" "walk_weight p = k" using F(5) u ku by auto
   show "0 \<le> k" using walk_nonneg_unbounded[OF pre p(1)] p(2) by simp
   have n: "0 < n" using pre by (simp add: nonnegative_csr_def)
   have heads: "\<forall>(a, b, c) \<in> set (rarcs n st to sc pr). b < n" using rarcs_props_unbounded[OF pre] by auto
-  obtain q where q: "SSSP_Spec.walk (rarcs n st to sc pr) 0 q u" "length q < n" using short_walk[OF p(1) n heads] by blast
-  have "k \<le> SSSP_Spec.weight q" by (rule settle_min_unbounded[OF pre I ne hk ku q(1)])
+  obtain q where q: "is_arc_walk (rarcs n st to sc pr) 0 q u" "length q < n" using short_walk[OF p(1) n heads] by blast
+  have "k \<le> walk_weight q" by (rule settle_min_unbounded[OF pre I ne hk ku q(1)])
   also have "\<dots> \<le> int (length q) * (int S + 2) + pr ! 0 - pr ! u" by (rule walk_red_weight_gen[OF pre S q(1)])
   also have "\<dots> \<le> int (n - 1) * (int S + 2) + 2 * int P"
   proof -
