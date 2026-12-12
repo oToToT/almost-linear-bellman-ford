@@ -1060,7 +1060,7 @@ define void @mikan_light_trial(i64 %n, i64* %st, i64* %to, i64* %eid, i64* %cst,
 
   elsfd:
     %zea3 = udiv i64 %T, %a1ec1
-    %zfa2 = call i64 @Light_Trial_light_trial_into_f_038658350 (i64 %zea3)
+    %zfa2 = call i64 @Light_Trial_light_trial_into_f_039476172 (i64 %zea3)
     %zga4 = udiv i64 %a1ec1, %a1bc1
     %zh4 = urem i64 %a1ec1, %a1bc1
     %zi3 = mul i64 %zga4, %zfa2
@@ -1166,7 +1166,7 @@ define void @mikan_light_trial(i64 %n, i64* %st, i64* %to, i64* %eid, i64* %cst,
     ret void
 }
 
-define i64 @Light_Trial_light_trial_into_f_038658350(i64 %x) {
+define i64 @Light_Trial_light_trial_into_f_039476172(i64 %x) {
 
   start:
     %zfa = icmp slt i64 %x, 2
@@ -1177,7 +1177,7 @@ define i64 @Light_Trial_light_trial_into_f_038658350(i64 %x) {
 
   else:
     %zga = udiv i64 %x, 2
-    %zha = call i64 @Light_Trial_light_trial_into_f_038658350 (i64 %zga)
+    %zha = call i64 @Light_Trial_light_trial_into_f_039476172 (i64 %zga)
     %x1 = add i64 %zha, 1
     br label %ctd_if
 

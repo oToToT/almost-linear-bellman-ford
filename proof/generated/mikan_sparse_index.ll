@@ -674,7 +674,7 @@ define i64* @mikan_dfs_vertices({ i64, { i64, i64 } }* %ep, i64 %mi, i64 %src) {
     %tmpe = insertvalue { i64, { i64, i64 } } %xk, { i64, i64 } %tmpaa, 1
     %xl = insertvalue { i64*, { i64, { i64, i64 } } } zeroinitializer, i64* %vs, 0
     %tmpf = insertvalue { i64*, { i64, { i64, i64 } } } %xl, { i64, { i64, i64 } } %tmpe, 1
-    %xja = call i64* @Compact_Edges_make_vertices_f_033411174 ({ i64*, { i64, { i64, i64 } } } %tmpf)
+    %xja = call i64* @Compact_Edges_make_vertices_f_028130180 ({ i64*, { i64, { i64, i64 } } } %tmpf)
     %xka = sub i64 %len, 0
     %xla = icmp sle i64 %xka, 16
     br i1 %xla, label %thenb, label %elseb
@@ -994,7 +994,7 @@ define void @mikan_prepare_dfs({ i64, { i64, i64 } }* %ep, i64 %m, i64 %src, { i
     %tmpcb = insertvalue { i64, { i64, i64 } } %xg, { i64, i64 } %tmpaaa, 1
     %xh1 = insertvalue { i128*, { i64, { i64, i64 } } } zeroinitializer, i128* %p1, 0
     %tmpda = insertvalue { i128*, { i64, { i64, i64 } } } %xh1, { i64, { i64, i64 } } %tmpcb, 1
-    %xfa1 = call i128* @Compact_Edges_prepare_dfs_into_f_035093364 ({ i128*, { i64, { i64, i64 } } } %tmpda)
+    %xfa1 = call i128* @Compact_Edges_prepare_dfs_into_f_030355054 ({ i128*, { i64, { i64, i64 } } } %tmpda)
     %xga1 = sub i64 %m, 0
     %xha = icmp sle i64 %xga1, 16
     br i1 %xha, label %thenb, label %elseb
@@ -1313,7 +1313,7 @@ define void @mikan_prepare_dfs({ i64, { i64, i64 } }* %ep, i64 %m, i64 %src, { i
     %tmpgb = insertvalue { i64, { i64, i64 } } %xo3, { i64, i64 } %tmpaaa1, 1
     %xp2 = insertvalue { i64*, { i64, { i64, i64 } } } zeroinitializer, i64* %vs, 0
     %tmpha = insertvalue { i64*, { i64, { i64, i64 } } } %xp2, { i64, { i64, i64 } } %tmpgb, 1
-    %xna4 = call i64* @Compact_Edges_prepare_dfs_into_f_135127810 ({ i64*, { i64, { i64, i64 } } } %tmpha)
+    %xna4 = call i64* @Compact_Edges_prepare_dfs_into_f_130362642 ({ i64*, { i64, { i64, i64 } } } %tmpha)
     %xoa5 = sub i64 %len, 0
     %xpa7 = icmp sle i64 %xoa5, 16
     br i1 %xpa7, label %theng, label %elseg
@@ -2274,7 +2274,7 @@ define i128* @mikan_sparse_index({ i64, { i64, i64 } }* %es, i64 %m) {
     %tmpc = insertvalue { i64, { i64, i64 } } %xg, { i64, i64 } %tmpaa, 1
     %xh1 = insertvalue { i128*, { i64, { i64, i64 } } } zeroinitializer, i128* %p1, 0
     %tmpd = insertvalue { i128*, { i64, { i64, i64 } } } %xh1, { i64, { i64, i64 } } %tmpc, 1
-    %xfa1 = call i128* @Compact_Edges_make_sparse_index_f_033027552 ({ i128*, { i64, { i64, i64 } } } %tmpd)
+    %xfa1 = call i128* @Compact_Edges_make_sparse_index_f_027673136 ({ i128*, { i64, { i64, i64 } } } %tmpd)
     %xga1 = sub i64 %m, 0
     %xha = icmp sle i64 %xga1, 16
     br i1 %xha, label %thenb, label %elseb
@@ -2594,7 +2594,7 @@ define void @mikan_prepare_graph({ i64, { i64, i64 } }* %ep, i64 %m, i64 %src, {
     %tmpcb = insertvalue { i64, { i64, i64 } } %xg, { i64, i64 } %tmpaaa, 1
     %xh1 = insertvalue { i128*, { i64, { i64, i64 } } } zeroinitializer, i128* %p1, 0
     %tmpda = insertvalue { i128*, { i64, { i64, i64 } } } %xh1, { i64, { i64, i64 } } %tmpcb, 1
-    %xfa1 = call i128* @Compact_Edges_prepare_graph_into_f_036997642 ({ i128*, { i64, { i64, i64 } } } %tmpda)
+    %xfa1 = call i128* @Compact_Edges_prepare_graph_into_f_033017164 ({ i128*, { i64, { i64, i64 } } } %tmpda)
     %xga1 = sub i64 %m, 0
     %xha = icmp sle i64 %xga1, 16
     br i1 %xha, label %thenb, label %elseb
@@ -2913,7 +2913,7 @@ define void @mikan_prepare_graph({ i64, { i64, i64 } }* %ep, i64 %m, i64 %src, {
     %tmpgb = insertvalue { i64, { i64, i64 } } %xo3, { i64, i64 } %tmpaaa1, 1
     %xp2 = insertvalue { i64*, { i64, { i64, i64 } } } zeroinitializer, i64* %vs, 0
     %tmpha = insertvalue { i64*, { i64, { i64, i64 } } } %xp2, { i64, { i64, i64 } } %tmpgb, 1
-    %xna4 = call i64* @Compact_Edges_prepare_graph_into_f_137004012 ({ i64*, { i64, { i64, i64 } } } %tmpha)
+    %xna4 = call i64* @Compact_Edges_prepare_graph_into_f_133042872 ({ i64*, { i64, { i64, i64 } } } %tmpha)
     %xoa5 = sub i64 %len, 0
     %xpa7 = icmp sle i64 %xoa5, 16
     br i1 %xpa7, label %theng, label %elseg
@@ -4223,7 +4223,7 @@ define void @mikan_sparse_row(i128* %keys, i64 %m, i64 %u, { i64, i64 }* %out) {
     ret void
 }
 
-define i64* @Compact_Edges_make_vertices_f_033411174({ i64*, { i64, { i64, i64 } } } %x) {
+define i64* @Compact_Edges_make_vertices_f_028130180({ i64*, { i64, { i64, i64 } } } %x) {
 
   start:
     %a1a = extractvalue { i64*, { i64, { i64, i64 } } } %x, 0
@@ -4495,14 +4495,14 @@ define i64* @Compact_Edges_make_vertices_f_033411174({ i64*, { i64, { i64, i64 }
     %tmpl = insertvalue { i64, { i64, i64 } } %yk2, { i64, i64 } %tmpk, 1
     %yl = insertvalue { i64*, { i64, { i64, i64 } } } zeroinitializer, i64* %a1ca, 0
     %ym = insertvalue { i64*, { i64, { i64, i64 } } } %yl, { i64, { i64, i64 } } %tmpl, 1
-    %yja = call i64* @Compact_Edges_make_vertices_f_033411174 ({ i64*, { i64, { i64, i64 } } } %ym)
+    %yja = call i64* @Compact_Edges_make_vertices_f_028130180 ({ i64*, { i64, { i64, i64 } } } %ym)
     %yn = insertvalue { i64, i64 } zeroinitializer, i64 %a1b, 0
     %tmpm = insertvalue { i64, i64 } %yn, i64 %yia, 1
     %yo4 = insertvalue { i64, { i64, i64 } } zeroinitializer, i64 %a2c2, 0
     %tmpn = insertvalue { i64, { i64, i64 } } %yo4, { i64, i64 } %tmpm, 1
     %yp4 = insertvalue { i64*, { i64, { i64, i64 } } } zeroinitializer, i64* %yja, 0
     %x6 = insertvalue { i64*, { i64, { i64, i64 } } } %yp4, { i64, { i64, i64 } } %tmpn, 1
-    %x7 = call i64* @Compact_Edges_make_vertices_f_033411174 ({ i64*, { i64, { i64, i64 } } } %x6)
+    %x7 = call i64* @Compact_Edges_make_vertices_f_028130180 ({ i64*, { i64, { i64, i64 } } } %x6)
     br label %ctd_ifa
 
   ctd_ifa:
@@ -4517,7 +4517,7 @@ define i64* @Compact_Edges_make_vertices_f_033411174({ i64*, { i64, { i64, i64 }
     ret i64* %x9
 }
 
-define i64 @Compact_Edges_log2_iter_impl_f_033107128(i64 %x) {
+define i64 @Compact_Edges_log2_iter_impl_f_027789930(i64 %x) {
 
   start:
     %x1 = icmp slt i64 %x, 2
@@ -4528,7 +4528,7 @@ define i64 @Compact_Edges_log2_iter_impl_f_033107128(i64 %x) {
 
   else:
     %xa = udiv i64 %x, 2
-    %xb = call i64 @Compact_Edges_log2_iter_impl_f_033107128 (i64 %xa)
+    %xb = call i64 @Compact_Edges_log2_iter_impl_f_027789930 (i64 %xa)
     %x2 = add i64 %xb, 1
     br label %ctd_if
 
@@ -4537,7 +4537,7 @@ define i64 @Compact_Edges_log2_iter_impl_f_033107128(i64 %x) {
     ret i64 %x3
 }
 
-define i128* @Compact_Edges_prepare_dfs_into_f_035093364({ i128*, { i64, { i64, i64 } } } %x) {
+define i128* @Compact_Edges_prepare_dfs_into_f_030355054({ i128*, { i64, { i64, i64 } } } %x) {
 
   start:
     %a1a = extractvalue { i128*, { i64, { i64, i64 } } } %x, 0
@@ -4809,14 +4809,14 @@ define i128* @Compact_Edges_prepare_dfs_into_f_035093364({ i128*, { i64, { i64, 
     %tmpja = insertvalue { i64, { i64, i64 } } %yg2, { i64, i64 } %tmpia, 1
     %yh = insertvalue { i128*, { i64, { i64, i64 } } } zeroinitializer, i128* %a1ca, 0
     %yi = insertvalue { i128*, { i64, { i64, i64 } } } %yh, { i64, { i64, i64 } } %tmpja, 1
-    %yfa = call i128* @Compact_Edges_prepare_dfs_into_f_035093364 ({ i128*, { i64, { i64, i64 } } } %yi)
+    %yfa = call i128* @Compact_Edges_prepare_dfs_into_f_030355054 ({ i128*, { i64, { i64, i64 } } } %yi)
     %yj = insertvalue { i64, i64 } zeroinitializer, i64 %a1b, 0
     %tmpkb = insertvalue { i64, i64 } %yj, i64 %yea, 1
     %yk4 = insertvalue { i64, { i64, i64 } } zeroinitializer, i64 %a2c2, 0
     %tmpla = insertvalue { i64, { i64, i64 } } %yk4, { i64, i64 } %tmpkb, 1
     %yl4 = insertvalue { i128*, { i64, { i64, i64 } } } zeroinitializer, i128* %yfa, 0
     %x6 = insertvalue { i128*, { i64, { i64, i64 } } } %yl4, { i64, { i64, i64 } } %tmpla, 1
-    %x7 = call i128* @Compact_Edges_prepare_dfs_into_f_035093364 ({ i128*, { i64, { i64, i64 } } } %x6)
+    %x7 = call i128* @Compact_Edges_prepare_dfs_into_f_030355054 ({ i128*, { i64, { i64, i64 } } } %x6)
     br label %ctd_ifa
 
   ctd_ifa:
@@ -4831,7 +4831,7 @@ define i128* @Compact_Edges_prepare_dfs_into_f_035093364({ i128*, { i64, { i64, 
     ret i128* %x9
 }
 
-define i64* @Compact_Edges_prepare_dfs_into_f_135127810({ i64*, { i64, { i64, i64 } } } %x) {
+define i64* @Compact_Edges_prepare_dfs_into_f_130362642({ i64*, { i64, { i64, i64 } } } %x) {
 
   start:
     %a1b = extractvalue { i64*, { i64, { i64, i64 } } } %x, 0
@@ -5103,14 +5103,14 @@ define i64* @Compact_Edges_prepare_dfs_into_f_135127810({ i64*, { i64, { i64, i6
     %tmpna = insertvalue { i64, { i64, i64 } } %yo2, { i64, i64 } %tmpma, 1
     %yp = insertvalue { i64*, { i64, { i64, i64 } } } zeroinitializer, i64* %a1ca, 0
     %yq = insertvalue { i64*, { i64, { i64, i64 } } } %yp, { i64, { i64, i64 } } %tmpna, 1
-    %yna = call i64* @Compact_Edges_prepare_dfs_into_f_135127810 ({ i64*, { i64, { i64, i64 } } } %yq)
+    %yna = call i64* @Compact_Edges_prepare_dfs_into_f_130362642 ({ i64*, { i64, { i64, i64 } } } %yq)
     %yr = insertvalue { i64, i64 } zeroinitializer, i64 %a1ba, 0
     %tmpob = insertvalue { i64, i64 } %yr, i64 %yma, 1
     %ys4 = insertvalue { i64, { i64, i64 } } zeroinitializer, i64 %a2c2, 0
     %tmppa = insertvalue { i64, { i64, i64 } } %ys4, { i64, i64 } %tmpob, 1
     %yt4 = insertvalue { i64*, { i64, { i64, i64 } } } zeroinitializer, i64* %yna, 0
     %x6 = insertvalue { i64*, { i64, { i64, i64 } } } %yt4, { i64, { i64, i64 } } %tmppa, 1
-    %x7 = call i64* @Compact_Edges_prepare_dfs_into_f_135127810 ({ i64*, { i64, { i64, i64 } } } %x6)
+    %x7 = call i64* @Compact_Edges_prepare_dfs_into_f_130362642 ({ i64*, { i64, { i64, i64 } } } %x6)
     br label %ctd_ifa
 
   ctd_ifa:
@@ -5128,11 +5128,11 @@ define i64* @Compact_Edges_prepare_dfs_into_f_135127810({ i64*, { i64, { i64, i6
 define i64 @Sorting_Log2_size_t_context_log2_iter_impl(i64 %x) {
 
   start:
-    %x1 = call i64 @Compact_Edges_log2_iter_impl_f_033107128 (i64 %x)
+    %x1 = call i64 @Compact_Edges_log2_iter_impl_f_027789930 (i64 %x)
     ret i64 %x1
 }
 
-define i128* @Compact_Edges_make_sparse_index_f_033027552({ i128*, { i64, { i64, i64 } } } %x) {
+define i128* @Compact_Edges_make_sparse_index_f_027673136({ i128*, { i64, { i64, i64 } } } %x) {
 
   start:
     %a1a = extractvalue { i128*, { i64, { i64, i64 } } } %x, 0
@@ -5404,14 +5404,14 @@ define i128* @Compact_Edges_make_sparse_index_f_033027552({ i128*, { i64, { i64,
     %tmpj = insertvalue { i64, { i64, i64 } } %yg2, { i64, i64 } %tmpi, 1
     %yh = insertvalue { i128*, { i64, { i64, i64 } } } zeroinitializer, i128* %a1ca, 0
     %yi = insertvalue { i128*, { i64, { i64, i64 } } } %yh, { i64, { i64, i64 } } %tmpj, 1
-    %yfa = call i128* @Compact_Edges_make_sparse_index_f_033027552 ({ i128*, { i64, { i64, i64 } } } %yi)
+    %yfa = call i128* @Compact_Edges_make_sparse_index_f_027673136 ({ i128*, { i64, { i64, i64 } } } %yi)
     %yj = insertvalue { i64, i64 } zeroinitializer, i64 %a1b, 0
     %tmpk = insertvalue { i64, i64 } %yj, i64 %yea, 1
     %yk4 = insertvalue { i64, { i64, i64 } } zeroinitializer, i64 %a2c2, 0
     %tmpl = insertvalue { i64, { i64, i64 } } %yk4, { i64, i64 } %tmpk, 1
     %yl4 = insertvalue { i128*, { i64, { i64, i64 } } } zeroinitializer, i128* %yfa, 0
     %x6 = insertvalue { i128*, { i64, { i64, i64 } } } %yl4, { i64, { i64, i64 } } %tmpl, 1
-    %x7 = call i128* @Compact_Edges_make_sparse_index_f_033027552 ({ i128*, { i64, { i64, i64 } } } %x6)
+    %x7 = call i128* @Compact_Edges_make_sparse_index_f_027673136 ({ i128*, { i64, { i64, i64 } } } %x6)
     br label %ctd_ifa
 
   ctd_ifa:
@@ -6386,7 +6386,7 @@ define i64* @Sorting_Export_Code_unat_sort_heapsort_impl1(i64* %x, i64 %x1, i64 
     ret i64* %x35
 }
 
-define i128* @Compact_Edges_prepare_graph_into_f_036997642({ i128*, { i64, { i64, i64 } } } %x) {
+define i128* @Compact_Edges_prepare_graph_into_f_033017164({ i128*, { i64, { i64, i64 } } } %x) {
 
   start:
     %a1a = extractvalue { i128*, { i64, { i64, i64 } } } %x, 0
@@ -6658,14 +6658,14 @@ define i128* @Compact_Edges_prepare_graph_into_f_036997642({ i128*, { i64, { i64
     %tmpja = insertvalue { i64, { i64, i64 } } %yg2, { i64, i64 } %tmpia, 1
     %yh = insertvalue { i128*, { i64, { i64, i64 } } } zeroinitializer, i128* %a1ca, 0
     %yi = insertvalue { i128*, { i64, { i64, i64 } } } %yh, { i64, { i64, i64 } } %tmpja, 1
-    %yfa = call i128* @Compact_Edges_prepare_graph_into_f_036997642 ({ i128*, { i64, { i64, i64 } } } %yi)
+    %yfa = call i128* @Compact_Edges_prepare_graph_into_f_033017164 ({ i128*, { i64, { i64, i64 } } } %yi)
     %yj = insertvalue { i64, i64 } zeroinitializer, i64 %a1b, 0
     %tmpkb = insertvalue { i64, i64 } %yj, i64 %yea, 1
     %yk4 = insertvalue { i64, { i64, i64 } } zeroinitializer, i64 %a2c2, 0
     %tmpla = insertvalue { i64, { i64, i64 } } %yk4, { i64, i64 } %tmpkb, 1
     %yl4 = insertvalue { i128*, { i64, { i64, i64 } } } zeroinitializer, i128* %yfa, 0
     %x6 = insertvalue { i128*, { i64, { i64, i64 } } } %yl4, { i64, { i64, i64 } } %tmpla, 1
-    %x7 = call i128* @Compact_Edges_prepare_graph_into_f_036997642 ({ i128*, { i64, { i64, i64 } } } %x6)
+    %x7 = call i128* @Compact_Edges_prepare_graph_into_f_033017164 ({ i128*, { i64, { i64, i64 } } } %x6)
     br label %ctd_ifa
 
   ctd_ifa:
@@ -6680,7 +6680,7 @@ define i128* @Compact_Edges_prepare_graph_into_f_036997642({ i128*, { i64, { i64
     ret i128* %x9
 }
 
-define i64* @Compact_Edges_prepare_graph_into_f_137004012({ i64*, { i64, { i64, i64 } } } %x) {
+define i64* @Compact_Edges_prepare_graph_into_f_133042872({ i64*, { i64, { i64, i64 } } } %x) {
 
   start:
     %a1b = extractvalue { i64*, { i64, { i64, i64 } } } %x, 0
@@ -6952,14 +6952,14 @@ define i64* @Compact_Edges_prepare_graph_into_f_137004012({ i64*, { i64, { i64, 
     %tmpna = insertvalue { i64, { i64, i64 } } %yo2, { i64, i64 } %tmpma, 1
     %yp = insertvalue { i64*, { i64, { i64, i64 } } } zeroinitializer, i64* %a1ca, 0
     %yq = insertvalue { i64*, { i64, { i64, i64 } } } %yp, { i64, { i64, i64 } } %tmpna, 1
-    %yna = call i64* @Compact_Edges_prepare_graph_into_f_137004012 ({ i64*, { i64, { i64, i64 } } } %yq)
+    %yna = call i64* @Compact_Edges_prepare_graph_into_f_133042872 ({ i64*, { i64, { i64, i64 } } } %yq)
     %yr = insertvalue { i64, i64 } zeroinitializer, i64 %a1ba, 0
     %tmpob = insertvalue { i64, i64 } %yr, i64 %yma, 1
     %ys4 = insertvalue { i64, { i64, i64 } } zeroinitializer, i64 %a2c2, 0
     %tmppa = insertvalue { i64, { i64, i64 } } %ys4, { i64, i64 } %tmpob, 1
     %yt4 = insertvalue { i64*, { i64, { i64, i64 } } } zeroinitializer, i64* %yna, 0
     %x6 = insertvalue { i64*, { i64, { i64, i64 } } } %yt4, { i64, { i64, i64 } } %tmppa, 1
-    %x7 = call i64* @Compact_Edges_prepare_graph_into_f_137004012 ({ i64*, { i64, { i64, i64 } } } %x6)
+    %x7 = call i64* @Compact_Edges_prepare_graph_into_f_133042872 ({ i64*, { i64, { i64, i64 } } } %x6)
     br label %ctd_ifa
 
   ctd_ifa:

@@ -3,9 +3,11 @@ structure Residue_SSSP : sig
   val integer_of_int : int -> IntInf.int
   type num
   type nat
-  datatype result = Negative_Cycle | Overflow | Distances of (int option) list
+  datatype shortest_path_result = Negative_Cycle | Overflow |
+    Distances of (int option) list
   val nat_of_integer : IntInf.int -> nat
-  val residue_sssp : nat -> (nat * (nat * int)) list -> nat -> result option
+  val residue_sssp :
+    nat -> (nat * (nat * int)) list -> nat -> shortest_path_result option
   val direct_residue :
     nat -> nat list -> nat list -> int list -> (int list) option
 end = struct
@@ -632,8 +634,6 @@ val ord_integer =
 
 datatype 'a set = Set of 'a list | Coset of 'a list;
 
-datatype result = Negative_Cycle | Overflow | Distances of (int option) list;
-
 datatype sres = SNeg | SPrice of int list | SBug;
 
 datatype dfs_event = Discover of nat | Finish of nat;
@@ -648,6 +648,9 @@ datatype outcome = Accept of nat * nat list * nat list | BothHeavy | Stuck;
 
 datatype kres = KOk of (nat list * int list) list * nat call list |
   KNeg of nat call list;
+
+datatype shortest_path_result = Negative_Cycle | Overflow |
+  Distances of (int option) list;
 
 datatype gres = GNeg | GDone of int list | GMore;
 
@@ -810,25 +813,6 @@ fun red to sc pr u e =
 
 fun list_all p [] = true
   | list_all p (x :: xs) = p x andalso list_all p xs;
-
-fun uminus_int k = Int_of_integer (IntInf.~ (integer_of_int k));
-
-fun power A_ a n =
-  (if equal_nata n zero_nata then one (one_power A_)
-    else times (times_power A_) a (power A_ a (minus_nat n one_nata)));
-
-val int64_min : int =
-  uminus_int
-    (power power_int (Int_of_integer (2 : IntInf.int))
-      (nat_of_integer (63 : IntInf.int)));
-
-val int64_max : int =
-  minus_inta
-    (power power_int (Int_of_integer (2 : IntInf.int))
-      (nat_of_integer (63 : IntInf.int)))
-    one_inta;
-
-fun in_int64 x = less_eq_int int64_min x andalso less_eq_int x int64_max;
 
 fun inc_le inc r = (case inc of NONE => false | SOME k => less_eq_int k r);
 
@@ -1068,6 +1052,10 @@ fun n vs = size_list vs;
 
 fun min A_ a b = (if less_eq A_ a b then a else b);
 
+fun power A_ a n =
+  (if equal_nata n zero_nata then one (one_power A_)
+    else times (times_power A_) a (power A_ a (minus_nat n one_nata)));
+
 fun hrad d h j =
   int_of_nat
     (fraction d (plus_nata h j)
@@ -1164,6 +1152,8 @@ fun total_shift children =
                (int_of_nat (size_list (cvs children j))))
              (Int_of_integer (2 : IntInf.int)))
       (upt zero_nata (m children)));
+
+fun uminus_int k = Int_of_integer (IntInf.~ (integer_of_int k));
 
 fun floor vs =
   times_inta (uminus_int (Int_of_integer (2 : IntInf.int))) (int_of_nat (n vs));
@@ -1786,8 +1776,21 @@ fun corrections_at n st0 to0 eid0 st1 to1 eid1 ef et w order =
 fun w0 to0 eid0 w =
   map (fn e => nth w (nth eid0 e)) (upt zero_nata (size_list to0));
 
+fun fits_signed_64_bits value =
+  less_eq_int
+    (uminus_int
+      (power power_int (Int_of_integer (2 : IntInf.int))
+        (nat_of_integer (63 : IntInf.int))))
+    value andalso
+    less_eq_int value
+      (minus_inta
+        (power power_int (Int_of_integer (2 : IntInf.int))
+          (nat_of_integer (63 : IntInf.int)))
+        one_inta);
+
 fun finish_labels xs =
-  (if list_all in_int64 xs then Distances (map SOME xs) else Overflow);
+  (if list_all fits_signed_64_bits xs then Distances (map SOME xs)
+    else Overflow);
 
 fun solve_at n st0 to0 eid0 st1 to1 eid1 ef et w order =
   (fn h => fn t =>
@@ -1863,7 +1866,7 @@ fun residue_sssp n es src =
              (nat_of_integer (62 : IntInf.int))) andalso
           list_all
             (fn (u, (v, w)) =>
-              less_nat u n andalso (less_nat v n andalso in_int64 w))
+              less_nat u n andalso (less_nat v n andalso fits_signed_64_bits w))
             es)
     then residue_solve n es src else NONE);
 

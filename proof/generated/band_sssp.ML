@@ -2,10 +2,11 @@ structure Band_SSSP : sig
   datatype int = Int_of_integer of IntInf.int
   val integer_of_int : int -> IntInf.int
   type nat
-  datatype result = Negative_Cycle | Overflow | Distances of (int option) list
-  type dfs_event
+  datatype shortest_path_result = Negative_Cycle | Overflow |
+    Distances of (int option) list
   val nat_of_integer : IntInf.int -> nat
-  val band_public : nat -> (nat * (nat * int)) list -> nat -> result option
+  val band_public :
+    nat -> (nat * (nat * int)) list -> nat -> shortest_path_result option
 end = struct
 
 datatype int = Int_of_integer of IntInf.int;
@@ -665,8 +666,6 @@ val ord_integer =
 
 datatype 'a set = Set of 'a list | Coset of 'a list;
 
-datatype result = Negative_Cycle | Overflow | Distances of (int option) list;
-
 datatype dfs_event = Discover of nat | Finish of nat;
 
 datatype mresult = Return of int list | NegCycle;
@@ -688,6 +687,9 @@ datatype band_node =
       nat * nat;
 
 datatype band_choice = Heavy_Block of nat | Light_Cut of nat * nat;
+
+datatype shortest_path_result = Negative_Cycle | Overflow |
+  Distances of (int option) list;
 
 datatype gres = GNeg | GDone of int list | GMore;
 
@@ -1202,6 +1204,30 @@ fun weighted_records a ns =
                   (nth ns j))))
     (records (erase_weights a) ns);
 
+fun valid_unbounded_input vertex_count arcs source =
+  less_nat source vertex_count andalso
+    list_all
+      (fn (tail, (head, _)) =>
+        less_nat tail vertex_count andalso less_nat head vertex_count)
+      arcs;
+
+fun solve_reachable solver vertex_count edges source =
+  (if valid_unbounded_input vertex_count edges source
+    then (case dfs (erase_weights edges) source of NONE => NONE
+           | SOME (_, (seen, _)) =>
+             let
+               val vertices = rev seen;
+               val compact = weighted_records edges vertices;
+               val cost =
+                 (fn i => fn j =>
+                   least_weight equal_nat equal_nat linorder_int edges
+                     (nth vertices i) (nth vertices j));
+             in
+               map_option (restore vertex_count vertices)
+                 (solver compact (size_list vertices) cost)
+             end)
+    else NONE);
+
 fun trim_bits h z =
   (if equal_nata h zero_nata then (zero_nata, one_nata)
     else (if dvd (equal_int, semidom_modulo_int)
@@ -1323,6 +1349,14 @@ fun finish_heap n st to raw t =
                  (minus_nat (suc (bits n)) (saved (arcs n st to raw) n t))))
           raw)
         (map p (upt zero_nata n))));
+
+fun solve_with_correction n st to wa raw w t =
+  (fn correction =>
+    (case fst (result (arcs n (st true) (to true) raw) n wa w t correction)
+      of NONE => SOME Negative_Cycle
+      | SOME prices =>
+        map_option (Distances o map SOME)
+          (finish_heap n (st true) (to true) raw t prices)));
 
 fun part B_ f pivot (x :: xs) =
   let
@@ -1939,15 +1973,11 @@ fun band_correct n st to eid ef et =
       else NONE));
 
 fun band_answer n st to eid ef et wa raw w t =
-  (case fst (result (arcs n (st true) (to true) raw) n wa w t
-              (fn c =>
-                (band_correct n st to eid ef et c,
-                  Call (Set (upt zero_nata n),
-                         times_nata (nat_of_integer (4 : IntInf.int)) n, []))))
-    of NONE => SOME Negative_Cycle
-    | SOME p =>
-      map_option (Distances o map SOME)
-        (finish_heap n (st true) (to true) raw t p));
+  solve_with_correction n st to wa raw w t
+    (fn c =>
+      (band_correct n st to eid ef et c,
+        Call (Set (upt zero_nata n),
+               times_nata (nat_of_integer (4 : IntInf.int)) n, [])));
 
 fun take_bit_integer n k =
   modulo_integer k (power power_integer (2 : IntInf.int) n);
@@ -1986,37 +2016,27 @@ fun row_offsets n a out =
 fun row_heads n a out =
   map (nth (if out then map (fst o snd) a else map fst a)) (row_ids n a out);
 
-fun band_core_answer cs n w =
+fun solve_from_rows solver compact_edges vertex_count edge_cost =
   let
-    val st = row_offsets n cs;
-    val dest = row_heads n cs;
-    val ids = row_ids n cs;
-    val raw = map (nth (map (snd o snd) cs)) (ids true);
-    val h = suc (bits n);
-    val (_, a) = row_certificate h h (arcs n (st true) (dest true) raw);
+    val offsets = row_offsets vertex_count compact_edges;
+    val heads = row_heads vertex_count compact_edges;
+    val ids = row_ids vertex_count compact_edges;
+    val raw = map (nth (map (snd o snd) compact_edges)) (ids true);
+    val width = suc (bits vertex_count);
+    val (_, a) =
+      row_certificate width width
+        (arcs vertex_count (offsets true) (heads true) raw);
   in
-    band_answer n st dest ids (map fst cs) (map (fst o snd) cs)
-      (weight_bound cs) raw w a
+    solver vertex_count offsets heads ids (map fst compact_edges)
+      (map (fst o snd) compact_edges)
+      (weight_bound compact_edges)
+      raw
+      edge_cost
+      a
   end;
 
-fun word_input A_ n a s =
-  less A_ s n andalso
-    list_all (fn (u, (v, _)) => less A_ u n andalso less A_ v n) a;
+fun band_core_answer x = solve_from_rows band_answer x;
 
-fun band_public n a s =
-  (if word_input ord_nat n a s
-    then (case dfs (erase_weights a) s of NONE => NONE
-           | SOME (_, (seen, _)) =>
-             let
-               val ns = rev seen;
-               val cs = weighted_records a ns;
-             in
-               map_option (restore n ns)
-                 (band_core_answer cs (size_list ns)
-                   (fn i => fn j =>
-                     least_weight equal_nat equal_nat linorder_int a (nth ns i)
-                       (nth ns j)))
-             end)
-    else NONE);
+fun band_public x = solve_reachable band_core_answer x;
 
 end; (*struct Band_SSSP*)
